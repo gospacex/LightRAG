@@ -41,8 +41,8 @@
 
 ### 1.6 用户与权限（`lightrag/api/member_routes.py`）
 
-- [ ] 1.6.1 `GET|POST /users`、`PUT /users/{id}`：成员 CRUD（角色枚举固定：管理员/主办律师/协办律师）
-- [ ] 1.6.2 `GET|PUT /permissions`：角色×六功能开关矩阵读写
+- [x] 1.6.1 `GET|POST /users`、`PUT /users/{id}`：成员 CRUD（角色枚举固定：管理员/主办律师/协办律师）
+- [x] 1.6.2 `GET|PUT /permissions`：角色×六功能开关矩阵读写
 
 ### 1.7 设置域（`lightrag/api/config_routes.py`）
 

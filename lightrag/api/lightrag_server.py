@@ -101,6 +101,7 @@ from lightrag.api.auth import auth_handler
 from lightrag.api.login_rate_limit import LoginRateLimiter
 from lightrag.api.case_registry import CaseRegistry
 from lightrag.api.case_routes import create_case_routes
+from lightrag.api.member_routes import MemberStore, create_member_routes
 from lightrag.api.workspace_registry import (
     InvalidWorkspaceError,
     WorkspaceEntry,
@@ -1767,6 +1768,14 @@ def create_app(args):
             )
             app.state.case_registry = case_registry
 
+            # The member store (law-case-workbench /users and /permissions) is
+            # process-level like the case registry: constructed HERE, per
+            # worker, never in create_app. It seeds one 管理员 member so an
+            # empty deployment still has an account; the single-worker
+            # constraint is the same documented one as the case registry.
+            member_store = MemberStore()
+            app.state.member_store = member_store
+
             # Preheat the default workspace — the initialize + migrate this
             # server ran on its single rag before the registry existed.
             # initialize_storages() auto-initializes pipeline_status for the
@@ -2847,6 +2856,10 @@ def create_app(args):
     # app.state.case_registry (constructed in lifespan, like the workspace
     # registry); no rag is injected — each case resolves its own workspace.
     app.include_router(create_case_routes(api_key))
+    # Law-case-workbench members and the permission matrix: process-level
+    # store (per worker, constructed in the lifespan), so not workspace
+    # isolated; the single-worker deployment constraint is documented.
+    app.include_router(create_member_routes(api_key))
     # Public read-only customization surface — registered unconditionally:
     # without a bundle it answers 200 {"customized": false, ...}.
     app.include_router(
