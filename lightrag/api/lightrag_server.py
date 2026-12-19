@@ -99,6 +99,7 @@ from lightrag.utils_pipeline import describe_doc_status_capabilities
 from fastapi.security import OAuth2PasswordRequestForm
 from lightrag.api.auth import auth_handler
 from lightrag.api.login_rate_limit import LoginRateLimiter
+from lightrag.api.case_registry import CaseRegistry
 from lightrag.api.workspace_registry import (
     InvalidWorkspaceError,
     WorkspaceEntry,
@@ -1752,6 +1753,18 @@ def create_app(args):
                 },
             )
             app.state.registry = registry
+
+            # The case registry (law-case-workbench) is process-level like the
+            # workspace registry: constructed HERE, per worker, never in
+            # create_app. It links the case lifecycle to the workspace
+            # lifecycle through the registry above — case creation preheats
+            # the workspace, case deletion unregisters it (pipeline-busy
+            # refusal included). The default workspace cannot be a case.
+            case_registry = CaseRegistry(
+                workspace_registry=registry,
+                default_workspace=args.workspace,
+            )
+            app.state.case_registry = case_registry
 
             # Preheat the default workspace — the initialize + migrate this
             # server ran on its single rag before the registry existed.
