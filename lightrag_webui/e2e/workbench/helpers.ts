@@ -137,6 +137,28 @@ export async function enterWorkspace(
   // localStorage, so re-running the guest activation is exact.
   for (let attempt = 0; attempt < 2; attempt++) {
     await page.goto(WORKSPACE_URL, { waitUntil: 'domcontentloaded' })
+
+    // Environmental precondition: the entry shows a "WebUI access could not
+    // be determined" gate while the backend is dead or still starting.
+    // Waiting for /health here keeps that failure classified as an
+    // environment issue instead of a UI-layer FAIL.
+    const healthDeadline = Date.now() + 60_000
+    for (;;) {
+      const healthy = await page
+        .evaluate(async () => {
+          try {
+            const res = await fetch('/health')
+            return res.ok
+          } catch {
+            return false
+          }
+        })
+        .then(() => true)
+        .catch(() => false)
+      if (healthy || Date.now() >= healthDeadline) break
+      await page.waitForTimeout(1000)
+    }
+
     await expect(page.locator('body')).toBeVisible({ timeout: 30_000 })
 
     // Auth-disabled local deployment: the welcome page's primary action

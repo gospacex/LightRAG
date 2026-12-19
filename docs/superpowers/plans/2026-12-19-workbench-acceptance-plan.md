@@ -190,7 +190,7 @@
 |---|------|--------|------|------|------|------|
 ```
 
-**执行结果（首轮 2026-12-20：fork main 当时本体页/设置页为只读壳；复跑 2026-12-20（合并 fork main PR #17 后：本体页接线完成，概念/对齐表单与连接测试按钮已上线，UI 探针改双语并加渲染等待）——两轮 Playwright 均 8/8 测试通过；证据 JSON 见 `lightrag_webui/e2e/results/`，当前结论以下表为准）：**
+**执行结果（首轮 2026-12-20：fork main 当时本体页/设置页为只读壳；复跑 2026-12-20（合并 fork main PR #17 后：本体页接线完成，概念/对齐表单与连接测试按钮已上线，UI 探针改双语并加渲染等待）——两轮 Playwright 均 8/8 测试通过；第三轮 2026-12-20（同步 fork main PR #18 后复测）：首轮 8/8 挂在 enterWorkspace，经排查为本轮同步重启后端时 `.env` embedding 基线冲突（env.example 默认模型≠存储记录模型）所致的环境层故障，恢复 .env 基线后 row 23 连接测试又因 `_probe_llm` 无界等待挂起——已修探测超时（见 §4.4），修复后终跑 8/8 通过（1.6m）。证据 JSON 见 `lightrag_webui/e2e/results/`，当前结论以下表为准）：**
 
 | # | 模块 | 交互项 | 方式 | 结果 | 证据 | 归类 |
 |---|------|--------|------|------|------|------|
@@ -232,5 +232,7 @@
 ### 4.4 与 brainstorming 预期的偏差（验收执行期间确认，均非阻塞）
 
 - 空 concept 名返回 **422**（FastAPI/Pydantic 字段校验，仓库统一约定：案件 title 空同为 422，case 路由离线测试亦钉 422），brainstorming 计划的"空名 400"表述按仓库约定修正为 422。
+- `POST /config/test` 的 `_probe_llm`/`_probe_embedding` 曾被上界缺失：配置的 key 有效但网络不可达时，探测一直等到 provider 客户端自身超时（可达 240s），Playwright 150s 超时挂起——验收发现的**后端缺陷**，已修：两探测包 `asyncio.wait_for(PROBE_TIMEOUT_SECONDS=30s)`，超时按结构化失败返回（回归 pin：`test_config_routes.py::test_connection_test_probes_are_bounded_by_a_timeout`）。
+- 环境层脚枪（记录）：`POST /config/reset` 把 `.env` 恢复为 env.example 默认值，若部署基线 embedding 模型与 env.example 默认不同，第三轮重启后端会撞"recorded embedding baseline differs"启动门禁。每轮验收跑完须把 `.env` 的 EMBEDDING_MODEL/EMBEDDING_DIM 恢复部署基线（`3-small/1536`），重启前再跑测试不受影响（写发生在运行中的进程上）。
 - 本体页交互式表单缺失曾是前端层缺口（首轮 FAIL，见 §4.2 首轮行），合并 fork main PR #17 后复跑 PASS；**剩余前端层缺口仅为设置页**：LLM 页签只读展示 + 连接测试按钮（已接线），但保存表单/恢复默认按钮/users 表单/权限矩阵开关仍缺（members/permissions 页签为只读壳）——不影响后端契约验收，证据已拆分层记录，转前端修复清单。
 - `POST /config/save` 对空 settings key 无校验直接返回 200（会把 `=x` 写进 `.env` 形成非法行）——验收执行发现的**后端缺陷**，已修复：`ConfigSaveRequest._reject_blank_keys` Pydantic 校验器拒绝空/空白 key（422），回归 pin：`tests/api/config/test_config_routes.py::test_save_rejects_blank_keys`。
