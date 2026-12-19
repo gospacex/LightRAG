@@ -443,7 +443,10 @@
         "retrieving_chunks": "Retrieving text chunks...",
         "reranking": "Reranking results...",
         "generating_response": "Generating response..."
-      }
+      },
+      "references": "References ({{count}})",
+      "referenceId": "ref {{id}}",
+      "chunkPosition": "chunk #{{index}} of the answer prompt"
     },
     "retrieval": {
       "startPrompt": "Start a retrieval by typing your query below",
@@ -865,6 +868,12 @@
         "raw": "Raw",
         "markdown": "Markdown",
         "okf": "OKF"
+      },
+      "presetsLabel": "Preset prompts",
+      "presets": {
+        "cross_examination": "Cross-examination outline",
+        "fund_flow": "Flow of funds",
+        "similar_precedents": "Similar precedents"
       }
     },
     "search": {

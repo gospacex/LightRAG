@@ -87,3 +87,46 @@ test('formulas in LaTeX delimiters render in the answer and in the reasoning', a
   fireEvent.click(container.querySelector<HTMLElement>('.cursor-pointer')!)
   await waitFor(() => expect(formulas('.katex')).toContain('a_1'))
 })
+
+test('an answer carrying chunk-level references renders a provenance card', async () => {
+  const { container } = await act(async () =>
+    renderWithProviders(
+      <ChatMessage
+        message={{
+          id: 'a2',
+          role: 'assistant',
+          content: '',
+          displayContent: '转让对价3000万元。',
+          responseTime: 1.2,
+          references: [
+            {
+              reference_id: 'doc-seed#chunk-000',
+              file_path: 'seed-deed.md',
+              content: ['2024年11月，华甲公司向乙公司收购股权，转让对价3000万元。'],
+              chunk_indices: [3]
+            }
+          ]
+        }}
+      />
+    )
+  )
+
+  const text = container.textContent ?? ''
+  // The card names the source file and the reference id...
+  expect(text.includes('seed-deed.md')).toBe(true)
+  expect(text.includes('doc-seed#chunk-000')).toBe(true)
+  // ...and shows the chunk text with its position in the answering prompt.
+  expect(text.includes('2024年11月，华甲公司向乙公司收购股权，转让对价3000万元。')).toBe(true)
+  const chunkBadges = container.querySelectorAll('.font-mono')
+  expect(chunkBadges.length).toBe(1)
+  expect(chunkBadges[0].textContent?.trim()).toBe('#3')
+  // A message without references renders no card.
+  const bare = await act(async () =>
+    renderWithProviders(
+      <ChatMessage
+        message={{ id: 'a3', role: 'assistant', content: '', displayContent: 'no refs' }}
+      />
+    )
+  )
+  expect(bare.container.textContent?.includes('seed-deed.md')).toBe(false)
+})

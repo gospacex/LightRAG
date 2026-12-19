@@ -443,7 +443,10 @@
         "retrieving_chunks": "Пошук фрагментів...",
         "reranking": "Переранжування...",
         "generating_response": "Генерування відповіді..."
-      }
+      },
+      "references": "Джерела ({{count}})",
+      "referenceId": "джерело {{id}}",
+      "chunkPosition": "фрагмент #{{index}} відповіді"
     },
     "retrieval": {
       "startPrompt": "Почніть пошук, ввівши ваш запит нижче",
@@ -865,6 +868,12 @@
         "raw": "Вихідний",
         "markdown": "Markdown",
         "okf": "OKF"
+      },
+      "presetsLabel": "Передустановлені питання",
+      "presets": {
+        "cross_examination": "План перехресного диту",
+        "fund_flow": "Рух коштів",
+        "similar_precedents": "Аналогічна практика"
       }
     },
     "search": {

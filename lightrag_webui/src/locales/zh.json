@@ -443,7 +443,10 @@
         "retrieving_chunks": "检索文本块...",
         "reranking": "重排序结果...",
         "generating_response": "生成回复..."
-      }
+      },
+      "references": "溯源（{{count}}）",
+      "referenceId": "引用 {{id}}",
+      "chunkPosition": "答案第 {{index}} 段"
     },
     "retrieval": {
       "startPrompt": "输入查询开始检索",
@@ -865,6 +868,12 @@
         "raw": "原始",
         "markdown": "Markdown",
         "okf": "OKF"
+      },
+      "presetsLabel": "预置提问",
+      "presets": {
+        "cross_examination": "质证提纲",
+        "fund_flow": "资金流向",
+        "similar_precedents": "类似判例"
       }
     },
     "search": {

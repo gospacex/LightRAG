@@ -443,7 +443,10 @@
         "retrieving_chunks": "Récupération des segments...",
         "reranking": "Réévaluation des résultats...",
         "generating_response": "Génération de la réponse..."
-      }
+      },
+      "references": "Références ({{count}})",
+      "referenceId": "ref {{id}}",
+      "chunkPosition": "chunk #{{index}} du prompt de réponse"
     },
     "retrieval": {
       "startPrompt": "Démarrez une récupération en tapant votre requête ci-dessous",
@@ -865,6 +868,12 @@
         "raw": "Brut",
         "markdown": "Markdown",
         "okf": "OKF"
+      },
+      "presetsLabel": "Questions prédéfinies",
+      "presets": {
+        "cross_examination": "Plan de contre-interrogatoire",
+        "fund_flow": "Flux des fonds",
+        "similar_precedents": "Précédents similaires"
       }
     },
     "search": {

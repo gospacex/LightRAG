@@ -1,16 +1,16 @@
 {
   "spec": "search-composer-send",
-  "started_at": "2026-12-19T18:38:27.108Z",
-  "base_url": "http://localhost:9701/workspace",
+  "started_at": "2026-12-19T20:18:17.185Z",
+  "base_url": "http://localhost:5173/workspace",
   "items": [
     {
       "item": "15-conv conversation send ships the workspace scope",
       "request": {
         "method": "POST",
-        "url": "http://localhost:9701/query/stream"
+        "url": "http://localhost:5173/query/stream"
       },
       "response_status": 200,
-      "ui_assertion": "composer POST http://localhost:9701/query/stream captured; workspace header MISSING",
+      "ui_assertion": "composer POST http://localhost:5173/query/stream captured; workspace header MISSING",
       "pass": false,
       "classification": "前端"
     }

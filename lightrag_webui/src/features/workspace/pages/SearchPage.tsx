@@ -7,6 +7,7 @@ import {
   buildFilterPatch,
   type SearchFilterState
 } from '../searchFilters'
+import { PRESET_PROMPTS } from '../analysisPresets'
 
 /**
  * 检索: the entry's existing query page, re-hosted as a board module so the
@@ -85,7 +86,7 @@ export default function SearchPage() {
         </label>
       </div>
       <div className="min-h-0 grow">
-        <WorkspaceQueryView key={identityEpoch} />
+        <WorkspaceQueryView key={identityEpoch} presets={PRESET_PROMPTS} />
       </div>
     </div>
   )

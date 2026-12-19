@@ -443,7 +443,10 @@
         "retrieving_chunks": "Mengambil text chunk...",
         "reranking": "Melakukan reranking hasil...",
         "generating_response": "Menghasilkan respons..."
-      }
+      },
+      "references": "Referensi ({{count}})",
+      "referenceId": "ref {{id}}",
+      "chunkPosition": "potongan #{{index}} dari prompt jawaban"
     },
     "retrieval": {
       "startPrompt": "Mulai retrieval dengan mengetik query Anda di bawah",
@@ -865,6 +868,12 @@
         "raw": "Raw",
         "markdown": "Markdown",
         "okf": "OKF"
+      },
+      "presetsLabel": "Pertanyaan preset",
+      "presets": {
+        "cross_examination": "Garis tanya silang",
+        "fund_flow": "Aliran dana",
+        "similar_precedents": "Preseden serupa"
       }
     },
     "search": {

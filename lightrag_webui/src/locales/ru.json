@@ -443,7 +443,10 @@
         "retrieving_chunks": "Поиск фрагментов...",
         "reranking": "Переранжирование...",
         "generating_response": "Генерация ответа..."
-      }
+      },
+      "references": "Источники ({{count}})",
+      "referenceId": "источник {{id}}",
+      "chunkPosition": "фрагмент #{{index}} ответа"
     },
     "retrieval": {
       "startPrompt": "Начните поиск, введя ваш запрос ниже",
@@ -865,6 +868,12 @@
         "raw": "Исходный",
         "markdown": "Markdown",
         "okf": "OKF"
+      },
+      "presetsLabel": "Предустановленные вопросы",
+      "presets": {
+        "cross_examination": "План перекрёстного допроса",
+        "fund_flow": "Движение средств",
+        "similar_precedents": "Аналогичная практика"
       }
     },
     "search": {
