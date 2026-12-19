@@ -825,7 +825,11 @@
       "unsaved": "Unsaved changes",
       "okfSummaryTitle": "OKF summary",
       "okfLoading": "Loading OKF summary…",
-      "discard": "Discard changes"
+      "discard": "Discard changes",
+      "versionLabel": "v{{version}}",
+      "versionsTitle": "버전 기록",
+      "versionsLoadFailed": "버전 기록을 사용할 수 없습니다",
+      "versionsEmpty": "저장된 버전이 아직 없습니다"
     },
     "analysis": {
       "selectCase": "Select the current case on the left first.",

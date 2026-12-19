@@ -1692,59 +1692,136 @@ export const getDocumentContent = async (docId: string, format: string): Promise
   return typeof data === 'string' ? data : JSON.stringify(data, null, 2)
 }
 
-/** GET /documents/{id}/content?format=markdown — the stored text body plus
- *  the optimistic-concurrency token PUT expects. Unlike getDocumentContent,
- *  the JSON envelope is NOT stringified: the editor needs the raw text. */
-export type DocumentMarkdown = {
-  content: string
-  format: 'markdown'
+/** One entry of GET /documents/{id}/versions (PR #25 ext routes): the
+ *  version number, write time, first-100-chars summary and byte size of
+ *  one saved markdown body. */
+export type DocumentVersion = {
+  version: number
+  timestamp: string
+  content_summary: string
+  size_bytes: number
+}
+
+/** PUT /documents/{id}/markdown response: the version just recorded. */
+export type MarkdownSaveResponse = {
   doc_id: string
-  updated_at: string | null
+  version: number
+  timestamp: string
+  content_summary: string
+  size_bytes: number
 }
 
-export const getDocumentMarkdown = async (docId: string): Promise<DocumentMarkdown> => {
-  const response = await axiosInstance.get(
-    `/documents/${encodeURIComponent(docId)}/content`,
-    { params: { format: 'markdown' } }
-  )
-  const data = response.data
-  // Guard the contract: a text/plain reply or a malformed envelope must not
-  // become the editor's initial value (that would silently wipe the body).
-  if (!data || typeof data !== 'object' || typeof data.content !== 'string') {
-    throw new Error('Unexpected markdown content response')
-  }
-  return {
-    content: data.content,
-    format: 'markdown',
-    doc_id: data.doc_id ?? docId,
-    updated_at: typeof data.updated_at === 'string' ? data.updated_at : null
+/** True when the failure means "this server has no ext route" (404/405) —
+ *  the signal the legacy content-endpoint fallback keys on. Any other
+ *  status (400 anchor/empty body, 409, 500) is a real answer and must
+ *  surface, never silently downgrade to the legacy write. The response
+ *  interceptor surfaces the status as a top-level property; a raw axios
+ *  error carries it under `response`, so both shapes are checked. */
+const isMissingRouteError = (err: unknown): boolean => {
+  const direct = (err as { status?: number } | null)?.status
+  const nested = (err as { response?: { status?: number } } | null)?.response?.status
+  return direct === 404 || direct === 405 || nested === 404 || nested === 405
+}
+
+/** GET /documents/{id}/markdown — the converted Markdown body the editor
+ *  loads. The ext route serves text/plain, so the reply is read as a raw
+ *  string (a JSON-looking body must not be parsed into an object); a
+ *  non-string body is rejected rather than becoming the editor's initial
+ *  value (that would silently wipe the body).
+ *
+ *  Fallback: a server predating the ext routes answers 404/405, and the
+ *  editor still opens through the legacy GET /documents/{id}/content
+ *  ?format=markdown JSON envelope. Comment this contract next to the
+ *  write path: the fallback is read-only tolerance, not a second source
+ *  of truth. */
+export const getDocumentMarkdown = async (docId: string): Promise<string> => {
+  const docIdSeg = encodeURIComponent(docId)
+  try {
+    const response = await axiosInstance.get(`/documents/${docIdSeg}/markdown`, {
+      transformResponse: [(data) => data]
+    })
+    if (typeof response.data !== 'string') {
+      throw new Error('Unexpected markdown content response')
+    }
+    return response.data
+  } catch (err) {
+    if (!isMissingRouteError(err)) throw err
+    const response = await axiosInstance.get(`/documents/${docIdSeg}/content`, {
+      params: { format: 'markdown' }
+    })
+    const data = response.data
+    if (!data || typeof data !== 'object' || typeof data.content !== 'string') {
+      throw new Error('Unexpected markdown content response', { cause: err })
+    }
+    return data.content
   }
 }
 
-/** PUT /documents/{id}/content — overwrite the stored text body (the md
- *  editing / data-cleaning write). `updatedAt` is the token returned by
- *  getDocumentMarkdown; a stale one is refused by the server with 409. */
-export const saveDocumentContent = async (
+/** PUT /documents/{id}/markdown — overwrite the converted Markdown body
+ *  (the md editing / data-cleaning write). The ext route replaces the
+ *  file-level body, appends a version entry and refreshes content_summary;
+ *  there is no CAS token any more (last-write-wins, the version list is
+ *  the audit trail).
+ *
+ *  Fallback: on 404/405 (server without the ext routes) the write degrades
+ *  to the legacy PUT /documents/{id}/content {content} — an unconditional
+ *  overwrite with no version recorded (version 0 below marks that path).
+ *  A 409 from the legacy route still means "content changed elsewhere". */
+export const saveDocumentMarkdown = async (
   docId: string,
-  content: string,
-  updatedAt?: string | null
-): Promise<DocumentMarkdown> => {
-  const body: { content: string; updated_at?: string } = { content }
-  if (updatedAt) body.updated_at = updatedAt
-  const response = await axiosInstance.put(
-    `/documents/${encodeURIComponent(docId)}/content`,
-    body
-  )
+  markdown: string
+): Promise<MarkdownSaveResponse> => {
+  const docIdSeg = encodeURIComponent(docId)
+  try {
+    const response = await axiosInstance.put(`/documents/${docIdSeg}/markdown`, { markdown })
+    const data = response.data
+    if (
+      !data ||
+      typeof data !== 'object' ||
+      typeof data.version !== 'number' ||
+      typeof data.timestamp !== 'string'
+    ) {
+      throw new Error('Unexpected markdown save response')
+    }
+    return {
+      doc_id: typeof data.doc_id === 'string' ? data.doc_id : docId,
+      version: data.version,
+      timestamp: data.timestamp,
+      content_summary: typeof data.content_summary === 'string' ? data.content_summary : '',
+      size_bytes: typeof data.size_bytes === 'number' ? data.size_bytes : 0
+    }
+  } catch (err) {
+    if (!isMissingRouteError(err)) throw err
+    const response = await axiosInstance.put(`/documents/${docIdSeg}/content`, {
+      content: markdown
+    })
+    const data = response.data
+    if (!data || typeof data !== 'object' || typeof data.content !== 'string') {
+      throw new Error('Unexpected markdown save response', { cause: err })
+    }
+    return {
+      doc_id: typeof data.doc_id === 'string' ? data.doc_id : docId,
+      version: 0,
+      timestamp: typeof data.updated_at === 'string' ? data.updated_at : '',
+      content_summary: data.content.slice(0, 100),
+      size_bytes: 0
+    }
+  }
+}
+
+/** GET /documents/{id}/versions — the document's markdown version history
+ *  (newest last). The ext route prefers the file-level store and falls
+ *  back to a single version=1 placeholder for documents never edited
+ *  through PUT markdown, so the panel always has something to show. A
+ *  server without the route rejects with 404 — the panel treats that as
+ *  "history unavailable" and stays usable. */
+export const getDocumentVersions = async (docId: string): Promise<DocumentVersion[]> => {
+  const response = await axiosInstance.get(`/documents/${encodeURIComponent(docId)}/versions`)
   const data = response.data
-  if (!data || typeof data !== 'object' || typeof data.content !== 'string') {
-    throw new Error('Unexpected markdown save response')
+  if (!data || typeof data !== 'object' || !Array.isArray(data.versions)) {
+    throw new Error('Unexpected versions response')
   }
-  return {
-    content: data.content,
-    format: 'markdown',
-    doc_id: data.doc_id ?? docId,
-    updated_at: typeof data.updated_at === 'string' ? data.updated_at : null
-  }
+  return data.versions
 }
 
 /**

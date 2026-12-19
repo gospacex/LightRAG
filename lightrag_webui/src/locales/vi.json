@@ -825,7 +825,11 @@
       "unsaved": "Unsaved changes",
       "okfSummaryTitle": "OKF summary",
       "okfLoading": "Loading OKF summary…",
-      "discard": "Discard changes"
+      "discard": "Discard changes",
+      "versionLabel": "v{{version}}",
+      "versionsTitle": "Lịch sử phiên bản",
+      "versionsLoadFailed": "Lịch sử phiên bản không khả dụng",
+      "versionsEmpty": "Chưa có phiên bản đã lưu"
     },
     "analysis": {
       "selectCase": "Select the current case on the left first.",

@@ -825,7 +825,11 @@
       "unsaved": "Unsaved changes",
       "okfSummaryTitle": "OKF summary",
       "okfLoading": "Loading OKF summary…",
-      "discard": "Discard changes"
+      "discard": "Discard changes",
+      "versionLabel": "v{{version}}",
+      "versionsTitle": "История версий",
+      "versionsLoadFailed": "История версий недоступна",
+      "versionsEmpty": "Пока нет сохранённых версий"
     },
     "analysis": {
       "selectCase": "Select the current case on the left first.",
