@@ -5,22 +5,10 @@ import Button from '@/components/ui/Button'
 import {
   deleteDocuments,
   getDocumentsPaginated,
-  type DocStatus,
   type DocStatusResponse
 } from '@/api/lightrag'
 import { downloadDocumentContent, fetchDocumentContent } from './documentContent'
-
-/** Status pill tone per doc status (mirrors the kanban lane vocabulary). */
-const STATUS_TONE: Record<DocStatus, string> = {
-  pending: 'bg-lane-pending/15 text-lane-pending border-lane-pending/40',
-  parsing: 'bg-lane-investigating/15 text-lane-investigating border-lane-investigating/40',
-  analyzing: 'bg-lane-investigating/15 text-lane-investigating border-lane-investigating/40',
-  processing: 'bg-lane-investigating/15 text-lane-investigating border-lane-investigating/40',
-  preprocessed: 'bg-lane-investigating/15 text-lane-investigating border-lane-investigating/40',
-  processed: 'bg-lane-trial/15 text-lane-trial border-lane-trial/40',
-  deleting: 'bg-lane-closed/15 text-lane-closed border-lane-closed/40',
-  failed: 'bg-destructive/15 text-destructive border-destructive/40'
-}
+import { STATUS_TONE } from './evidenceStatusTone'
 
 /**
  * Fetch one page of the case's materials. Module level so the effect below

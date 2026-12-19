@@ -1,9 +1,20 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { KeyRoundIcon, Loader2Icon, PlugIcon, ServerCogIcon, UsersIcon } from 'lucide-react'
+import {
+  KeyRoundIcon,
+  Loader2Icon,
+  PencilIcon,
+  PlugIcon,
+  SaveIcon,
+  ServerCogIcon,
+  UsersIcon,
+  XIcon
+} from 'lucide-react'
 import Button from '@/components/ui/Button'
+import Input from '@/components/ui/Input'
 import {
   getConfig,
+  saveConfig,
   testConnection,
   type ConfigGroup,
   type ConnectionTestResponse
@@ -30,10 +41,12 @@ const fetchConfig = async (): Promise<ConfigGroup[] | null> => {
  * per owner's 2026-12-19 instruction; case management lives on the board's
  * header switcher + 新建案件 button already).
  *
- * - LLM: the deployment's configuration (GET /config) — read-only field
- *   groups driven by the env.example keys, values aligned with the live .env,
- *   plus the POST /config/test connectivity probe (LLM + Embedding).
- *   The WebUI never writes deployment configuration.
+ * - LLM: the deployment's configuration (GET /config), read-only until the
+ *   operator presses 编辑. In edit mode the fields become inputs; 保存 writes
+ *   only the changed keys through POST /config/save (an atomic .env write,
+ *   no hot-reload), and 连接测试 probes the running instance's LLM and
+ *   Embedding bindings. Saving never claims the probe reflects unsaved or
+ *   not-yet-restarted values — the UI states the restart requirement.
  * - Members / permissions: explicit read-only shells — the backend does not
  *   model per-workspace membership or roles yet, so writing here would be a
  *   fiction; the badge says so instead of a form that pretends to work.
@@ -133,7 +146,7 @@ function ProbeResult({
   )
 }
 
-/** The deployment's configuration (GET /config), read-only, + /config/test. */
+/** The deployment's configuration: read-only by default, editable on demand. */
 function LlmSettings() {
   const { t } = useTranslation()
   const [groups, setGroups] = useState<ConfigGroup[] | null>(null)
@@ -142,25 +155,31 @@ function LlmSettings() {
   const [testFailed, setTestFailed] = useState(false)
   const [probe, setProbe] = useState<ConnectionTestResponse | null>(null)
 
-  useEffect(() => {
-    let cancelled = false
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState<Record<string, string>>({})
+  const [saving, setSaving] = useState(false)
+  const [saveFailed, setSaveFailed] = useState(false)
+  const [saved, setSaved] = useState(false)
+
+  const load = useCallback((): void => {
     void fetchConfig()
       .then((loaded) => {
-        if (cancelled) return
         if (loaded === null) {
           setLoadFailed(true)
           return
         }
         setGroups(loaded)
+        setLoadFailed(false)
       })
       .catch((error) => {
         console.error('Failed to load the configuration:', error)
-        if (!cancelled) setLoadFailed(true)
+        setLoadFailed(true)
       })
-    return () => {
-      cancelled = true
-    }
   }, [])
+
+  useEffect(() => {
+    load()
+  }, [load])
 
   const runTest = useCallback(async (): Promise<void> => {
     setTesting(true)
@@ -175,28 +194,60 @@ function LlmSettings() {
     }
   }, [])
 
+  const startEdit = useCallback((): void => {
+    if (!groups) return
+    const next: Record<string, string> = {}
+    for (const group of groups) {
+      for (const field of group.fields) next[field.key] = field.value
+    }
+    setDraft(next)
+    setEditing(true)
+    setSaved(false)
+    setSaveFailed(false)
+  }, [groups])
+
+  const cancelEdit = useCallback((): void => {
+    setEditing(false)
+    setDraft({})
+    setSaveFailed(false)
+  }, [])
+
+  /** Only changed keys are written: /config/save merges into .env atomically
+   *  and never rewrites unrelated lines or comments. */
+  const saveEdit = useCallback(async (): Promise<void> => {
+    if (!groups) return
+    const original: Record<string, string> = {}
+    for (const group of groups) {
+      for (const field of group.fields) original[field.key] = field.value
+    }
+    const changed: Record<string, string> = {}
+    for (const [key, value] of Object.entries(draft)) {
+      if (value !== original[key]) changed[key] = value
+    }
+    if (Object.keys(changed).length === 0) {
+      cancelEdit()
+      return
+    }
+    setSaving(true)
+    setSaveFailed(false)
+    try {
+      await saveConfig(changed)
+      cancelEdit()
+      setSaved(true)
+      load()
+    } catch (error) {
+      console.error('Failed to save the configuration:', error)
+      setSaveFailed(true)
+    } finally {
+      setSaving(false)
+    }
+  }, [groups, draft, cancelEdit, load])
+
   if (loadFailed) {
     return (
       <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
         <p className="text-sm text-destructive">{t('board.settings.llm.loadFailed')}</p>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            void fetchConfig()
-              .then((loaded) => {
-                if (loaded === null) {
-                  setLoadFailed(true)
-                  return
-                }
-                setGroups(loaded)
-              })
-              .catch((error) => {
-                console.error('Failed to load the configuration:', error)
-                setLoadFailed(true)
-              })
-          }}
-        >
+        <Button size="sm" variant="outline" onClick={load}>
           {t('board.settings.llm.retry')}
         </Button>
       </div>
@@ -213,22 +264,55 @@ function LlmSettings() {
 
   return (
     <div className="flex flex-col gap-4 overflow-auto">
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">
-        <p className="text-xs text-muted-foreground">{t('board.settings.llm.configDescription')}</p>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => void runTest()}
-          disabled={testing}
-          className="ml-auto"
-        >
-          {testing ? (
-            <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
-          ) : (
-            <PlugIcon className="size-4" aria-hidden="true" />
-          )}
-          {testing ? t('board.settings.test.testing') : t('board.settings.test.run')}
-        </Button>
+      <div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+            {editing
+              ? t('board.settings.llm.editDescription')
+              : t('board.settings.llm.configDescription')}
+          </p>
+          <div className="flex shrink-0 items-center gap-2">
+            {editing ? (
+              <>
+                <Button size="sm" variant="outline" onClick={cancelEdit} disabled={saving}>
+                  <XIcon className="size-4" aria-hidden="true" />
+                  {t('board.settings.llm.cancel')}
+                </Button>
+                <Button size="sm" onClick={() => void saveEdit()} disabled={saving}>
+                  {saving ? (
+                    <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <SaveIcon className="size-4" aria-hidden="true" />
+                  )}
+                  {saving ? t('board.settings.llm.saving') : t('board.settings.llm.save')}
+                </Button>
+              </>
+            ) : (
+              <Button size="sm" variant="outline" onClick={startEdit}>
+                <PencilIcon className="size-4" aria-hidden="true" />
+                {t('board.settings.llm.edit')}
+              </Button>
+            )}
+            <Button size="sm" variant="outline" onClick={() => void runTest()} disabled={testing}>
+              {testing ? (
+                <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <PlugIcon className="size-4" aria-hidden="true" />
+              )}
+              {testing ? t('board.settings.test.testing') : t('board.settings.test.run')}
+            </Button>
+          </div>
+        </div>
+        {saved ? (
+          <p className="text-xs text-emerald-600 dark:text-emerald-400" role="status">
+            {t('board.settings.llm.saved')}
+          </p>
+        ) : null}
+        {saveFailed ? (
+          <p className="text-xs text-destructive" role="alert">
+            {t('board.settings.llm.saveFailed')}
+          </p>
+        ) : null}
       </div>
 
       {probe ? (
@@ -263,7 +347,20 @@ function LlmSettings() {
                 <dt className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={field.key}>
                   {field.key}
                 </dt>
-                <dd className="min-w-0 truncate font-mono text-xs">{field.value || '—'}</dd>
+                {editing ? (
+                  <dd className="min-w-0">
+                    <Input
+                      aria-label={field.key}
+                      value={draft[field.key] ?? ''}
+                      onChange={(e) =>
+                        setDraft((prev) => ({ ...prev, [field.key]: e.target.value }))
+                      }
+                      className="h-7 font-mono text-xs"
+                    />
+                  </dd>
+                ) : (
+                  <dd className="min-w-0 truncate font-mono text-xs">{field.value || '—'}</dd>
+                )}
                 <dd className="min-w-0 truncate font-mono text-[10px] text-muted-foreground/70">
                   {t('board.settings.llm.default')}: {field.default || '—'}
                 </dd>

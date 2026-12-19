@@ -4,6 +4,8 @@ import {
   buildKanbanBoard,
   groupByLane,
   laneFromCounts,
+  laneFromCaseStatus,
+  CASE_STATUS_BY_LANE,
   KANBAN_LANES
 } from './kanbanAggregation'
 import type { WorkspaceInfo } from '@/api/lightrag'
@@ -112,5 +114,27 @@ describe('grouping cases by their case status', () => {
       cases.map((c) => c.workspace).sort()
     )
     expect(buckets.map((bucket) => bucket.cases.length)).toEqual([2, 1, 1, 1])
+  })
+})
+
+describe('case status as the lane authority', () => {
+  test('every lane maps to a distinct, registered case status', () => {
+    expect(KANBAN_LANES.map((lane) => CASE_STATUS_BY_LANE[lane])).toEqual([
+      '待立案', '调查中', '审理中', '已结案'
+    ])
+    expect(new Set(Object.values(CASE_STATUS_BY_LANE)).size).toBe(KANBAN_LANES.length)
+  })
+
+  test('the status-to-lane and lane-to-status maps are inverses', () => {
+    for (const lane of KANBAN_LANES) {
+      expect(laneFromCaseStatus(CASE_STATUS_BY_LANE[lane])).toBe(lane)
+    }
+  })
+
+  test('unknown or missing statuses fall back to null, never to a lane', () => {
+    expect(laneFromCaseStatus('archived')).toBeNull()
+    expect(laneFromCaseStatus('')).toBeNull()
+    expect(laneFromCaseStatus(undefined)).toBeNull()
+    expect(laneFromCaseStatus(null)).toBeNull()
   })
 })

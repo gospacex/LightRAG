@@ -562,7 +562,7 @@
   "board": {
     "nav": {
       "board": "Board",
-      "source": "Source",
+      "source": "Evidence",
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "Analysis",
@@ -572,7 +572,9 @@
     "currentCase": "Current case",
     "shell": {
       "signedIn": "Signed in",
-      "nav": "Board navigation"
+      "nav": "Board navigation",
+      "switchCase": "Switch case",
+      "defaultCase": "Default case"
     },
     "title": {
       "board": "Case board",
@@ -628,7 +630,8 @@
       "statTotal": "Total cases",
       "allCases": "All cases",
       "uploadedProgress": "Uploaded {{count}}/{{total}}",
-      "deadline": "Due"
+      "deadline": "Due",
+      "moveTo": "Move to"
     },
     "documents": {
       "loadFailed": "Failed to load the materials",
@@ -727,7 +730,14 @@
         "loadFailed": "Failed to load the LLM configuration",
         "retry": "Retry",
         "configDescription": "部署配置（只读）：字段与 .env 键对齐，值为当前 .env 生效值。",
-        "default": "默认"
+        "default": "默认",
+        "edit": "Edit",
+        "cancel": "Cancel",
+        "save": "Save",
+        "saving": "Saving…",
+        "saved": "Saved to .env; restart the server to apply. The connectivity test probes the running instance.",
+        "saveFailed": "Save failed; the original .env is unchanged.",
+        "editDescription": "Edit .env keys; a restart applies saved values. The connectivity test probes the running instance."
       },
       "readOnly": "Read-only",
       "readOnlyDescription": "The backend does not model per-case members or permissions yet, so this page only reports what exists.",
@@ -780,7 +790,42 @@
       "currentDocument": "当前材料：{{status}}，{{chunks}} 个知识块。",
       "loading": "Загрузка…",
       "yes": "Да",
-      "no": "Нет"
+      "no": "Нет",
+      "stages": {
+        "raw": "Source evidence",
+        "cleaning": "Cleaning",
+        "okf": "OKF"
+      },
+      "stageHint": {
+        "raw": "Original evidence files - read-only, cannot be edited",
+        "cleaning": "Converted to Markdown - click an .md file to edit (data cleaning)",
+        "okf": "OKF artifacts converted from Markdown - read-only"
+      },
+      "empty": {
+        "raw": "No original evidence files. Upload evidence to start.",
+        "cleaning": "No Markdown files yet. Files appear here after conversion.",
+        "okf": "No OKF artifacts yet. Files appear here after OKF conversion."
+      },
+      "listTitle": "Evidence files",
+      "columnName": "File",
+      "columnStatus": "Status",
+      "columnUpdated": "Updated",
+      "columnSize": "Length",
+      "columnAction": "Action",
+      "readOnly": "Read-only",
+      "editMarkdown": "Edit .md",
+      "viewOkf": "View OKF",
+      "mdEditorTitle": "Edit Markdown (data cleaning)",
+      "editingHint": "Changes are written back to this case's Markdown content on save.",
+      "save": "Save",
+      "cancel": "Cancel",
+      "saved": "Cleaning changes saved",
+      "saveFailed": "Failed to save changes",
+      "conflict": "Content changed elsewhere; reload before editing again",
+      "unsaved": "Unsaved changes",
+      "okfSummaryTitle": "OKF summary",
+      "okfLoading": "Loading OKF summary…",
+      "discard": "Discard changes"
     },
     "analysis": {
       "selectCase": "Select the current case on the left first.",

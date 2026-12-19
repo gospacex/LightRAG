@@ -100,9 +100,11 @@ class TestHeaderResolution:
             "..",
             ".",
             "$internal",
-            "tenant-a",
             "tenant a",
             "v1.0",
+            "case/2024-001",
+            "case 2024-001",
+            "case-2024-001\x00",
         ],
     )
     def test_illegal_names_are_refused_fail_closed(self, header):
@@ -115,10 +117,30 @@ class TestHeaderResolution:
 
     @pytest.mark.parametrize(
         "name",
-        ["ws", "ws_1", "W9", "tenant_a_v2", "a" * 64, "工作区", "工作区_test", "团队甲"],
+        [
+            "ws",
+            "ws_1",
+            "W9",
+            "tenant_a_v2",
+            "a" * 64,
+            "工作区",
+            "工作区_test",
+            "团队甲",
+            "tenant-a",
+            "case-2024-001",
+            "case-2024-001-a",
+        ],
     )
     def test_legal_names_pass_unchanged(self, name):
         assert validate_workspace_name(name) == name
+
+    def test_hyphenated_case_names_pass_and_unsafe_names_still_rejected(self):
+        """Hyphens are legal (the case-flow naming scheme is ``case-<id>``);
+        path separators, dots and control characters stay refused."""
+        assert validate_workspace_name("case-2024-001") == "case-2024-001"
+        for name in ("../etc", "a/b", "..", ".", "case-2024/001", "case-2024.001", "case\x00-001"):
+            with pytest.raises(InvalidWorkspaceError):
+                validate_workspace_name(name)
 
     def test_registry_also_validates_names_on_read(self):
         registry, _, _ = _build_registry()
@@ -142,9 +164,9 @@ class TestHeaderResolution:
         ok = client.get("/data")
         assert ok.status_code == 200
         assert ok.json() == {"workspace": "default_ws"}
-        bad = client.get("/data", headers={WORKSPACE_HEADER: "tenant-a"})
+        bad = client.get("/data", headers={WORKSPACE_HEADER: "tenant a"})
         assert bad.status_code == 400
-        assert "tenant-a" in bad.json()["detail"]
+        assert "tenant a" in bad.json()["detail"]
 
     def test_workspace_header_is_the_documented_name(self):
         assert WORKSPACE_HEADER == "LIGHTRAG-WORKSPACE"

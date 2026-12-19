@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import {
@@ -8,19 +8,20 @@ import {
   MessageSquareIcon,
   NetworkIcon,
   ScaleIcon,
-  SearchIcon,
   SettingsIcon
 } from 'lucide-react'
 import ErrorBoundary from '@/components/ErrorBoundary'
 import { useAuthStore } from '@/stores/state'
-import { getAuthStatus } from '@/api/lightrag'
+import { getAuthStatus, getCases } from '@/api/lightrag'
 import {
   markVersionCheckedFromLogin,
   wasVersionCheckedThisPageLoad
 } from '@/lib/versionCheckCache'
 import { activateSessionFromAuthStatus } from './authBootstrap'
+import { useIdentityEpochStore } from '@/lib/loginIdentity'
 import WorkspaceSwitcher from '@/components/workspace/WorkspaceSwitcher'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { archivedCaseKeys } from './caseLaneOverrides'
 
 /** Fixed product brand, matching the prototype's sidebar logo area. */
 const BRAND_NAME = '律智通'
@@ -63,18 +64,14 @@ const BOARD_MODULES: readonly BoardModule[] = [
     icon: BoxesIcon
   },
   {
+    // The former 检索 module is now the single 分析 entry: the original
+    // case-chat module was removed, and the query/filter page took its
+    // name, path and copy. /search still redirects here for old bookmarks.
     path: '/analysis',
     labelKey: 'board.nav.analysis',
     titleKey: 'board.title.analysis',
     subtitleKey: 'board.subtitle.analysis',
     icon: MessageSquareIcon
-  },
-  {
-    path: '/search',
-    labelKey: 'board.nav.search',
-    titleKey: 'board.title.search',
-    subtitleKey: 'board.subtitle.search',
-    icon: SearchIcon
   },
   {
     path: '/settings',
@@ -99,12 +96,27 @@ export default function WorkspaceApp() {
   const { t } = useTranslation()
   const { isGuestMode, username, coreVersion } = useAuthStore()
   const [initializing, setInitializing] = useState(true)
+  const [archivedCases, setArchivedCases] = useState<ReadonlySet<string>>(new Set())
   const location = useLocation()
   const versionCheckRef = useRef(false)
+
+  // Archived (已结案) cases are not offered by the top-bar switcher. Refetch
+  // on every popover open so a lane drag on the board is reflected at once.
+  const refreshArchivedCases = useCallback((): void => {
+    void getCases()
+      .then(({ cases }) => setArchivedCases(archivedCaseKeys(cases)))
+      .catch(() => {
+        // A /cases registry that is unavailable must not disable case
+        // switching: keep the full list rather than an empty one.
+      })
+  }, [])
 
   const workspaces = useWorkspaceStore.use.workspaces()
   const currentWorkspace = useWorkspaceStore.use.workspace()
   const fetchWorkspaces = useWorkspaceStore.use.fetchWorkspaces()
+  // Bumped by setWorkspace: remount the active page so every module refetches
+  // under the newly selected case instead of showing the previous case's data.
+  const identityEpoch = useIdentityEpochStore((s) => s.epoch)
 
   // Refresh version/title info once, and reconcile the session with what the
   // server reports (mirrors the admin shell, minus the auto-login for
@@ -143,7 +155,8 @@ export default function WorkspaceApp() {
     void fetchWorkspaces().catch((error) => {
       console.error('Failed to fetch workspaces:', error)
     })
-  }, [fetchWorkspaces])
+    refreshArchivedCases()
+  }, [fetchWorkspaces, refreshArchivedCases])
 
   const activeModule = useMemo(
     () => BOARD_MODULES.find((module) => module.path === location.pathname) ?? BOARD_MODULES[0],
@@ -184,15 +197,19 @@ export default function WorkspaceApp() {
           <span className="text-lg font-semibold">{BRAND_NAME}</span>
         </div>
 
-        {/* Current-case selector */}
+        {/* Current case: display only. Clicking a card on the board selects
+            the case; switching happens through the top-bar dropdown, and
+            case creation lives ONLY on the board. */}
         <div className="border-b border-sidebar-border px-4 py-3">
-          <label
-            htmlFor="current-case-select"
-            className="mb-1.5 block text-[10px] font-medium uppercase tracking-wider text-muted-foreground"
-          >
+          <p className="mb-1.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
             {t('board.currentCase')}
-          </label>
-          <WorkspaceSwitcher id="current-case-select" />
+          </p>
+          <p
+            className="truncate rounded-md bg-sidebar-accent px-2.5 py-1.5 text-sm font-medium text-sidebar-foreground"
+            title={currentWorkspace || t('board.shell.defaultCase')}
+          >
+            {currentWorkspace || t('board.shell.defaultCase')}
+          </p>
         </div>
 
         <nav className="flex grow flex-col gap-0.5 overflow-y-auto p-2" aria-label={t('board.shell.nav')}>
@@ -253,13 +270,27 @@ export default function WorkspaceApp() {
                 : t(activeModule.subtitleKey)}
             </span>
           </div>
-          {currentWorkspace && (
-            <div className="flex shrink-0 items-center gap-3">
-              <span className="max-w-40 truncate rounded-md border border-border px-2 py-1 text-xs text-muted-foreground">
-                {currentWorkspace}
-              </span>
-            </div>
-          )}
+          {/* Every module is scoped to the board's selected case; the header
+              badge is a switcher so the case can be changed from any page. */}
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="hidden text-[10px] uppercase tracking-wider text-muted-foreground lg:inline">
+              {t('board.currentCase')}
+            </span>
+            <WorkspaceSwitcher
+              switchOnly
+              excludeWorkspaces={archivedCases}
+              onOpen={refreshArchivedCases}
+              trigger={
+                <button
+                  type="button"
+                  aria-label={t('board.shell.switchCase')}
+                  className="max-w-40 truncate rounded-md border border-border px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {currentWorkspace || t('board.shell.defaultCase')}
+                </button>
+              }
+            />
+          </div>
         </header>
 
         <main className="min-h-0 grow overflow-auto">
@@ -275,7 +306,9 @@ export default function WorkspaceApp() {
                 </div>
               }
             >
-              <Outlet />
+              <div key={identityEpoch} className="contents">
+                <Outlet />
+              </div>
             </Suspense>
           </ErrorBoundary>
         </main>

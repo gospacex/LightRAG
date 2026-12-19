@@ -656,7 +656,18 @@ export type CreateWorkspaceResponse = {
 /** List workspaces; refreshes the switcher's cache. */
 export const getWorkspaces = async (): Promise<WorkspacesResponse> => {
   const response = await axiosInstance.get('/workspaces')
-  return response.data
+  const data = response.data
+  // Backends with a per-workspace instance registry answer with plain names
+  // (list[str]); older ones answer with { workspace, documents, ... } objects.
+  // Normalize at the API boundary so every consumer keeps the WorkspaceInfo
+  // contract. Real document counts come from /documents/paginated instead.
+  const workspaces: WorkspaceInfo[] = (data.workspaces ?? []).map(
+    (entry: string | WorkspaceInfo) =>
+      typeof entry === 'string'
+        ? { workspace: entry, documents: 0, pipeline_busy: false }
+        : entry
+  )
+  return { workspaces, default: data.default || '' }
 }
 
 /**
@@ -669,9 +680,9 @@ export const createWorkspace = async (workspace: string): Promise<CreateWorkspac
 }
 
 /**
- * Document status counts for ONE workspace. POST /documents/paginated with a
- * one-row page: `status_counts` is the whole reply the board needs, so the
- * request payload is the smallest one that carries it.
+ * Document status counts for ONE workspace. POST /documents/paginated with
+ * the smallest legal page: `status_counts` covers ALL documents, so it is the
+ * whole reply the board needs regardless of the page size.
  *
  * The workspace comes from the CALLER, not the store: the board aggregates
  * counts for every case at once, while the request interceptor can only
@@ -687,7 +698,10 @@ export const getDocumentStatusCounts = async (
   const token = localStorage.getItem('LIGHTRAG-API-TOKEN')
   const response = await axiosInstance.post(
     '/documents/paginated',
-    { page: 1, page_size: 1, sort_field: 'created_at', sort_direction: 'desc' },
+    // The backend's DocumentsPaginatedRequest requires page_size >= 10.
+    // status_counts covers ALL documents, so the smallest legal page still
+    // returns the full per-status distribution the kanban board needs.
+    { page: 1, page_size: 10, sort_field: 'created_at', sort_direction: 'desc' },
     {
       headers: {
         'X-Skip-Interceptor': 'true',
@@ -775,6 +789,21 @@ export const getConfig = async (): Promise<ConfigResponse> => {
 /** LLM + Embedding connectivity probe (status, latency, model, dimensions). */
 export const testConnection = async (): Promise<ConnectionTestResponse> => {
   const response = await axiosInstance.post('/config/test')
+  return response.data
+}
+
+export type ConfigSaveResponse = {
+  success: boolean
+  restart_required: boolean
+  message: string
+  updated_keys: string[]
+}
+
+/** Atomically write KEY=VALUE pairs to .env. No hot-reload: restart required. */
+export const saveConfig = async (
+  config: Record<string, string>
+): Promise<ConfigSaveResponse> => {
+  const response = await axiosInstance.post('/config/save', { config })
   return response.data
 }
 
@@ -894,18 +923,83 @@ export const extractCaseTimeline = async (
   return response.data
 }
 
-/** Kanban case cards (GET /cases), keyed by case_id. */
-export type CaseSummary = {
-  case_id: string
+/** A registered case's record (GET /cases). The case id IS the workspace
+ *  name: the backend's `CaseRecord.to_dict()` uses `workspace`, not
+ *  `case_id`, and carries the human-set `status` (one of 待立案/调查中/
+ *  审理中/已结案) plus mirror statistics. */
+export type CaseRecord = {
+  workspace: string
   title: string
+  case_number: string
   status: string
+  deadline: string
+  lead_lawyer: string
+  amount: string
+  created_at: string
+  updated_at: string
+  uploaded_count: number
+  ai_analysis_ratio: number
 }
 
-export type CasesResponse = { cases: CaseSummary[] }
+export type CasesResponse = { cases: CaseRecord[] }
 
 export const getCases = async (): Promise<CasesResponse> => {
   const response = await axiosInstance.get('/cases')
   return response.data
+}
+
+export type CaseCreatePayload = {
+  case_id: string
+  title: string
+  status?: string
+}
+
+/** Register a case at a status (POST /cases, 201). */
+export const createCase = async (
+  caseId: string,
+  title: string,
+  status?: string
+): Promise<CaseRecord> => {
+  const payload: CaseCreatePayload = { case_id: caseId, title }
+  if (status) payload.status = status
+  const response = await axiosInstance.post('/cases', payload)
+  return response.data
+}
+
+/** Edit a registered case's human-set status (PUT /cases/{case_id}). */
+export const updateCaseStatus = async (
+  caseId: string,
+  status: string
+): Promise<CaseRecord> => {
+  const response = await axiosInstance.put(`/cases/${encodeURIComponent(caseId)}`, { status })
+  return response.data
+}
+
+/**
+ * Persist a kanban lane move as the case's status. Idempotent: a workspace
+ * that is not a registered case yet is created directly at the target
+ * status, so a drag never needs a separate "create case" step.
+ *
+ * The server-default case (empty workspace name) has no /cases record —
+ * the registry refuses the default workspace on purpose — so its lane is
+ * client-side only (see features/workspace/caseLaneOverrides.ts).
+ */
+export const persistCaseLane = async (caseId: string, status: string): Promise<void> => {
+  if (!caseId) return
+  try {
+    await updateCaseStatus(caseId, status)
+  } catch (error) {
+    // The response interceptor wraps AxiosError into HttpRequestError (with
+    // `status`), except for /auth-status which rethrows the AxiosError.
+    const httpStatus = axios.isAxiosError(error)
+      ? error.response?.status
+      : (error as HttpRequestError).status
+    if (httpStatus === 404) {
+      await createCase(caseId, caseId, status)
+    } else {
+      throw error
+    }
+  }
 }
 
 // ── Law-case-workbench: document extensions (source page) ────────────────
@@ -1596,6 +1690,61 @@ export const getDocumentContent = async (docId: string, format: string): Promise
   )
   const data = response.data
   return typeof data === 'string' ? data : JSON.stringify(data, null, 2)
+}
+
+/** GET /documents/{id}/content?format=markdown — the stored text body plus
+ *  the optimistic-concurrency token PUT expects. Unlike getDocumentContent,
+ *  the JSON envelope is NOT stringified: the editor needs the raw text. */
+export type DocumentMarkdown = {
+  content: string
+  format: 'markdown'
+  doc_id: string
+  updated_at: string | null
+}
+
+export const getDocumentMarkdown = async (docId: string): Promise<DocumentMarkdown> => {
+  const response = await axiosInstance.get(
+    `/documents/${encodeURIComponent(docId)}/content`,
+    { params: { format: 'markdown' } }
+  )
+  const data = response.data
+  // Guard the contract: a text/plain reply or a malformed envelope must not
+  // become the editor's initial value (that would silently wipe the body).
+  if (!data || typeof data !== 'object' || typeof data.content !== 'string') {
+    throw new Error('Unexpected markdown content response')
+  }
+  return {
+    content: data.content,
+    format: 'markdown',
+    doc_id: data.doc_id ?? docId,
+    updated_at: typeof data.updated_at === 'string' ? data.updated_at : null
+  }
+}
+
+/** PUT /documents/{id}/content — overwrite the stored text body (the md
+ *  editing / data-cleaning write). `updatedAt` is the token returned by
+ *  getDocumentMarkdown; a stale one is refused by the server with 409. */
+export const saveDocumentContent = async (
+  docId: string,
+  content: string,
+  updatedAt?: string | null
+): Promise<DocumentMarkdown> => {
+  const body: { content: string; updated_at?: string } = { content }
+  if (updatedAt) body.updated_at = updatedAt
+  const response = await axiosInstance.put(
+    `/documents/${encodeURIComponent(docId)}/content`,
+    body
+  )
+  const data = response.data
+  if (!data || typeof data !== 'object' || typeof data.content !== 'string') {
+    throw new Error('Unexpected markdown save response')
+  }
+  return {
+    content: data.content,
+    format: 'markdown',
+    doc_id: data.doc_id ?? docId,
+    updated_at: typeof data.updated_at === 'string' ? data.updated_at : null
+  }
 }
 
 /**

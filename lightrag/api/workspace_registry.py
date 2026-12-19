@@ -17,8 +17,9 @@ Request-facing contract (frozen for the multi-workspace work):
   (``InvalidWorkspaceError`` raised here, mapped by the API layer) — a
   tenant-supplied name is never silently rewritten, because a rewrite could
   scatter one caller's data across two workspaces. The name rule admits
-  Unicode word characters of any script (a Chinese workspace name is
-  legal); the storage directory it maps to is derived ASCII-only by
+  Unicode word characters of any script and hyphens (a Chinese workspace
+  name or a ``case-2024-001`` case name is legal); the storage directory it
+  maps to is derived ASCII-only by
   ``lightrag.utils.workspace_storage_dirname``, so the data stays on
   filesystems that cannot hold non-ASCII paths;
 - an unknown workspace on a data endpoint auto-creates (``get_or_create``);
@@ -90,8 +91,11 @@ def validate_workspace_name(workspace: str) -> str:
     separators, no ``.``/``..``, no leading ``$``, no control or format
     character) and be made of Unicode word characters -- letters, digits and
     underscore, of any script, so a Chinese name such as ``工作区`` is as
-    legal as its ASCII cousin. A name either rule would rewrite or reject is
-    refused here instead of being sanitized.
+    legal as its ASCII cousin -- plus hyphens, which are path-safe (a
+    workspace is a single path component; ``validate_workspace`` already
+    rejects the separators and ``.``/``..`` that could escape it). A name
+    either rule would rewrite or reject is refused here instead of being
+    sanitized.
 
     A name may differ from the storage directory it maps to (see
     ``lightrag.utils.workspace_storage_dirname``); the display name never
@@ -111,10 +115,10 @@ def validate_workspace_name(workspace: str) -> str:
         validate_workspace(workspace)
     except ValueError as exc:
         raise InvalidWorkspaceError(str(exc)) from exc
-    if workspace and not re.fullmatch(r"\w+", workspace):
+    if workspace and not re.fullmatch(r"[\w-]+", workspace):
         raise InvalidWorkspaceError(
             f"Invalid workspace name {workspace!r}: only Unicode letters, "
-            "digits and underscores are allowed"
+            "digits, underscores and hyphens are allowed"
         )
     return workspace
 

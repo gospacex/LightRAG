@@ -106,6 +106,22 @@ const LANE_BY_CASE_STATUS: Record<string, KanbanLane> = {
   已结案: 'closed'
 }
 
+/** The inverse map: the human-set status a lane move must persist on the
+ *  case registry (PUT /cases/{case_id}). Kept next to its inverse so a new
+ *  lane vocabulary can never drift from the status vocabulary. */
+export const CASE_STATUS_BY_LANE: Record<KanbanLane, string> = {
+  pending: '待立案',
+  investigating: '调查中',
+  trial: '审理中',
+  closed: '已结案'
+}
+
+/** Lane for a registered case's status; null when the case has no usable
+ *  status (unregistered, or outside the vocabulary) so the caller can fall
+ *  back to the document-status-derived lane. */
+export const laneFromCaseStatus = (status: string | undefined | null): KanbanLane | null =>
+  status ? (LANE_BY_CASE_STATUS[status] ?? null) : null
+
 /**
  * Bucket cases by their human-set case status into the four lanes, in
  * KANBAN_LANES order. A case whose status is missing or outside the
