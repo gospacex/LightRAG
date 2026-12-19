@@ -16,6 +16,11 @@ pair gets at the HTTP level:
 - a ``__parsed__`` holding several archived copies of one basename answers
   409 for both the raw content read and the download, in the workspace that
   owns the ambiguity only.
+- a workspace lazily built on first header use gets its storages brought up
+  (initialize_storages + data migration) before serving, exactly like the
+  lifespan brings the default workspace up — so a data read on it is the
+  documented 404 for an unknown doc_id, never a 500
+  StorageNotInitializedError.
 
 Query and graph header routing is pinned by ``test_query_workspace_routes``
 and ``test_graph_routes_workspace``; the kanban status surface by
@@ -51,6 +56,7 @@ from lightrag.api.workspace_registry import (  # noqa: E402
     WorkspaceRegistry,
 )
 from lightrag.base import DocProcessingStatus, DocStatus  # noqa: E402
+from lightrag.exceptions import StorageNotInitializedError  # noqa: E402
 
 _HEADERS = {"X-API-Key": "test-key"}
 
@@ -121,6 +127,7 @@ def _build_client(
             doc_status=_FakeDocStatusStorage(docs_by_workspace.get(workspace, {})),
             workspace=workspace,
             initialize_storages=AsyncMock(),
+            check_and_migrate_data=AsyncMock(),
             finalize_storages=AsyncMock(),
         )
         return doc_manager
@@ -302,3 +309,89 @@ def test_lone_archived_variant_is_served_as_the_renamed_source(tmp_path):
 
     assert content_a.status_code == 200
     assert content_a.text == "renamed copy"
+
+
+class TestLazyWorkspaceStorages:
+    """A workspace built on first header use must be brought up like the default.
+
+    The lifespan brings the default workspace's rag up (initialize_storages +
+    data migration) at startup; a lazily built one used to be cached straight
+    away, so every storage read on it failed with StorageNotInitializedError
+    and surfaced as a 500 instead of the documented 404 for a doc_id the
+    workspace does not hold. The rag fake below mimics that: an uninitialized
+    rag raises StorageNotInitializedError from its reads until brought up.
+    """
+
+    def test_lazily_built_workspace_is_brought_up_before_serving(self, tmp_path):
+        """A first request on an unknown workspace initializes its rags.
+
+        The lazily built rag mimics a real one: its storage reads raise
+        StorageNotInitializedError until initialize_storages() has run. Before
+        the fix the rag was cached uninitialized, so this read answered 500;
+        it must now answer the documented 404 for a doc_id it does not hold.
+        """
+        docs: dict[str, DocProcessingStatus] = {}
+
+        class _GatedRag:
+            """A rag whose storages are uninitialized until brought up."""
+
+            def __init__(self, workspace: str):
+                self.workspace = workspace
+                self.initialized = False
+                self.migrated = False
+                self.doc_status = _FakeDocStatusStorage(docs)
+
+            async def get_full_docs_by_ids(self, doc_ids, *, strict=False):
+                if not self.initialized:
+                    raise StorageNotInitializedError("storages not initialized")
+                return {}
+
+            async def get_all_status_counts(self):
+                raise NotImplementedError
+
+            async def initialize_storages(self):
+                self.initialized = True
+
+            async def check_and_migrate_data(self):
+                self.migrated = True
+
+            async def finalize_storages(self):
+                return None
+
+        built: list[_GatedRag] = []
+
+        async def rag_factory(workspace):
+            rag = _GatedRag(workspace)
+            built.append(rag)
+            return rag
+
+        rag_default = _GatedRag("default")  # adopted, never brought up here
+        registry = WorkspaceRegistry(
+            rag_factory=rag_factory,
+            doc_manager_factory=lambda ws: SimpleNamespace(workspace=ws),
+            initial_entries={
+                "default": WorkspaceEntry(
+                    rag=rag_default,
+                    doc_manager=SimpleNamespace(workspace="default"),
+                )
+            },
+        )
+        app = FastAPI()
+        app.include_router(
+            create_document_routes(
+                rag_default, SimpleNamespace(input_dir=tmp_path), api_key="test-key"
+            )
+        )
+        app.state.registry = registry
+        client = TestClient(app)
+
+        response = client.get(
+            "/documents/doc-1/content",
+            headers={**_HEADERS, "LIGHTRAG-WORKSPACE": "case_lazy"},
+        )
+
+        assert response.status_code == 404, response.text
+        lazy_rag = built[0]
+        assert lazy_rag.initialized, "the lazily built rag was never initialized"
+        assert lazy_rag.migrated, "the lazily built rag never ran data migration"
+        assert registry.get("case_lazy").rag is lazy_rag
