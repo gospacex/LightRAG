@@ -1768,6 +1768,9 @@ def create_app(args):
             case_registry = CaseRegistry(
                 workspace_registry=registry,
                 default_workspace=args.workspace,
+                # Keep cases (and their kanban lane / status) across restarts.
+                # Single-worker only: the snapshot has no cross-process lock.
+                snapshot_path=os.path.join(args.working_dir, "case_registry.json"),
             )
             app.state.case_registry = case_registry
 
@@ -1790,6 +1793,13 @@ def create_app(args):
 
             # Data migration regardless of storage implementation
             await entry.rag.check_and_migrate_data()
+
+            # Reload the case snapshot once the default workspace's storages
+            # are up: restored cases preheat their own workspace instances,
+            # so the kanban board shows the same lanes as before the restart.
+            # A corrupt snapshot fails loud here rather than silently showing
+            # an empty board.
+            await case_registry.restore()
 
             # Admission control needs a doc_status backend that can count
             # strictly (LR2 §9.1). Probe once here so an unsupported backend
