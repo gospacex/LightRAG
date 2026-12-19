@@ -4397,3 +4397,91 @@ async def test_clear_documents_succeeds_when_all_drops_succeed(tmp_path):
             "doc_status",
         ]
     )
+
+
+async def test_upload_on_lazily_built_workspace_does_not_500(tmp_path, monkeypatch):
+    """W5 smoke saw upload 500 on a workspace built on first header use.
+
+    Root cause: the lazily built rag was cached without initialize_storages,
+    so the upload's doc_status reads (the same-name pre-check) raised
+    StorageNotInitializedError, which FastAPI surfaces as a 500. The registry
+    bring-up (initialize_storages + data migration, PR #18) now runs before
+    the entry is cached, so the handler reads through an initialized
+    workspace and learns this upload is refused by its clean 409 instead.
+    """
+    from lightrag.api.workspace_registry import WorkspaceRegistry
+    from lightrag.exceptions import StorageNotInitializedError
+
+    class _GatedDocStatus:
+        """doc_status read that fails until the rag was brought up."""
+
+        def __init__(self):
+            self.initialized = False
+
+        async def get_doc_by_file_basename(self, basename):
+            if not self.initialized:
+                raise StorageNotInitializedError("storages not initialized")
+            return None
+
+        async def get_by_id(self, doc_id):
+            if not self.initialized:
+                raise StorageNotInitializedError("storages not initialized")
+            return None
+
+    class _GatedRag:
+        def __init__(self, workspace: str):
+            self.workspace = workspace
+            self.doc_status = _GatedDocStatus()
+
+        async def initialize_storages(self):
+            self.doc_status.initialized = True
+
+        async def check_and_migrate_data(self):
+            pass
+
+        async def finalize_storages(self):
+            return None
+
+    built: list[_GatedRag] = []
+
+    async def rag_factory(workspace):
+        rag = _GatedRag(workspace)
+        built.append(rag)
+        return rag
+
+    registry = WorkspaceRegistry(
+        rag_factory=rag_factory,
+        doc_manager_factory=lambda ws: DocumentManager(str(tmp_path)),
+    )
+    entry = await registry.get_or_create("case_lazy")
+    router = create_document_routes(entry.rag, entry.doc_manager)
+    upload_endpoint = [
+        route.endpoint
+        for route in router.routes
+        if getattr(route, "name", "") == "upload_to_input_dir"
+    ][-1]
+
+    monkeypatch.setattr(
+        _document_routes, "global_args", SimpleNamespace(max_upload_size=None)
+    )
+    (tmp_path / "existing.docx").write_bytes(b"existing docx bytes")
+    upload_file = _document_routes.UploadFile(
+        filename="existing.[native].docx",
+        file=BytesIO(b"replacement docx bytes"),
+    )
+
+    workspace_ctx = _document_routes.DocumentWorkspaceContext(
+        rag=entry.rag,
+        doc_manager=entry.doc_manager,
+        workspace="case_lazy",
+    )
+    with pytest.raises(_document_routes.HTTPException) as excinfo:
+        await upload_endpoint(
+            set(), upload_file, None, workspace_ctx=workspace_ctx
+        )
+
+    assert excinfo.value.status_code == 409
+    assert "existing.docx" in excinfo.value.detail
+    assert built[0].doc_status.initialized, (
+        "the lazily built workspace served uploads while uninitialized"
+    )

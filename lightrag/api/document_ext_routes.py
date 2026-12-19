@@ -125,7 +125,23 @@ def create_document_ext_routes(rag, api_key: Optional[str] = None):
         doc_status = target_rag.doc_status
 
         try:
-            docs = await doc_status.get_all_docs() if hasattr(doc_status, "get_all_docs") else {}
+            docs = {}
+            if hasattr(doc_status, "get_all_docs"):
+                docs = await doc_status.get_all_docs()
+            elif hasattr(doc_status, "get_docs_paginated"):
+                # Enumerate every doc through the paginated read so stats cover
+                # both single-workspace and registry-resolved workspaces.
+                page = 1
+                seen = 0
+                while True:
+                    page_rows, total = await doc_status.get_docs_paginated(
+                        page=page, page_size=200
+                    )
+                    docs.update(dict(page_rows))
+                    seen += len(page_rows)
+                    if seen >= total or not page_rows:
+                        break
+                    page += 1
         except Exception:
             docs = {}
 
