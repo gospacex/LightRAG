@@ -1,6 +1,6 @@
 {
   "spec": "analysis-presets",
-  "started_at": "2026-12-19T20:15:21.240Z",
+  "started_at": "2026-12-19T20:51:58.832Z",
   "base_url": "http://localhost:9701/workspace",
   "items": [
     {
@@ -19,9 +19,8 @@
         }
       },
       "response_status": "200,200,200",
-      "ui_assertion": "analysis panel shows the W4 material cards + a chat placeholder (W5 not shipped); no preset prompt buttons rendered",
-      "pass": false,
-      "classification": "前端"
+      "ui_assertion": "preset prompt buttons rendered on the analysis panel",
+      "pass": true
     },
     {
       "item": "14b preset questions carry the seeded workspace scope",

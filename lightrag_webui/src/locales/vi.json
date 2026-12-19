@@ -440,7 +440,10 @@
         "retrieving_chunks": "Đang truy xuất đoạn văn...",
         "reranking": "Đang xếp hạng lại...",
         "generating_response": "Đang tạo phản hồi..."
-      }
+      },
+      "references": "Nguồn ({{count}})",
+      "referenceId": "nguồn {{id}}",
+      "chunkPosition": "khúc #{{index}} của câu trả lời"
     },
     "retrieval": {
       "startPrompt": "Bắt đầu truy xuất bằng cách nhập truy vấn của bạn bên dưới",
@@ -853,6 +856,12 @@
         "raw": "Nguyên",
         "markdown": "Markdown",
         "okf": "OKF"
+      },
+      "presetsLabel": "Câu hỏi preset",
+      "presets": {
+        "cross_examination": "Bản khai thác chéo",
+        "fund_flow": "Dòng vốn",
+        "similar_precedents": "Phán quyết tương tự"
       }
     },
     "search": {

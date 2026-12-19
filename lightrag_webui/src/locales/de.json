@@ -440,7 +440,10 @@
         "retrieving_chunks": "Textblöcke werden abgerufen...",
         "reranking": "Ergebnisse werden neu bewertet...",
         "generating_response": "Antwort wird generiert..."
-      }
+      },
+      "references": "Referenzen ({{count}})",
+      "referenceId": "ref {{id}}",
+      "chunkPosition": "Chunk #{{index}} des Antwort-Prompts"
     },
     "retrieval": {
       "startPrompt": "Starten Sie eine Abfrage, indem Sie Ihre Frage unten eingeben",
@@ -853,6 +856,12 @@
         "raw": "Roh",
         "markdown": "Markdown",
         "okf": "OKF"
+      },
+      "presetsLabel": "Voreingestellte Fragen",
+      "presets": {
+        "cross_examination": "Kreuzverhör-Übersicht",
+        "fund_flow": "Geldfluss",
+        "similar_precedents": "Ähnliche Rechtsprechung"
       }
     },
     "search": {

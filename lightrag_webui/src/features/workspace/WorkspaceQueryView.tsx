@@ -5,6 +5,7 @@ import MessageList from '@/features/retrieval/MessageList'
 import QueryComposer from '@/features/retrieval/QueryComposer'
 import { useQuerySession } from '@/features/retrieval/useQuerySession'
 import WorkspaceEmptyState from './WorkspaceEmptyState'
+import type { PresetPrompt } from './analysisPresets'
 import type { QuerySettings } from '@/stores/querySettings'
 import { useTranslation } from 'react-i18next'
 import { prepareQueryInput, SUPPORTED_QUERY_MODES } from '@/features/retrieval/queryInput'
@@ -21,8 +22,14 @@ import { workspaceQuerySettingsSnapshot } from './querySettingsSnapshot'
  *   about that clamping);
  * - its history is the workspace entry's own store;
  * - the message area is always active (no admin tab lifecycle);
+ * - optional preset prompt buttons (the analysis module passes the three
+ *   质证提纲 / 资金流向 / 类似判例 presets; the admin page passes none).
  */
-export default function WorkspaceQueryView() {
+export default function WorkspaceQueryView({
+  presets
+}: {
+  presets?: readonly PresetPrompt[]
+} = {}) {
   const { t } = useTranslation()
 
   const getQuerySettingsSnapshot = useCallback(
@@ -57,6 +64,21 @@ export default function WorkspaceQueryView() {
 
   return (
     <div className="flex size-full flex-col gap-2 overflow-hidden px-2 pt-2 pb-2 md:gap-4 md:px-4 md:pb-4">
+      {presets && presets.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('board.analysis.presetsLabel')}>
+          {presets.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              disabled={session.isLoading}
+              onClick={() => void handleSend(preset.question)}
+              className="rounded-lg border border-border bg-card px-3 py-1 text-xs text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+            >
+              {t(`board.analysis.presets.${preset.id}`)}
+            </button>
+          ))}
+        </div>
+      )}
       <MessageList
         messages={session.messages}
         isLoading={session.isLoading}

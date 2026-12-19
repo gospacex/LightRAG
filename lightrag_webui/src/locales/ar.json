@@ -440,7 +440,10 @@
         "retrieving_chunks": "استرجاع أجزاء النص...",
         "reranking": "إعادة ترتيب النتائج...",
         "generating_response": "توليد الرد..."
-      }
+      },
+      "references": "المراجع ({{count}})",
+      "referenceId": "مرجع {{id}}",
+      "chunkPosition": "شذرة #{{index}} من مطالبة الإجابة"
     },
     "retrieval": {
       "startPrompt": "ابدأ الاسترجاع بكتابة استفسارك أدناه",
@@ -853,6 +856,12 @@
         "raw": "خام",
         "markdown": "ماركداون",
         "okf": "OKF"
+      },
+      "presetsLabel": "أسئلة محددة مسبقاً",
+      "presets": {
+        "cross_examination": "محضر المواجهة",
+        "fund_flow": "تدفق الأموال",
+        "similar_precedents": "سوابق مماثلة"
       }
     },
     "search": {

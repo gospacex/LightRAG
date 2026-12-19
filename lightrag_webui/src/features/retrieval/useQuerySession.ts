@@ -478,6 +478,14 @@ export function useQuerySession({
           }
           llmGenerated = resolveAiGenerated(llmGenerated, response.llm_generated)
           updateAssistantMessage(response.response)
+          // Chunk-level provenance travels on the same non-stream response
+          // (the workspace entry forces stream=false). Captured after the
+          // content update so the card lands with the finished answer, and
+          // re-published: updateAssistantMessage's snapshot predates it.
+          if (response.references) {
+            assistantMessage.references = response.references
+            publish()
+          }
         }
       } catch (err) {
         if (isAuthenticationRequiredError(err)) {

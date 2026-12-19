@@ -19,7 +19,7 @@ import { chatMarkdownSanitizeSchema } from '@/utils/markdownSanitizeSchema'
 import { PrismAsyncLight as SyntaxHighlighter } from 'react-syntax-highlighter'
 import { oneLight, oneDark } from 'react-syntax-highlighter/dist/cjs/styles/prism'
 
-import { LoaderIcon, ChevronDownIcon, ClockIcon, ZapIcon } from 'lucide-react'
+import { LoaderIcon, ChevronDownIcon, ClockIcon, ZapIcon, FileTextIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAiContentNoticeStore } from '@/stores/aiContentNotice'
 import { shouldShowAiContentNotice } from '@/lib/aiContentNotice'
@@ -376,6 +376,61 @@ export const ChatMessage = ({
       {/* Once answer text has started, the timing row follows at the end of
           the answer (progress is already hidden by then). */}
       {hasContent && timingRow}
+      {/* Chunk-level provenance card (non-stream answers only — the
+          workspace entry's /query responses). Each entry names the source
+          file and, when the request carried include_chunk_content, the chunk
+          texts with their position in the answering prompt. */}
+      {message.role === 'assistant' && message.references && message.references.length > 0 && (
+        <div
+          data-announce="off"
+          className="mt-2 max-w-full overflow-x-auto rounded-lg border border-border bg-background/60 p-2 text-xs"
+        >
+          <div className="mb-1 flex items-center gap-1 font-medium text-muted-foreground">
+            <FileTextIcon className="size-3" aria-hidden="true" />
+            {t('retrievePanel.chatMessage.references', {
+              count: message.references.length
+            })}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            {message.references.map((ref) => (
+              <div key={ref.reference_id} className="rounded-md border border-border/60 p-1.5">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground">
+                  <span className="font-medium break-all">{ref.file_path || ref.reference_id}</span>
+                  <span className="text-muted-foreground/70">
+                    {t('retrievePanel.chatMessage.referenceId', {
+                      id: ref.reference_id
+                    })}
+                  </span>
+                </div>
+                {ref.content && ref.content.length > 0 ? (
+                  <div className="mt-1 flex flex-col gap-1">
+                    {ref.content.map((text, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded bg-muted/60 p-1.5 text-foreground/90 break-words"
+                        title={
+                          ref.chunk_indices && ref.chunk_indices[idx] !== undefined
+                            ? t('retrievePanel.chatMessage.chunkPosition', {
+                              index: ref.chunk_indices[idx]
+                            })
+                            : undefined
+                        }
+                      >
+                        <span className="mr-1 font-mono text-muted-foreground">
+                          {ref.chunk_indices && ref.chunk_indices[idx] !== undefined
+                            ? `#${ref.chunk_indices[idx]}`
+                            : `${idx + 1}`}
+                        </span>
+                        {text}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {/* User-terminated hint - response may be incomplete */}
       {message.isAborted && (
         <div className="mt-1 text-xs italic text-muted-foreground">

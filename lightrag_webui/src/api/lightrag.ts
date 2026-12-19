@@ -264,6 +264,25 @@ export type QueryResponse = {
    * older than the field.
    */
   llm_generated?: boolean
+  /**
+   * Chunk-level provenance of this answer (present when the request carried
+   * include_references). Each item names the source file and — when the
+   * request carried include_chunk_content — the chunk texts plus their
+   * position in the answering prompt. Absent on servers older than the
+   * field; an empty array means the query found no citable chunks.
+   */
+  references?: ReferenceItem[]
+}
+
+/** One chunk-level provenance entry of a /query answer (mirrors the
+ *  backend ReferenceItem). */
+export type ReferenceItem = {
+  reference_id: string
+  file_path?: string | null
+  /** Chunk texts, present only when the request carried include_chunk_content. */
+  content?: string[] | null
+  /** Position of each chunk text within the answering prompt. */
+  chunk_indices?: number[] | null
 }
 
 export type EntityUpdateResponse = {

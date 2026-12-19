@@ -440,7 +440,10 @@
         "retrieving_chunks": "텍스트 청크 검색 중...",
         "reranking": "재랭킹 중...",
         "generating_response": "응답 생성 중..."
-      }
+      },
+      "references": "인용 ({{count}})",
+      "referenceId": "인용 {{id}}",
+      "chunkPosition": "답변 프롬프트의 청크 #{{index}}"
     },
     "retrieval": {
       "startPrompt": "아래에 질문을 입력하여 검색을 시작하세요",
@@ -853,6 +856,12 @@
         "raw": "원본",
         "markdown": "Markdown",
         "okf": "OKF"
+      },
+      "presetsLabel": "사전 질문",
+      "presets": {
+        "cross_examination": "반신문 개요",
+        "fund_flow": "자금 흐름",
+        "similar_precedents": "유사 판례"
       }
     },
     "search": {
