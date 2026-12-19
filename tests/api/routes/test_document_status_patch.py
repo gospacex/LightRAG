@@ -14,6 +14,7 @@ import dataclasses
 import importlib
 import sys
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
@@ -238,8 +239,18 @@ def test_cross_workspace_patch_with_sync_factory_is_404():
     from lightrag.api.workspace_registry import WorkspaceEntry, WorkspaceRegistry
 
     storage_a = _FakeDocStatusStorage({"doc-x": _doc("doc-x")})
-    rag_a = SimpleNamespace(doc_status=storage_a, workspace="case_a")
-    rag_b = SimpleNamespace(doc_status=_FakeDocStatusStorage({}), workspace="case_b")
+    rag_a = SimpleNamespace(
+        doc_status=storage_a,
+        workspace="case_a",
+        initialize_storages=AsyncMock(),
+        check_and_migrate_data=AsyncMock(),
+    )
+    rag_b = SimpleNamespace(
+        doc_status=_FakeDocStatusStorage({}),
+        workspace="case_b",
+        initialize_storages=AsyncMock(),
+        check_and_migrate_data=AsyncMock(),
+    )
     registry = WorkspaceRegistry(
         rag_factory=lambda ws: rag_a if ws == "case_a" else rag_b,
         doc_manager_factory=lambda ws: SimpleNamespace(workspace=ws),

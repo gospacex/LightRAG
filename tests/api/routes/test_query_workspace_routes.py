@@ -26,6 +26,8 @@ class RecordingRAG:
         self.workspace = label
         self.label = label
         self.served = []
+        self.initialize_storages = AsyncMock()
+        self.check_and_migrate_data = AsyncMock()
         self.finalize_storages = AsyncMock()
 
     async def aquery_llm(self, query, param=None, **kwargs):
