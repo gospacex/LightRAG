@@ -1,7 +1,8 @@
 """HTTP contract for ``PATCH /documents/{doc_id}/status`` (kanban lane drag).
 
 The endpoint moves one document to a kanban swimlane (pending / investigating /
-trial / closed) by writing the lane into ``doc_status.metadata`` — the pipeline
+trial / closed / archived) by writing the lane into ``doc_status.metadata`` —
+the pipeline
 ``status`` column keeps its meaning. These tests pin the HTTP layer: auth, the
 lane vocabulary, workspace isolation (a doc_id from another workspace is a 404,
 never a leak), optimistic concurrency (409 on a stale version / updated_at),
@@ -135,14 +136,16 @@ def test_unknown_lane_is_422():
     client, storage = _build_client({"doc-1": _doc("doc-1")})
 
     response = client.patch(
-        "/documents/doc-1/status", headers=_HEADERS, json={"status": "archived"}
+        "/documents/doc-1/status", headers=_HEADERS, json={"status": "unknown-lane"}
     )
 
     assert response.status_code == 422
     assert storage.updates == [], "a rejected lane must not write"
 
 
-@pytest.mark.parametrize("lane", ["pending", "investigating", "trial", "closed"])
+@pytest.mark.parametrize(
+    "lane", ["pending", "investigating", "trial", "closed", "archived"]
+)
 def test_every_lane_is_accepted(lane):
     client, _ = _build_client({"doc-1": _doc("doc-1")})
 
