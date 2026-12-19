@@ -111,7 +111,7 @@ def create_settings_routes(
 
     @router.put("/ui/settings", dependencies=[Depends(combined_auth)])
     async def put_settings(
-        body: Dict[str, Dict[str, Any]],
+        body: Dict[str, Any],
         workspace: str = Depends(resolve_settings_workspace),
     ) -> JSONResponse:
         """Write a batch of settings: the save-button request carrying the
@@ -133,3 +133,5 @@ def create_settings_routes(
         """
         workspace = _adopt_settings_workspace(workspace)
         return _write(workspace, {group: {key: body["value"]}})
+
+    return router
