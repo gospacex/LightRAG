@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from lightrag.api.env_writer import (
     EnvWriteError,
@@ -45,9 +45,23 @@ GROUP_ADVANCED = "advanced"
 
 
 class ConfigSaveRequest(BaseModel):
-    """Key-value pairs to write to .env."""
+    """Key-value pairs to write to .env.
+
+    Keys must be non-blank: a blank key would write a corrupt `=value`
+    line into .env, and the write is atomic — nothing would flag it until
+    a later deployment fails to parse the file.
+    """
 
     config: dict[str, str] = Field(description="KEY=VALUE pairs to write to .env")
+
+    @field_validator("config")
+    @classmethod
+    def _reject_blank_keys(cls, value: dict[str, str]) -> dict[str, str]:
+        """Reject keys that would corrupt .env (blank/whitespace-only)."""
+        for key in value:
+            if not key.strip():
+                raise ValueError(f"invalid config key: {key!r}")
+        return value
 
 
 class ConfigSaveResponse(BaseModel):
