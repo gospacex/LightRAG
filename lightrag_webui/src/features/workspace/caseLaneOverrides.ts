@@ -72,11 +72,11 @@ export const laneOverrideFor = (
   workspace: string
 ): KanbanLane | null => overrides[keyFor(workspace)] ?? null
 
-/** The case status of the archived lane (已结案). */
-export const ARCHIVED_CASE_STATUS = '已结案'
+/** The case status of the archived lane (已归档). */
+export const ARCHIVED_CASE_STATUS = '已归档'
 
 /**
- * Workspace names whose case is archived, i.e. in the 已结案 lane.
+ * Workspace names whose case is archived, i.e. in the 已归档 lane.
  * Combines the /cases statuses with the local overrides (which win), so a
  * case dragged back out of the archived lane is offered for switching again
  * even before the server-side status sync lands.
@@ -91,7 +91,7 @@ export const archivedCaseKeys = (
   }
   for (const [key, lane] of Object.entries(overrides)) {
     const workspace = key === DEFAULT_CASE_KEY ? '' : key
-    if (lane === 'closed') archived.add(workspace)
+    if (lane === 'archived') archived.add(workspace)
     else archived.delete(workspace)
   }
   return archived

@@ -609,6 +609,7 @@
       "laneInvestigating": "Investigating",
       "laneTrial": "Under review",
       "laneClosed": "Closed",
+      "laneArchived": "보관됨",
       "laneEmpty": "No cases yet",
       "refresh": "Refresh",
       "createCase": "New case",
@@ -631,7 +632,11 @@
       "allCases": "All cases",
       "uploadedProgress": "Uploaded {{count}}/{{total}}",
       "deadline": "Due",
-      "moveTo": "Move to"
+      "moveTo": "Move to",
+      "amount": "금액 {{amount}} · {{lawyer}}",
+      "archived": "보관됨",
+      "closedAt": "종결 {{date}}",
+      "archivedDocs": "{{count}}건 보관"
     },
     "documents": {
       "loadFailed": "Failed to load the materials",

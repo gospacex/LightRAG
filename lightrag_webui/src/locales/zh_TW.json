@@ -609,6 +609,7 @@
       "laneInvestigating": "Investigating",
       "laneTrial": "Under review",
       "laneClosed": "Closed",
+      "laneArchived": "已歸檔",
       "laneEmpty": "No cases yet",
       "refresh": "Refresh",
       "createCase": "New case",
@@ -631,7 +632,11 @@
       "allCases": "All cases",
       "uploadedProgress": "Uploaded {{count}}/{{total}}",
       "deadline": "Due",
-      "moveTo": "Move to"
+      "moveTo": "Move to",
+      "amount": "涉案 {{amount}} · {{律師}}",
+      "archived": "已歸檔",
+      "closedAt": "結案 {{date}}",
+      "archivedDocs": "歸檔 {{count}} 份"
     },
     "documents": {
       "loadFailed": "Failed to load the materials",

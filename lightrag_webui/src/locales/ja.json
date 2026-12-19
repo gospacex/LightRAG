@@ -609,6 +609,7 @@
       "laneInvestigating": "Investigating",
       "laneTrial": "Under review",
       "laneClosed": "Closed",
+      "laneArchived": "アーカイブ済み",
       "laneEmpty": "No cases yet",
       "refresh": "Refresh",
       "createCase": "New case",
@@ -631,7 +632,11 @@
       "allCases": "All cases",
       "uploadedProgress": "Uploaded {{count}}/{{total}}",
       "deadline": "Due",
-      "moveTo": "Move to"
+      "moveTo": "Move to",
+      "amount": "金額 {{amount}} · {{lawyer}}",
+      "archived": "アーカイブ済み",
+      "closedAt": "終了 {{date}}",
+      "archivedDocs": "{{count}}件をアーカイブ"
     },
     "documents": {
       "loadFailed": "Failed to load the materials",

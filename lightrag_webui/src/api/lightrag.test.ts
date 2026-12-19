@@ -514,6 +514,58 @@ describe('persistCaseLane (kanban drag persistence)', () => {
   })
 })
 
+describe('patchDocumentStatus (kanban lane mirroring)', () => {
+  type Call = { method?: string; url?: string; data?: unknown; headers?: Record<string, string> }
+
+  test('PATCHes the lane into document metadata under the dragged doc workspace', async () => {
+    const calls: Call[] = []
+    apiModule.__setAxiosAdapterForTests(async (config: any) => {
+      calls.push({
+        method: config.method,
+        url: config.url,
+        data: config.data,
+        headers: config.headers.toJSON()
+      })
+      return { data: {}, status: 200, statusText: 'OK', headers: {}, config }
+    })
+    try {
+      await apiModule.patchDocumentStatus(
+        'doc-1',
+        'case-a',
+        { status: 'archived', version: 3, updated_at: '2026-12-01T00:00:00' }
+      )
+      expect(calls).toHaveLength(1)
+      expect(calls[0].method).toBe('patch')
+      expect(calls[0].url).toBe('/documents/doc-1/status')
+      expect(JSON.parse(String(calls[0].data))).toEqual({
+        status: 'archived',
+        version: 3,
+        updated_at: '2026-12-01T00:00:00'
+      })
+      expect(calls[0].headers?.['LIGHTRAG-WORKSPACE']).toBe('case-a')
+    } finally {
+      apiModule.__setAxiosAdapterForTests(undefined)
+    }
+  })
+
+  test('an archived lane name is part of the mirrored vocabulary', async () => {
+    // The backend's KanbanLaneStatus (PR #16) gains ARCHIVED; the client must
+    // accept it. A typo here fails compilation, so also exercise it at runtime.
+    const calls: Call[] = []
+    apiModule.__setAxiosAdapterForTests(async (config: any) => {
+      calls.push({ url: config.url, data: config.data })
+      return { data: {}, status: 200, statusText: 'OK', headers: {}, config }
+    })
+    try {
+      await apiModule.patchDocumentStatus('doc-2', 'case-b', { status: 'archived' })
+      expect(calls[0].url).toBe('/documents/doc-2/status')
+      expect(JSON.parse(String(calls[0].data))).toEqual({ status: 'archived' })
+    } finally {
+      apiModule.__setAxiosAdapterForTests(undefined)
+    }
+  })
+})
+
 describe('markdown read/save + versions (evidence cleaning)', () => {
   type Call = { method?: string; url?: string; params?: unknown; data?: unknown }
 

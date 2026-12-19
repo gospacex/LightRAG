@@ -609,6 +609,7 @@
       "laneInvestigating": "Investigating",
       "laneTrial": "Under review",
       "laneClosed": "Closed",
+      "laneArchived": "Archived",
       "laneEmpty": "No cases yet",
       "refresh": "Refresh",
       "createCase": "New case",
@@ -631,7 +632,11 @@
       "allCases": "All cases",
       "uploadedProgress": "Uploaded {{count}}/{{total}}",
       "deadline": "Due",
-      "moveTo": "Move to"
+      "moveTo": "Move to",
+      "amount": "Amount {{amount}} · {{lawyer}}",
+      "archived": "Archived",
+      "closedAt": "Closed {{date}}",
+      "archivedDocs": "{{count}} docs archived"
     },
     "documents": {
       "loadFailed": "Failed to load the materials",

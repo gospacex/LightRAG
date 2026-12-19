@@ -64,6 +64,33 @@ describe('case cards and board grouping', () => {
     expect(board.lanes[3].cards.map((card) => card.workspace)).toEqual(['closed-case'])
     expect(board.totalCases).toBe(3)
   })
+
+  test('registry fields ride the card alongside the document counts', () => {
+    const card = buildCaseCard(
+      caseFixture('case-a', 8),
+      { processed: 5 },
+      {
+        caseNumber: '2024-018',
+        title: '建设工程合同纠纷',
+        leadLawyer: '张律师',
+        amount: '¥860万',
+        deadline: '2025-01-15',
+        closedAt: '2024-12-20',
+        uploadedCount: 4
+      }
+    )
+    expect(card.caseNumber).toBe('2024-018')
+    expect(card.title).toBe('建设工程合同纠纷')
+    expect(card.leadLawyer).toBe('张律师')
+    expect(card.amount).toBe('¥860万')
+    expect(card.deadline).toBe('2025-01-15')
+    expect(card.closedAt).toBe('2024-12-20')
+    expect(card.uploadedCount).toBe(4)
+    expect(card.documents).toBe(8)
+    expect(card.analysisPercent).toBe(63)
+    // Without a registry record the card keeps only what the counts give.
+    expect(buildCaseCard(caseFixture('case-b', 3), {}, {}).caseNumber).toBeUndefined()
+  })
 })
 
 describe('grouping cases by their case status', () => {
@@ -74,13 +101,15 @@ describe('grouping cases by their case status', () => {
       caseEntry('a', '待立案'),
       caseEntry('b', '调查中'),
       caseEntry('c', '审理中'),
-      caseEntry('d', '已结案')
+      caseEntry('d', '已结案'),
+      caseEntry('e', '已归档')
     ])
     expect(buckets.map((bucket) => bucket.lane)).toEqual([...KANBAN_LANES])
     expect(buckets[0].cases.map((c) => c.workspace)).toEqual(['a'])
     expect(buckets[1].cases.map((c) => c.workspace)).toEqual(['b'])
     expect(buckets[2].cases.map((c) => c.workspace)).toEqual(['c'])
     expect(buckets[3].cases.map((c) => c.workspace)).toEqual(['d'])
+    expect(buckets[4].cases.map((c) => c.workspace)).toEqual(['e'])
   })
 
   test('an unknown or missing status lands in pending, never closed', () => {
@@ -90,14 +119,16 @@ describe('grouping cases by their case status', () => {
     ])
     expect(buckets[0].cases.map((c) => c.workspace)).toEqual(['unknown', 'missing-status'])
     expect(buckets[3].cases).toEqual([])
+    expect(buckets[4].cases).toEqual([])
   })
 
-  test('an empty list yields four empty buckets in lane order', () => {
+  test('an empty list yields five empty buckets in lane order', () => {
     expect(groupByLane([])).toEqual([
       { lane: 'pending', cases: [] },
       { lane: 'investigating', cases: [] },
       { lane: 'trial', cases: [] },
-      { lane: 'closed', cases: [] }
+      { lane: 'closed', cases: [] },
+      { lane: 'archived', cases: [] }
     ])
   })
 
@@ -107,20 +138,21 @@ describe('grouping cases by their case status', () => {
       caseEntry('two', '已结案'),
       caseEntry('three', '调查中'),
       caseEntry('four', '待立案'),
-      caseEntry('five', '审理中')
+      caseEntry('five', '审理中'),
+      caseEntry('six', '已归档')
     ]
     const buckets = groupByLane(cases)
     expect(buckets.flatMap((bucket) => bucket.cases).map((c) => c.workspace).sort()).toEqual(
       cases.map((c) => c.workspace).sort()
     )
-    expect(buckets.map((bucket) => bucket.cases.length)).toEqual([2, 1, 1, 1])
+    expect(buckets.map((bucket) => bucket.cases.length)).toEqual([2, 1, 1, 1, 1])
   })
 })
 
 describe('case status as the lane authority', () => {
   test('every lane maps to a distinct, registered case status', () => {
     expect(KANBAN_LANES.map((lane) => CASE_STATUS_BY_LANE[lane])).toEqual([
-      '待立案', '调查中', '审理中', '已结案'
+      '待立案', '调查中', '审理中', '已结案', '已归档'
     ])
     expect(new Set(Object.values(CASE_STATUS_BY_LANE)).size).toBe(KANBAN_LANES.length)
   })
@@ -136,5 +168,19 @@ describe('case status as the lane authority', () => {
     expect(laneFromCaseStatus('')).toBeNull()
     expect(laneFromCaseStatus(undefined)).toBeNull()
     expect(laneFromCaseStatus(null)).toBeNull()
+  })
+
+  test('the ARCHIVED case lane mirrors the registry, the doc vocabulary stays out', () => {
+    // The case board mirrors the registry's five CASE_STATUSES, 已归档 the
+    // terminal one (backend archive/unarchive transitions). The document
+    // swimlane's fifth member (KanbanLaneStatus ARCHIVED, PR #16) is a
+    // separate vocabulary in api/lightrag.ts for PATCH /documents/{id}/status
+    // and never appears as a case lane.
+    expect(KANBAN_LANES).toContain('archived')
+    expect(KANBAN_LANES).toHaveLength(5)
+    expect(CASE_STATUS_BY_LANE.archived).toBe('已归档')
+    // A document-level 'archived' count must not become a case lane: only the
+    // case's own status decides that.
+    expect(laneFromCounts({ archived: 2 }, 2)).toBe('pending')
   })
 })

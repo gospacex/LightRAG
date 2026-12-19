@@ -61,8 +61,10 @@ describe('kanban lane overrides', () => {
   test('corrupt JSON and invalid lanes are dropped, not trusted', () => {
     storage.data.set(KEY, 'not json')
     expect(readCaseLaneOverrides()).toEqual({})
-    storage.data.set(KEY, JSON.stringify({ a: 'trial', b: 'archived', c: 7 }))
-    expect(readCaseLaneOverrides()).toEqual({ a: 'trial' })
+    storage.data.set(KEY, JSON.stringify({ a: 'trial', b: 'archived', c: 7, d: 'nope' }))
+    // 'archived' is a registered case lane now, so it survives; 'nope' and the
+    // numeric entry are not lanes and are dropped.
+    expect(readCaseLaneOverrides()).toEqual({ a: 'trial', b: 'archived' })
     storage.data.set(KEY, JSON.stringify(['trial']))
     expect(readCaseLaneOverrides()).toEqual({})
   })
@@ -75,29 +77,30 @@ describe('kanban lane overrides', () => {
 })
 
 describe('archived case keys for the case switcher', () => {
-  test('an 已结案 status is archived, other statuses are not', () => {
+  test('an 已归档 status is archived, other statuses are not', () => {
     const archived = archivedCaseKeys([
+      { workspace: 'archived', status: '已归档' },
       { workspace: 'closed', status: '已结案' },
       { workspace: 'open', status: '审理中' },
       { workspace: 'unregistered', status: '待立案' }
     ])
-    expect([...archived]).toEqual(['closed'])
+    expect([...archived]).toEqual(['archived'])
   })
 
   test('local overrides win over the registry status in both directions', () => {
     // Explicit overrides: a pure logic assertion, independent of whatever
     // localStorage the shared test environment happens to hold.
     const overrides: CaseLaneOverrides = {
-      'was-closed': 'trial',
-      'now-closed': 'closed',
-      '@default_case__': 'closed'
+      'was-archived': 'trial',
+      'now-archived': 'archived',
+      '@default_case__': 'archived'
     }
     const archived = archivedCaseKeys([
-      { workspace: 'was-closed', status: '已结案' },
-      { workspace: 'now-closed', status: '调查中' }
+      { workspace: 'was-archived', status: '已归档' },
+      { workspace: 'now-archived', status: '调查中' }
     ], overrides)
-    expect(archived.has('was-closed')).toBe(false)
-    expect(archived.has('now-closed')).toBe(true)
+    expect(archived.has('was-archived')).toBe(false)
+    expect(archived.has('now-archived')).toBe(true)
     // The default case uses its sentinel key internally.
     expect(archived.has('')).toBe(true)
   })

@@ -609,6 +609,7 @@
       "laneInvestigating": "Investigating",
       "laneTrial": "Under review",
       "laneClosed": "Closed",
+      "laneArchived": "مؤرشف",
       "laneEmpty": "No cases yet",
       "refresh": "Refresh",
       "createCase": "New case",
@@ -631,7 +632,11 @@
       "allCases": "All cases",
       "uploadedProgress": "Uploaded {{count}}/{{total}}",
       "deadline": "Due",
-      "moveTo": "Move to"
+      "moveTo": "Move to",
+      "amount": "المبلغ {{amount}} · {{lawyer}}",
+      "archived": "مؤرشف",
+      "closedAt": "مُغلق {{date}}",
+      "archivedDocs": "{{count}} مستند مؤرشف"
     },
     "documents": {
       "loadFailed": "Failed to load the materials",
