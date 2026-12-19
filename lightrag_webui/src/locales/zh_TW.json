@@ -4,7 +4,15 @@
     "theme": "主題",
     "light": "淺色",
     "dark": "深色",
-    "system": "系統"
+    "system": "系統",
+    "workspaceName": "工作區名稱",
+    "workspaceNamePlaceholder": "字母、數字、底線",
+    "workspaceNameRequired": "請輸入工作區名稱",
+    "workspaceInvalidName": "僅支援字母、數字與底線",
+    "workspaceDescription": "為目前部署新增一個獨立的資料工作區。",
+    "workspaceCreated": "工作區「{{name}}」已建立",
+    "workspaceExists": "工作區「{{name}}」已存在",
+    "workspaceCreateFailed": "建立工作區失敗"
   },
   "header": {
     "documents": "文件",
@@ -19,7 +27,10 @@
     "themeToggle": {
       "switchToLight": "切換至淺色主題",
       "switchToDark": "切換至深色主題"
-    }
+    },
+    "workspace": "工作區",
+    "createWorkspace": "建立工作區",
+    "workspaceDefault": "預設工作區"
   },
   "login": {
     "description": "請輸入您的帳號和密碼登入系統",
@@ -45,7 +56,9 @@
     "saveFailed": "儲存失敗",
     "errorBoundaryTitle": "發生錯誤",
     "errorBoundaryDescription": "此面板無法顯示。請重試，或切換到其他分頁。",
-    "errorBoundaryRetry": "重試"
+    "errorBoundaryRetry": "重試",
+    "confirm": "確認",
+    "close": "關閉"
   },
   "documentPanel": {
     "clearDocuments": {
@@ -545,5 +558,186 @@
     "unavailableTitle": "無法確定 WebUI 存取模式",
     "unavailable": "伺服器未回報 WebUI 存取模式：可能暫時無法連線，也可能後端版本比目前的 WebUI 舊。請檢查網路連線，並確認前後端版本相符，然後重新檢查。缺少此資訊時不會啟用訪客存取。",
     "retry": "重新檢查"
+  },
+  "board": {
+    "nav": {
+      "board": "Board",
+      "source": "Source",
+      "graph": "Graph",
+      "ontology": "Ontology",
+      "analysis": "Analysis",
+      "search": "Search",
+      "settings": "Settings"
+    },
+    "currentCase": "Current case",
+    "shell": {
+      "signedIn": "Signed in",
+      "nav": "Board navigation"
+    },
+    "title": {
+      "board": "Case board",
+      "source": "Source materials",
+      "graph": "Graph",
+      "ontology": "Ontology",
+      "analysis": "Case analysis",
+      "search": "Search",
+      "settings": "Settings"
+    },
+    "subtitle": {
+      "board": "Every case, placed in the lane its material status puts it in",
+      "source": "A case's material list and processing status",
+      "graph": "Entities and relations — visual, editable",
+      "ontology": "The case's concept system and entity types",
+      "analysis": "One case's materials, data and Q&A",
+      "search": "Ask the case's knowledge base",
+      "settings": "LLM, cases and access configuration"
+    },
+    "module": {
+      "comingSoon": "This module lands in a later wave"
+    },
+    "moduleDesc": {
+      "source": "A case's source materials: preview, download or delete each material, with RAW / markdown / OKF data tabs showing the original, converted and generated forms.",
+      "graph": "The case's graph: entity and relation visualization. Edit entity properties, merge nodes and create relations — every change writes into the current case.",
+      "ontology": "The case's concept system: a concept tree aggregated by entity type, atomic concepts and similar-concept alignment.",
+      "analysis": "Case analysis: a case's material cards, data tabs (raw / markdown / okf) and the ask-the-case chat.",
+      "settings": "Settings: LLM configuration and case (workspace) management; members and permissions are read-only views until the backend models them."
+    },
+    "kanban": {
+      "lanePending": "Pending",
+      "laneInvestigating": "Investigating",
+      "laneTrial": "Under review",
+      "laneClosed": "Closed",
+      "laneEmpty": "No cases yet",
+      "refresh": "Refresh",
+      "createCase": "New case",
+      "totalCases": "{{count}} cases",
+      "totalDocuments": "{{count}} materials",
+      "loadFailed": "Failed to load the case board",
+      "retry": "Retry",
+      "documents": "{{count}} materials",
+      "inFlight": "{{count}} in flight",
+      "analysis": "AI analysis {{percent}}%",
+      "noCases": "No cases yet. Create the first one to begin.",
+      "dragNoAction": "此流轉自動發生，無法手動觸發。",
+      "dragSuccess": "已移至 {lane}",
+      "dragFailed": "更新案件失敗",
+      "clearConfirmTitle": "清空所有材料？",
+      "clearConfirmDesc": "此操作將刪除 {case} 中的所有材料，不可撤銷。",
+      "cancel": "取消",
+      "confirmClear": "清空所有材料"
+    },
+    "documents": {
+      "loadFailed": "Failed to load the materials",
+      "retry": "Retry",
+      "empty": "No materials yet. Upload into this case to begin.",
+      "noSummary": "No summary yet",
+      "refresh": "Refresh",
+      "chunks": "{{count}} chunks",
+      "status": {
+        "pending": "Pending",
+        "parsing": "Parsing",
+        "analyzing": "Analyzing",
+        "processing": "Processing",
+        "preprocessed": "Preprocessed",
+        "processed": "Processed",
+        "deleting": "Deleting",
+        "failed": "Failed"
+      },
+      "preview": "預覽",
+      "download": "下載",
+      "delete": "刪除",
+      "deleteConfirm": "刪除這份材料？其知識圖譜貢獻將一併刪除。"
+    },
+    "analysis": {
+      "tabs": {
+        "raw": "RAW",
+        "markdown": "Markdown",
+        "okf": "OKF"
+      },
+      "download": "Download",
+      "loadFailed": "Failed to load the material content",
+      "selectCase": "Select the current case on the left first.",
+      "selectMaterial": "Select a material to read its content.",
+      "okfPlaceholder": "OKF export lands with the W5 backend endpoints; the tab contract is in place.",
+      "chatPlaceholder": "Ask the case's knowledge base — this chat panel lands in W5.",
+      "okfPending": "OKF 匯出待後端端點；標籤頁契約已就位。"
+    },
+    "graph": {
+      "createRelation": {
+        "title": "Create relation",
+        "description": "Create a relation between two existing entities; both must already exist in the graph."
+      },
+      "mergeEntities": {
+        "title": "Merge entities",
+        "description": "Merge duplicate or misspelled entities into one: sources are deleted and all their relations are transferred and merged into the target. This cannot be undone."
+      },
+      "source": "Source entity",
+      "target": "Target entity",
+      "entityPlaceholder": "Entity name",
+      "descriptionLabel": "Description",
+      "keywordsLabel": "Keywords",
+      "keywordsPlaceholder": "Comma-separated, e.g. owns, founded",
+      "validation": {
+        "entityRequired": "Enter both source and target entities",
+        "mergeRequired": "Enter at least one entity to merge and the merge target"
+      },
+      "mergeSources": "Entities to merge (comma separated)",
+      "mergeSourcesPlaceholder": "e.g. Musk, Elon Msk",
+      "mergeTarget": "Merge target",
+      "mergeResult": "Merged into \"{{merged}}\"; deleted: {{deleted}}; relations transferred: {{transferred}}",
+      "mergeNext": "Next",
+      "mergeConfirm": "Confirm merge (irreversible)"
+    },
+    "ontology": {
+      "searchPlaceholder": "Filter entity types",
+      "search": "Search",
+      "refresh": "Refresh",
+      "totalTypes": "{{count}} entity types",
+      "totalNodes": "{{count}} nodes",
+      "loadFailed": "Failed to load the ontology",
+      "retry": "Retry",
+      "empty": "No entity types yet. Upload materials to start building this case's concept system.",
+      "nodeCount": "{{count}} nodes",
+      "readOnly": "只讀 — 圖譜瀏覽與檢查；編輯在圖譜頁進行。"
+    },
+    "settings": {
+      "tabs": {
+        "llm": "LLM",
+        "cases": "Cases",
+        "members": "Members",
+        "permissions": "Permissions"
+      },
+      "llm": {
+        "loadFailed": "Failed to load the LLM configuration",
+        "retry": "Retry",
+        "description": "The model configuration this server is running. Read from health — the WebUI never writes it.",
+        "llmBinding": "LLM binding",
+        "llmHost": "LLM host",
+        "llmModel": "LLM model",
+        "embeddingBinding": "Embedding binding",
+        "embeddingModel": "Embedding model",
+        "kvStorage": "KV storage",
+        "graphStorage": "Graph storage",
+        "vectorStorage": "Vector storage",
+        "customized": "是否已客製化介面",
+        "brandTitle": "品牌標題",
+        "brandDescription": "品牌描述",
+        "logoUrl": "品牌 Logo 網址",
+        "locale": "生效語言",
+        "requestedLocale": "請求的語言",
+        "direction": "書寫方向"
+      },
+      "cases": {
+        "create": "Create case",
+        "nameRequired": "Enter a case name first",
+        "nameInvalid": "Case names allow only letters, digits and underscores",
+        "namePlaceholder": "Case name",
+        "empty": "No cases yet. Create the first one above.",
+        "documents": "{{count}} materials",
+        "refreshList": "Refresh list"
+      },
+      "readOnly": "Read-only",
+      "readOnlyDescription": "The backend does not model per-case members or permissions yet, so this page only reports what exists."
+    }
   }
 }
