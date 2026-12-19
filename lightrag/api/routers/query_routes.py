@@ -900,6 +900,13 @@ def create_query_routes(
         try:
             # Force stream=False for /query endpoint regardless of include_references setting
             param.stream = False
+
+            # law-case-workbench: resolve source_filter to doc_ids before query.
+            if request.source_filter is not None and request.doc_ids is None:
+                filtered_ids = await _resolve_source_filter(rag, request.source_filter)
+                if filtered_ids is not None:
+                    param.doc_ids = filtered_ids
+
             # Unified approach: always use aquery_llm for both cases
             start_time = time.perf_counter()
             result = await rag.aquery_llm(request.query, param=param)

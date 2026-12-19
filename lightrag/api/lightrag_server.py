@@ -85,6 +85,10 @@ from lightrag.api.ui_customization import (
     locales_without_chrome_translation,
     resolve_ui_customization_snapshot,
 )
+# law-case-workbench extension routes (kept when merging the workbench delivery)
+from lightrag.api.document_ext_routes import create_document_ext_routes
+from lightrag.api.graph_edit_routes import create_graph_edit_routes
+from lightrag.api.graph_assistant_routes import create_graph_assistant_routes
 
 from lightrag.utils import logger, set_verbose_debug, warn_about_workspace_overrides
 from lightrag.kg.shared_storage import (
@@ -2857,6 +2861,11 @@ def create_app(args):
     rag = create_rag_instance(args.workspace)
     doc_manager = create_doc_manager(args.workspace)
 
+    # Process-level stores (case registry, members) are constructed in the
+    # lifespan, per worker — never here. The case registry carries the
+    # restart-persistent snapshot; building a second one in create_app would
+    # discard it. Routers resolve them from app.state per request.
+
     # Add routes
     # root_path is set on the app for reverse proxy support;
     # routes stay at their natural paths and are prefixed by the proxy or uvicorn --root-path
@@ -2905,6 +2914,12 @@ def create_app(args):
             ui_customization_snapshot, webui_title, webui_description
         )
     )
+
+    # law-case-workbench extension routes (the /cases, /users, /ontology and
+    # /config families above already use the app.state-backed factories)
+    app.include_router(create_document_ext_routes(rag, api_key))
+    app.include_router(create_graph_edit_routes(rag, api_key))
+    app.include_router(create_graph_assistant_routes(rag, api_key))
 
     # Add Ollama API routes
     ollama_api = OllamaAPI(rag, top_k=args.top_k, api_key=api_key)

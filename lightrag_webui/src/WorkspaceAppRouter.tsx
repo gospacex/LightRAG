@@ -97,18 +97,18 @@ const WorkspaceAppRouter = () => {
     // Storage split migration did not complete: dependent stores skipped
     // hydration, so render a retryable error instead of running on defaults.
     return (
-      <ThemeProvider>
+      <ThemeProvider defaultTheme="dark">
         <MigrationErrorScreen />
       </ThemeProvider>
     )
   }
   return (
-    <ThemeProvider>
+    <ThemeProvider defaultTheme="dark">
       <Router>
         <WebUIAuthBoundary>
           <WorkspaceAppContent />
         </WebUIAuthBoundary>
-        <Toaster position="bottom-center" theme="system" closeButton richColors />
+        <Toaster position="bottom-center" theme="dark" closeButton richColors />
       </Router>
     </ThemeProvider>
   )
