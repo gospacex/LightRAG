@@ -222,6 +222,52 @@ def test_cross_workspace_doc_id_is_404():
     assert len(storage_b.updates) == 1
 
 
+def test_cross_workspace_patch_with_sync_factory_is_404():
+    """A sync rag_factory (the server's ``create_rag_instance`` shape) over an
+    uncached workspace must build the entry instead of failing.
+
+    ``WorkspaceRegistry.get_or_create`` awaited the factory's result, and a
+    sync factory returns the LightRAG instance — awaiting it raised
+    TypeError, so a drag targeting an uncached workspace 500'd instead of
+    resolving the doc's real workspace and 404ing. The registry now serves
+    both factory shapes; this pins the cross-workspace drag against one.
+    """
+    from lightrag.api.workspace_registry import WorkspaceEntry, WorkspaceRegistry
+
+    storage_a = _FakeDocStatusStorage({"doc-x": _doc("doc-x")})
+    rag_a = SimpleNamespace(doc_status=storage_a, workspace="case_a")
+    rag_b = SimpleNamespace(doc_status=_FakeDocStatusStorage({}), workspace="case_b")
+    registry = WorkspaceRegistry(
+        rag_factory=lambda ws: rag_a if ws == "case_a" else rag_b,
+        doc_manager_factory=lambda ws: SimpleNamespace(workspace=ws),
+        initial_entries={"default": WorkspaceEntry(rag=rag_a, doc_manager=SimpleNamespace())},
+    )
+    app = FastAPI()
+    app.include_router(
+        create_document_routes(rag_a, SimpleNamespace(), api_key="test-key")
+    )
+    app.state.registry = registry
+    client = TestClient(app)
+
+    response = client.patch(
+        "/documents/doc-x/status",
+        headers={**_HEADERS, "LIGHTRAG-WORKSPACE": "case_b"},
+        json={"status": "trial"},
+    )
+
+    assert response.status_code == 404, "uncached workspace: 404, never a 500"
+    assert storage_a.updates == [], "another workspace's storage is never written"
+
+    accepted = client.patch(
+        "/documents/doc-x/status",
+        headers={**_HEADERS, "LIGHTRAG-WORKSPACE": "case_a"},
+        json={"status": "trial"},
+    )
+
+    assert accepted.status_code == 200
+    assert len(storage_a.updates) == 1
+
+
 def test_stale_version_is_409():
     client, _ = _build_client(
         {"doc-1": _doc("doc-1", metadata={_LANE_VERSION: 7})}
