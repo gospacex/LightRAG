@@ -162,6 +162,24 @@ def test_create_returns_record_list_and_detail():
     assert detail.status_code == 200, detail.text
     assert detail.json()["title"] == "股权纠纷案"
 
+    # A hyphenated case id (the case-2024-001 workspace slug the smoke flow
+    # uses) is a legal workspace name end to end: created, listed, readable.
+    hyphenated = client.post(
+        "/cases",
+        json={"case_id": "case-2024-001", "title": " hyphen案 "},
+        headers=_HEADERS,
+    )
+    assert hyphenated.status_code == 201, hyphenated.text
+    assert hyphenated.json()["workspace"] == "case-2024-001"
+
+    listed = client.get("/cases", headers=_HEADERS)
+    assert listed.status_code == 200, listed.text
+    assert "case-2024-001" in [case["workspace"] for case in listed.json()["cases"]]
+
+    detail = client.get("/cases/case-2024-001", headers=_HEADERS)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["title"] == "hyphen案"
+
 
 def test_list_filters_by_status_and_rejects_unknown_status():
     """Lanes are status-filtered views of one list; an unknown lane is a 400."""
