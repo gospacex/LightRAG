@@ -103,6 +103,7 @@ from lightrag.api.login_rate_limit import LoginRateLimiter
 from lightrag.api.case_registry import CaseRegistry
 from lightrag.api.case_routes import create_case_routes
 from lightrag.api.member_routes import MemberStore, create_member_routes
+from lightrag.api.config_routes import create_config_routes
 from lightrag.api.workspace_registry import (
     InvalidWorkspaceError,
     WorkspaceEntry,
@@ -2862,6 +2863,10 @@ def create_app(args):
     # isolated; the single-worker deployment constraint is documented.
     app.include_router(create_member_routes(api_key))
     app.include_router(create_ontology_routes(rag, api_key))
+    # Law-case-workbench: settings page — read-only display (env.example
+    # driven), connectivity probe, atomic .env save/reset (no hot-reload;
+    # the response carries a restart hint).
+    app.include_router(create_config_routes(rag, api_key))
     # Public read-only customization surface — registered unconditionally:
     # without a bundle it answers 200 {"customized": false, ...}.
     app.include_router(
