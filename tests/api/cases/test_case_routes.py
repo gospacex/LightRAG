@@ -47,6 +47,8 @@ def _fake_rag(
     llm_return: str | None = _LLM_TIMELINE,
     llm_side_effect: Exception | None = None,
     doc_counts: dict[str, int] | None = None,
+    labels: list[str] | None = None,
+    nodes: dict | None = None,
 ) -> SimpleNamespace:
     """A workspace rag: LLM, doc_status and graph surfaces the routes touch."""
     if llm_side_effect is not None:
@@ -66,6 +68,8 @@ def _fake_rag(
         chunk_entity_relation_graph=SimpleNamespace(
             get_all_nodes=AsyncMock(return_value=[{"entity": "原告"}]),
             get_all_edges=AsyncMock(return_value=[{"source": "原告", "target": "被告"}]),
+            get_all_labels=AsyncMock(return_value=list(labels or [])),
+            get_nodes_batch=AsyncMock(return_value=dict(nodes or {})),
         ),
         finalize_storages=_finalize_storages,
     )
@@ -825,3 +829,128 @@ def test_timeline_without_llm_function_is_503():
 
     assert response.status_code == 503, response.text
     assert "LLM model function" in response.json()["detail"]
+
+
+# ---------------------------------------------------------------------------
+# GET /cases/{case_id}/entities (analysis sidebar data)
+# ---------------------------------------------------------------------------
+
+
+def _client_with_case(workspace, rag):
+    """A client whose case registry holds one case mapped to ``rag``."""
+    from lightrag.api.case_registry import CaseRegistry
+
+    registry = CaseRegistry(workspace_registry=_workspace_registry(rags={workspace: rag}))
+    client = _build_client(registry, _workspace_registry(rags={workspace: rag}))
+    created = client.post(
+        "/cases", json={"case_id": workspace, "title": f"案{workspace}"}, headers=_HEADERS
+    )
+    assert created.status_code == 201, created.text
+    return client
+
+
+def test_entities_returns_the_workspaces_graph_entities():
+    """The sidebar reads its entities from the case's own workspace graph."""
+    rag = _fake_rag(
+        "case_e1",
+        labels=["原告", "被告"],
+        nodes={
+            "原告": {"class": "诉讼参与人/原告"},
+            # An entity without a class label is still listed, unannotated.
+            "被告": {},
+        },
+    )
+    client = _client_with_case("case_e1", rag)
+
+    response = client.get("/cases/case_e1/entities", headers=_HEADERS)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["case_id"] == "case_e1"
+    assert body["total"] == 2
+    by_name = {entity["name"]: entity for entity in body["entities"]}
+    assert by_name["原告"]["class"] == "诉讼参与人/原告"
+    assert by_name["被告"]["class"] is None
+
+
+def test_entities_for_an_unknown_case_is_404():
+    """A case that is not registered answers 404, not an empty list."""
+    from lightrag.api.case_registry import CaseRegistry
+
+    client = _build_client(CaseRegistry())
+
+    response = client.get("/cases/case_missing/entities", headers=_HEADERS)
+
+    assert response.status_code == 404, response.text
+
+
+def test_entities_read_only_the_cases_own_workspace():
+    """Two cases' entities never leak across the workspace boundary."""
+    from lightrag.api.case_registry import CaseRegistry
+
+    rag_a = _fake_rag("case_e2", labels=["原告A"], nodes={"原告A": {"class": "主体"}})
+    rag_b = _fake_rag("case_e3", labels=["被告B"], nodes={"被告B": {"class": "主体"}})
+    ws_registry = _workspace_registry(rags={"case_e2": rag_a, "case_e3": rag_b})
+    registry = CaseRegistry(workspace_registry=ws_registry)
+    client = _build_client(registry, ws_registry)
+    for case_id in ("case_e2", "case_e3"):
+        created = client.post(
+            "/cases",
+            json={"case_id": case_id, "title": f"案{case_id}"},
+            headers=_HEADERS,
+        )
+        assert created.status_code == 201, created.text
+
+    first = client.get("/cases/case_e2/entities", headers=_HEADERS)
+    second = client.get("/cases/case_e3/entities", headers=_HEADERS)
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert [e["name"] for e in first.json()["entities"]] == ["原告A"]
+    assert [e["name"] for e in second.json()["entities"]] == ["被告B"]
+    # Each workspace's rag answered its own request.
+    rag_a.chunk_entity_relation_graph.get_all_labels.assert_awaited_once()
+    rag_b.chunk_entity_relation_graph.get_all_labels.assert_awaited_once()
+
+
+def test_entities_without_a_workspace_registry_is_503():
+    """No workspace channel (app.state.registry) cannot resolve the case rag."""
+    from lightrag.api.case_registry import CaseRegistry
+
+    cases = CaseRegistry()
+    client = _build_client(cases)  # app.state.registry never set
+    client.post(
+        "/cases", json={"case_id": "case_e4", "title": "案e4"}, headers=_HEADERS
+    )
+
+    response = client.get("/cases/case_e4/entities", headers=_HEADERS)
+
+    assert response.status_code == 503, response.text
+    assert "workspace registry" in response.json()["detail"]
+
+
+def test_entities_graph_read_failure_is_a_500():
+    """A failing graph read fails loud; never a silently empty sidebar."""
+    from lightrag.api.case_registry import CaseRegistry
+
+    rag = SimpleNamespace(
+        workspace="case_e5",
+        initialize_storages=AsyncMock(),
+        check_and_migrate_data=AsyncMock(),
+        chunk_entity_relation_graph=SimpleNamespace(
+            get_all_labels=AsyncMock(side_effect=RuntimeError("graph read blew up")),
+            get_nodes_batch=AsyncMock(),
+        ),
+    )
+    ws_registry = _workspace_registry(rags={"case_e5": rag})
+    registry = CaseRegistry(workspace_registry=ws_registry)
+    client = _build_client(registry, ws_registry)
+    client.post(
+        "/cases",
+        json={"case_id": "case_e5", "title": "案e5"},
+        headers=_HEADERS,
+    )
+
+    response = client.get("/cases/case_e5/entities", headers=_HEADERS)
+
+    assert response.status_code == 500, response.text

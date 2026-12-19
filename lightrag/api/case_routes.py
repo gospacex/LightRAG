@@ -257,6 +257,53 @@ def create_case_routes(
             raise _case_exception_to_http(exc) from exc
         return record.to_dict()
 
+    @router.get("/cases/{case_id}/entities")
+    async def case_entities(
+        case_id: str, request: Request, _auth: Any = Depends(combined_auth)
+    ):
+        """The case's involved entities, from its workspace graph.
+
+        The analysis page's involved-entities sidebar reads this: one entry
+        per graph entity, each annotated with its ``class`` label when the
+        entity carries one (role/type annotation). A graph read failure is a
+        500 (fail loud, never a silently empty sidebar); a case that is not
+        registered is a 404.
+        """
+        registry = _registry(request)
+        try:
+            record = await registry.get(case_id)
+        except InvalidCaseError as exc:
+            raise _case_exception_to_http(exc) from exc
+        if record is None:
+            raise HTTPException(status_code=404, detail=f"case {case_id!r} not found")
+
+        rag = await _resolve_workspace_rag(request, record.workspace)
+        graph = getattr(rag, "chunk_entity_relation_graph", None)
+        try:
+            labels = await graph.get_all_labels()
+            nodes = (
+                await graph.get_nodes_batch(labels) if labels else {}
+            )
+        except Exception as exc:
+            logger.error("Case entities graph read failed: %s", exc)
+            raise internal_server_error(exc) from exc
+
+        entities: list[dict[str, Any]] = []
+        for name in labels:
+            props = nodes.get(name, {}) if isinstance(nodes, dict) else {}
+            class_label = props.get("class")
+            entities.append(
+                {
+                    "name": name,
+                    "class": class_label.strip() if isinstance(class_label, str) else None,
+                }
+            )
+        return {
+            "case_id": record.workspace,
+            "entities": entities,
+            "total": len(entities),
+        }
+
     @router.post("/cases/{case_id}/archive")
     async def archive_case(
         case_id: str, request: Request, _auth: Any = Depends(combined_auth)
