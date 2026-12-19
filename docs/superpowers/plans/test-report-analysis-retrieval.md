@@ -86,3 +86,7 @@
 **前端 FAIL 项（报 leader 转前端）**：① 分析页三预置 prompt 按钮缺失（矩阵行 14 UI）；② W5 对话 composer/消息溯源展示缺失（行 15 UI）；③ 涉案实体侧栏缺失（行 17）；④ composer 发送未产出 workspace 限定 /query（行 15-conv）。**后端 FAIL 项**：GET /cases/{id}/entities 未路由（行 17b，404）——侧栏数据源缺失，需后端补端点或前端另立数据源。
 
 **worktree 并发备注**：本轮执行期间本 worktree 存在并发 actor（提交 dc7273f83 + spec 对齐编辑 + 5173 部署复跑），其 Playwright 运行会覆盖 `e2e/workbench/evidence/*.json`——本轮 9701 证据以 `/tmp/lr-ar-acceptance/evidence-final/` 快照为准，提交前已固化。
+
+## 八 后续实现（同分支，PR #31）
+
+第七节记录的两项前端层缺口已由本分支按原型实现（owner 新分工：后端 bot 实现前端层，复用既有 POST /query 契约）：① 分析页三预置 prompt 按钮（质证提纲/资金流向/类似判例，走共享 query session，workspace 头随请求携带）——实现后 acceptance item 14 复跑 PASS（`analysis-presets.json` 已更新：按钮渲染 + 三预置 query 200,200,200 + workspace 头）；② 对话气泡 references 溯源卡（非流 /query 响应的 references 捕获到 assistant 消息，渲染来源文件/引用 ID/块文本与位置；组件测试 `ChatMessage.test.tsx` 钉住渲染与缺省态）。tsc/lint/build 全绿；`bun test` 仅剩基线既有失败（DocumentManager/mermaid/MessageList 对照 pre-change 基线一致）。真实数据端到端溯源演示受本地 LLM 提取超时限制（环境，同第四节）。PR：https://github.com/gospacex/LightRAG/pull/31
