@@ -40,7 +40,13 @@ gunicorn ``preload_app=True``: the app is preloaded in the master, the
 lifespan runs in every worker). Entries built before the registry existed —
 the default workspace's instance, built in ``create_app`` because route
 registration needs a concrete rag — arrive via ``initial_entries`` and are
-adopted, never rebuilt.
+adopted, never rebuilt. A lazily BUILT entry is brought up exactly the way
+the lifespan brings the default workspace up (``initialize_storages`` plus
+data migration) before it is cached: a rag whose storages were never
+initialized fails every storage read with ``StorageNotInitializedError``,
+which the API layer surfaces as a 500 — so an uninitialized lazy workspace
+would turn every data endpoint on it into a 500 instead of the documented
+404 for a doc_id it does not hold.
 """
 
 from __future__ import annotations
@@ -242,7 +248,10 @@ class WorkspaceRegistry:
         lazy auto-creation the data endpoints rely on. Concurrent callers for
         one workspace serialize on the registry lock, and the second one
         finds the entry the first built, so exactly one instance ever
-        exists.
+        exists. A freshly built rag is brought up (``initialize_storages``
+        plus data migration) before the entry is cached; an entry adopted
+        via ``initial_entries`` (the default workspace's, whose startup
+        lifecycle is the lifespan's job) is served as-is.
 
         Args:
             workspace: The workspace to resolve; validated fail-closed.
@@ -267,6 +276,15 @@ class WorkspaceRegistry:
             if inspect.isawaitable(rag):
                 rag = await rag
             doc_manager = self._doc_manager_factory(workspace)
+            # Bring the fresh rag up the way the lifespan brings the default
+            # workspace up, before the entry is cached: initialize_storages()
+            # auto-initializes pipeline_status for the workspace (the signal
+            # eviction and removal read), and check_and_migrate_data() runs
+            # the data migration the lifespan runs for the default workspace.
+            # A failure here is loud and leaves nothing cached, so the next
+            # request builds (and brings up) a fresh instance.
+            await rag.initialize_storages()
+            await rag.check_and_migrate_data()
             entry = WorkspaceEntry(rag=rag, doc_manager=doc_manager)
             self._entries[workspace] = entry
             await self._evict_lru_locked()

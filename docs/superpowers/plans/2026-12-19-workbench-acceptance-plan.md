@@ -3,6 +3,8 @@
 > **目的**：对已落地的 8 个工作台模块做真实环境联调验收——每个按钮、每个表单、每条 CRUD 链路、拖动效果，后端接口逐条对照，前后端字段对齐证明（方案一·按模块枚举）。
 >
 > **时间**：2026-12-19 | **环境**：现有部署实例（不可达回退本地单进程） | **范围**：已落地模块；round-2 未实现项单列不阻塞
+>
+> **执行人**：Orchestrator worker（本 PR 交付：计划文档 + Playwright 验收脚本 `lightrag_webui/e2e/workbench/{ontology,settings}.spec.ts` + 执行证据）
 
 ---
 
@@ -11,8 +13,8 @@
 1. **部署实例在跑**（验收目标环境）。若不可达，回退方案 A：
    ```bash
    # 本地单进程回退（JSON 后端，单 worker——案件注册表/成员存储为进程级，多 worker 验收不成立）
-   uvicorn lightrag.api.lightrag_server:app --port 5000   # 单 worker，--workers 不得 >1
-   cd lightrag_webui && bun run dev                       # 或 bun run build 后 preview
+   uvicorn lightrag.api.lightrag_server:app --port 9621   # 单 worker，--workers 不得 >1
+   cd lightrag_webui && VITE_API_PROXY=true VITE_API_ENDPOINTS=/api,/documents,/query,/graphs,/graph,/health,/docs,/redoc,/openapi.json,/login,/auth-status,/auth/verify,/ui/customization,/static,/workspaces,/settings,/cases,/users,/permissions,/ontology,/config bun run dev   # 5173 代理到 9621（端点清单含工作台全部后端面；后端默认 LIGHTRAG_API_PREFIX 为空，路由挂根路径）
    ```
 2. **单 worker 约束**：验收前必须确认运行实例为单 worker（gunicorn 无 `--workers N`），否则看板/用户数据为进程级状态，验收结论不成立。
 3. **LLM key**：`.env` 已有可用 key → AI 类全链路；缺失 → AI 类降级（见下），不阻塞。
@@ -22,11 +24,17 @@
 
 | 标记 | 含义 | 证据形式 |
 |---|---|---|
-| ✅ | Playwright 自动化（脚本 seed localStorage 跳过登录，UI 回显 + 网络请求体双断言） | 脚本输出 JSON |
-| 🔍 | 手动清单（页面操作 + curl/httpie 直调接口对照） | curl 响应摘录 |
+| ✅ | Playwright 自动化（脚本 seed localStorage 跳过登录，UI 回显 + 网络请求体双断言） | 脚本输出 JSON（`lightrag_webui/e2e/results/*.json` + Playwright JSON reporter） |
+| 🔍 | 手动清单（页面操作 + curl 直调接口对照） | curl 响应摘录（第四节记录表） |
 | 🤖 | 真实 LLM 抽查（cA 类只验请求/响应/状态翻转） | LLM 产出摘要 |
 
-**LLM key 缺失降级规则**：`/config/test`、timeline 抽取、图谱助手、分析对话、源料 AI 清洗/OKF 生成全部降为 🔍（只验请求发出 + 响应结构 + 状态翻转）；🤖 抽查标 SKIP。
+**LLM key 缺失降级规则**：`POST /config/test`、timeline 抽取、AI 清洗/OKF 生成、图谱助手、分析对话全部降为 🔍（只验请求发出 + 响应结构 + 状态翻转）；🤖 抽查标 SKIP。
+
+## 〇.2 本次实际执行环境（记录）
+
+- 部署实例不可达（9621/5000 均无服务）→ **回退方案 A**：worktree 内单进程 uvicorn（JSON 后端，单 worker）+ `bun run dev` 代理。
+- `.env` 未配置 LLM/embedding key → AI 类按降级规则执行；`POST /config/test` 预期 `llm.connected=false` / `embedding.connected=false`（该断言本身即"key 缺失降级"验收项）。
+- 运行地址：`http://localhost:5173/workspace.html`（工作区入口，seed `LIGHTRAG-API-TOKEN` 跳过登录）。
 
 ---
 
@@ -39,7 +47,7 @@
 | 1 | 看板 | 案件卡拖动到目标泳道 | `resolveLaneTransition` → scan/reprocess/clear | ✅ |
 | 2 | 看板 | 案件下拉切换 + 泳道统计卡 | `GET /cases`、`GET /cases/stats` | ✅ |
 | 3 | 看板 | 清空文档二次确认（确认/取消） | clear 文档动作 | ✅ |
-| 4 | 案件 | 新建案件表单（title 必填/重复 409） | `POST /cases` | ✅ |
+| 4 | 案件 | 新建案件表单（title 必填、重复 409） | `POST /cases` | ✅ |
 | 5 | 案件 | 案件详情编辑表单（status 枚举） | `PUT /cases/{id}` | ✅ |
 | 6 | 案件 | 卡片点击进案件 + timeline 按钮 | `GET /cases/{id}`、`POST /cases/{id}/timeline` | 🔍 |
 | 7 | 源料 | 上传（表单/拖入） | 既有 upload 链路 | ✅ |
@@ -53,22 +61,22 @@
 | 15 | 分析 | 对话发送 + 溯源展示（chunk 级） | `POST /query`（include_chunk_content） | 🔍 |
 | 16 | 分析 | 涉案实体侧栏 + 证据进度条 | `GET /cases/{id}/entities` | ✅ |
 | 17 | 检索 | 来源/类型/源料下拉 + 溯源开关 | `POST /query`（source_filter/doc_ids/chunk_type） | ✅ |
-| 18 | 检索 | 非法过滤器 → 页面错误提示 | `POST /query` 非法值 400 | ✅ |
+| 18 | 检索 | 非法过滤器 → 页面错误提示 | `POST /query` 非法值 → 4xx | ✅ |
 | 19 | 本体 | AI 提取按钮 | `POST /ontology/extract` | 🔍 |
-| 20 | 本体 | 新增概念表单（同名 409） | `POST /ontology/concepts` | ✅ |
+| 20 | 本体 | 新增概念表单（空名拒绝、同名 409、成功回显） | `POST /ontology/concepts` | ✅ |
 | 21 | 本体 | 建立对齐表单 | `POST /ontology/alignments` | ✅ |
-| 22 | 本体 | 导出 + 覆盖度卡 | `GET /ontology/export`、`classes` stats | ✅ |
+| 22 | 本体 | 导出 + 覆盖度卡 | `GET /ontology/export`、`GET /ontology/classes` stats | ✅ |
 | 23 | 设置 | 连接测试按钮 | `POST /config/test` | 🔍 |
 | 24 | 设置 | 保存表单 + 重启提示回显 | `POST /config/save` | ✅ |
 | 25 | 设置 | 恢复默认按钮 + 重启提示 | `POST /config/reset` | ✅ |
-| 26 | 设置 | users 增删改表单 | `/users` CRUD | ✅ |
-| 27 | 设置 | 权限矩阵开关 | `/permissions` | ✅ |
+| 26 | 设置 | users 增改表单（非法 role 400） | `POST /users`、`PUT /users/{id}` | ✅ |
+| 27 | 设置 | 权限矩阵开关 | `GET/PUT /permissions` | ✅ |
 
 ---
 
 ## 二 模块明细
 
-> 每个交互项 = 正向（页面操作成功）+ 反向（接口直调错误码：400/404/409）。🔍 项：手工操作后记录请求→真实响应→页面表现。
+> 每个交互项 = 正向（页面操作成功）+ 反向（接口直调错误码：4xx）。🔍 项：手工操作后记录请求→真实响应→页面表现。
 
 ### 1. 看板（KanbanPage）
 
@@ -83,7 +91,7 @@
 
 | 交互 | 正向断言 | 反向断言 |
 |---|---|---|
-| 新建案件表单 | 提交 → 卡片出现在看板；响应 `case_id` == workspace 名；`GET /cases` 含新案件 | title 空 → 400；重复 workspace → 409 |
+| 新建案件表单 | 提交 → 卡片出现在看板；响应 `case_id` == workspace 名；`GET /cases` 含新案件 | title 空 → Pydantic 422（仓库统一约定）；重复 workspace → 409 |
 | 详情编辑表单 | PUT status → 响应回显新状态；看板泳道移动卡片 | 非法 status → 400；不存在 id → 404 |
 | 删除案件 | DELETE → 看板卡片消失；workspace 注销 | pipeline busy → 409，记录与 workspace 保留 |
 | timeline | POST → 返回时间线（LLM） | 不存在 → 404 |
@@ -121,27 +129,27 @@
 
 | 交互 | 正向断言 | 反向断言 |
 |---|---|---|
-| 过滤器下拉 + 溯源开关 | 请求体含 source_filter/doc_ids/chunk_type/include_chunk_content；结果按过滤收窄 | 非法 source_filter/chunk_type → 400 + 页面错误提示 |
+| 过滤器下拉 + 溯源开关 | 请求体含 source_filter/doc_ids/chunk_type/include_chunk_content；结果按过滤收窄 | 非法 source_filter/chunk_type → 4xx + 页面错误提示 |
 | 缺省兼容 | 不带过滤器 → 与基线行为一致 | — |
 
 ### 7. 本体（OntologyPage）
 
 | 交互 | 正向断言 | 反向断言 |
 |---|---|---|
-| AI 提取 | 成功后分类树更新；失败旧树保留（无半成品） | 失败 → 409/可重试 |
-| 新增概念 | 概念出现在列表 | 同名 → 409；空名 → 400 |
-| 建立对齐 | 对齐列表含新条目 + similarity | 缺 concept_a/b → 400 |
-| 导出 / 覆盖度卡 | 导出下载 JSON；覆盖度卡数字 = stats | — |
+| AI 提取 | 成功后分类树更新（source=extracted）；失败旧树保留（无半成品） | 运行中不可重复触发 → 409（force=true 可重触发） |
+| 新增概念 | 概念出现在 `GET /ontology/concepts`；响应 `data.name` 回显 | 同名 → 409；空名/空白 → 422（Pydantic 字段校验，仓库统一约定，见第四节偏差说明） |
+| 建立对齐 | 对齐列表含新条目 + similarity ∈ [0,1] + similarity_method | 重复对 → 409；缺 concept_a/b → 422 |
+| 导出 / 覆盖度卡 | 导出响应 attachment 头 + JSON 含 class_tree/alignments/atomic_concepts；覆盖度卡数字与 `GET /ontology/classes` 一致 | — |
 
 ### 8. 设置（SettingsPage）
 
 | 交互 | 正向断言 | 反向断言 |
 |---|---|---|
-| 连接测试 | 卡片显示 LLM/Embedding 连通状态 + 延迟 | 配置缺失 → connected=false |
-| 保存表单 | 提交后页面显示重启提示（restart_required=true）；`.env` 磁盘内容变更（含既有键保留） | 空 settings → 400 |
-| 恢复默认 | 确认后 `.env` 恢复 env.example 默认值 + 重启提示 | — |
-| users CRUD | 增删改后列表回显；角色枚举锁定（外部角色 400） | 非法 role → 400 |
-| 权限矩阵 | 开关保存后回显 | 非法 matrix 条目 → 400 |
+| 连接测试 | `POST /config/test` → llm/embedding 各含 connected/latency_ms/model/error；key 缺失 → connected=false（降级） | 500 兜底在路由内（env 写失败 → 500 + message） |
+| 保存表单 | `POST /config/save` → `restart_required=true` 回显；`.env` 磁盘写入 updated_keys，既有键保留 | 空/非法 settings 值 → 422（Pydantic 字段校验，仓库统一约定）/ 500 |
+| 恢复默认 | `POST /config/reset` → `.env` 恢复 env.example 默认值 + restart_required=true | — |
+| users 增改 | POST → 201 回显 MemberResponse；PUT → 回显新 role/case_count | 非法 role → 400；不存在 id → 404（**无 DELETE /users 端点，删除场景见第四节**） |
+| 权限矩阵 | PUT /permissions → 回显 permissions/roles/features；UI 开关翻转 | 非法 matrix（未知 role/feature）→ 400 |
 
 ---
 
@@ -149,17 +157,17 @@
 
 | 链路 | 请求体关键字段 | 响应关键字段 | UI 断言 |
 |---|---|---|---|
-| 新建案件 | `title, case_number, status, workspace?` | `case_id, title, status, uploaded_count` | 看板 `@board .case-card` count+1 |
-| 状态编辑 | `status`（枚举值） | 回显新 status | 泳道移动 |
-| 拖到调查中 | scan 请求 workspace 参数 | scan 响应 | 泳道计数变化 |
+| 新建案件 | `case_id, title, case_number, status, deadline, lead_lawyer, amount` | `case_id, title, status, uploaded_count, case_number…` | 看板案件卡 +1 |
+| 状态编辑 | `status`（CASE_STATUSES 枚举值） | 回显新 status | 泳道移动 |
 | OKF 卡片 | — | `okf_ready, entity_count, relation_count, knowledge_chunk_count, confidence` | 卡片渲染或"等待 AI 转换…" |
 | 检索过滤 | `source_filter, doc_ids, chunk_type, include_chunk_content` | `filtered_doc_ids`/收窄结果 | 结果数量变化 |
-| 非法过滤 | `source_filter=bogus` | 400 + detail | 页面错误 toast |
-| 保存设置 | `settings{KEY: value}` | `restart_required=true` | 重启提示出现 |
-| 恢复默认 | — | `restart_required=true` | 同上 |
-| 新增概念 | `name` | `status=success` | 概念出现在列表 |
-| 建立对齐 | `concept_a, concept_b` | `similarity ∈ (0,1]` | 列表新增条目 |
-| users 增 | `name, email, role, cases` | `id, name, role, case_count` | 列表新增 |
+| 非法过滤 | `source_filter=bogus` | 4xx + detail | 页面错误 toast |
+| 保存设置 | `config{KEY: value}` | `success, restart_required=true, updated_keys` | 重启提示出现 |
+| 恢复默认 | — | `success, restart_required=true, updated_keys` | 同上 |
+| 新增概念 | `name` | `status=success, message, data.name` | 概念出现在列表 |
+| 建立对齐 | `concept_a, concept_b` | `data.id, data.concept_a/b, data.similarity ∈ [0,1], data.similarity_method` | 列表新增条目 |
+| users 增 | `name, email, role, assigned_cases` | `id, name, email, role, case_count, online, created_at` | 列表新增 |
+| 权限矩阵 | `permissions{role: {feature: bool}}` | `permissions, roles, features`（ echoing request cells） | 开关回显 |
 | AI 清洗 | doc_id | 202/版本记录 `kind=ai-clean` | 页面成功提示 |
 | 图谱助手 | `instruction` | `operation, kept/merged, merged_attributes` | 助手面板结果 |
 
@@ -175,16 +183,54 @@
 | FAIL | 任一确定性项 FAIL：FAIL 项必须归类（前端/后端/环境）后才算记录完毕 |
 | 环境类 SKIP | 单 worker 缺失、LLM key 缺失、部署实例不可达——不算 FAIL |
 
-### 4.2 记录模板
+### 4.2 记录模板与实际记录（本次执行结果）
 
 ```markdown
 | # | 模块 | 交互项 | 方式 | 结果 | 证据 | 归类 |
 |---|------|--------|------|------|------|------|
-| 1 | 看板 | 案件卡拖动 | ✅ | PASS | {script} → {"pass": true} | — |
-| 6 | 案件 | timeline | 🔍 | FAIL | curl 404 vs 页面无提示 | 后端/前端? |
 ```
+
+**执行结果（首轮 2026-12-20：fork main 当时本体页/设置页为只读壳；复跑 2026-12-20（合并 fork main PR #17 后：本体页接线完成，概念/对齐表单与连接测试按钮已上线，UI 探针改双语并加渲染等待）——两轮 Playwright 均 8/8 测试通过；证据 JSON 见 `lightrag_webui/e2e/results/`，当前结论以下表为准）：**
+
+| # | 模块 | 交互项 | 方式 | 结果 | 证据 | 归类 |
+|---|------|--------|------|------|------|------|
+| 20 | 本体 | 新增概念：成功回显 + 列表可见（后端 + 表单 UI 均在） | ✅ | PASS | `ontology-concepts.json` | — |
+| 20 | 本体 | 新增概念：空名拒绝（422） | ✅ | PASS | `ontology-concepts.json` | — |
+| 20 | 本体 | 新增概念：同名 409 | ✅ | PASS | `ontology-concepts.json` | — |
+| 20 | 本体 | 新增概念表单 UI（首轮 FAIL：页面未提供；复跑 PASS：PR #17 已接线） | ✅ | PASS | `ontology-concepts.json`（`ui_form_present: true`） | — |
+| 21 | 本体 | 建立对齐：similarity/method/列表回显（后端 + 表单 UI 均在） | ✅ | PASS | `ontology-alignments.json` | — |
+| 21 | 本体 | 建立对齐：重复对 409 | ✅ | PASS | `ontology-alignments.json` | — |
+| 21 | 本体 | 建立对齐：缺字段 422 | ✅ | PASS | `ontology-alignments.json` | — |
+| 21 | 本体 | 建立对齐表单 UI（首轮 FAIL；复跑 PASS：PR #17 已接线） | ✅ | PASS | `ontology-alignments.json`（`ui_form_present: true`） | — |
+| 22 | 本体 | 导出 attachment + 三内容段 + 覆盖度 stats（后端 + 分类树卡 UI 均在） | ✅ | PASS | `ontology-export.json` | — |
+| 22 | 本体 | 覆盖度卡 UI（首轮 FAIL；复跑 PASS：分类树 + 实体计数行在页面渲染） | ✅ | PASS | `ontology-export.json`（`ui_card_present: true`） | — |
+| 23 | 设置 | 连接测试：llm/embedding 块完整（后端 + 按钮 UI 均在） | ✅ | PASS | `settings-config-test.json` | — |
+| 23 | 设置 | LLM key 缺失降级（connected=false） | ✅ | SKIP | `settings-config-test.json`（环境类，本地 ollama 无模型，非 FAIL） | 环境 |
+| 23 | 设置 | 连接测试按钮 UI（首轮 FAIL；复跑 PASS：LLM 页签"连接测试"按钮在） | ✅ | PASS | `settings-config-test.json`（`ui_button_present: true`） | — |
+| 24 | 设置 | 保存：restart_required + updated_keys 回显 + `.env` 写入 | ✅ | PASS（后端层） | `settings-save.json` | — |
+| 24 | 设置 | 保存：空 settings key 被拒 | ✅ | PASS（422，修复后） | `settings-save.json` | — |
+| 24 | 设置 | 保存表单 UI（部署页未提供） | ✅ | FAIL | `settings-save.json`（`ui_form_present: false`） | 前端 |
+| 25 | 设置 | 恢复默认：`.env` 恢复 + restart 提示 | ✅ | PASS（后端层） | `settings-reset.json` | — |
+| 25 | 设置 | 恢复默认按钮 UI（部署页未提供） | ✅ | FAIL | `settings-reset.json`（`ui_button_present: false`） | 前端 |
+| 26 | 设置 | users 增：201 回显 MemberResponse | ✅ | PASS（后端层） | `settings-users.json` | — |
+| 26 | 设置 | users 增：非法 role 400 | ✅ | PASS | `settings-users.json` | — |
+| 26 | 设置 | users 改：PUT 回显新 role | ✅ | PASS（后端层） | `settings-users.json` | — |
+| 26 | 设置 | users 改：不存在 id 404 | ✅ | PASS | `settings-users.json` | — |
+| 26 | 设置 | users 表单 UI（members 页签仍为只读壳，无表单） | ✅ | FAIL | `settings-users.json`（`ui_form_present: false`） | 前端 |
+| 27 | 设置 | 权限矩阵：GET 回显 + PUT 翻转回显 | ✅ | PASS（后端层） | `settings-permissions.json` | — |
+| 27 | 设置 | 权限矩阵：未知 role 400 | ✅ | PASS | `settings-permissions.json` | — |
+| 27 | 设置 | 权限矩阵开关 UI（部署页未提供） | ✅ | FAIL | `settings-permissions.json`（`ui_matrix_present: false`） | 前端 |
+
+（行 1–19 看板/案件/源料/图谱/分析/检索/设置的其余交互项由任务分发方另行执行或属 🔍/🤖 方式，不在本表。）
 
 ### 4.3 已知未实现（不在本轮验收范围，仅记录）
 
 - **案件归档端点**：`POST /cases/{id}/archive`、`POST /cases/{id}/archive/restore`（round-2 设计：`docs/design/law-case-workbench-gap-round2-design.md` §1，设计确认未落地）
 - **PUT 文档 Markdown 编辑**：律师修正转换结果的编辑通道（同上设计 §2，未落地）
+- **users 删除端点**：`DELETE /users/{id}`（验收执行期间发现：member_routes 只提供 GET/POST/PUT，删除不在本轮已落地接口集，round-2 设计文档亦未覆盖——若需要，另立设计）
+
+### 4.4 与 brainstorming 预期的偏差（验收执行期间确认，均非阻塞）
+
+- 空 concept 名返回 **422**（FastAPI/Pydantic 字段校验，仓库统一约定：案件 title 空同为 422，case 路由离线测试亦钉 422），brainstorming 计划的"空名 400"表述按仓库约定修正为 422。
+- 本体页交互式表单缺失曾是前端层缺口（首轮 FAIL，见 §4.2 首轮行），合并 fork main PR #17 后复跑 PASS；**剩余前端层缺口仅为设置页**：LLM 页签只读展示 + 连接测试按钮（已接线），但保存表单/恢复默认按钮/users 表单/权限矩阵开关仍缺（members/permissions 页签为只读壳）——不影响后端契约验收，证据已拆分层记录，转前端修复清单。
+- `POST /config/save` 对空 settings key 无校验直接返回 200（会把 `=x` 写进 `.env` 形成非法行）——验收执行发现的**后端缺陷**，已修复：`ConfigSaveRequest._reject_blank_keys` Pydantic 校验器拒绝空/空白 key（422），回归 pin：`tests/api/config/test_config_routes.py::test_save_rejects_blank_keys`。

@@ -202,6 +202,13 @@ def test_save_empty_config_is_noop_with_restart_hint(client):
     assert response.json()["restart_required"] is True
 
 
+def test_save_rejects_blank_keys(client, env_dir):
+    """A blank key would write a corrupt `=value` line; rejected before write (422)."""
+    response = client.post("/config/save", json={"config": {"": "x", "   ": "y"}})
+    assert response.status_code == 422
+    assert (env_dir / ".env").read_text(encoding="utf-8") == LIVE_ENV
+
+
 # ── GET /config display ───────────────────────────────────────────────
 
 
