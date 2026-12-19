@@ -142,9 +142,10 @@ def _markdown_main_path(rag, doc) -> Path | None:
     then falls back to its recorded-path / summary fallbacks, PUT refuses
     (400, no anchor means no locatable write target)."""
     input_dir = _get_input_dir(rag)
-    if not input_dir or not doc.file_path:
+    doc_file_path = _doc_field(doc, "file_path", "")
+    if not input_dir or not doc_file_path:
         return None
-    stem = Path(doc.file_path).stem
+    stem = Path(doc_file_path).stem
     if not stem:
         return None
     return Path(input_dir) / f"{stem}.md"
@@ -272,6 +273,18 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _doc_field(doc, name: str, default=None):
+    """Read one field from a doc-status row.
+
+    Backends hand back either a DocProcessingStatus-like object or the raw
+    dict (JsonDocStatusStorage.get_by_id returns a dict), so every handler
+    reads fields through this instead of attribute access.
+    """
+    if isinstance(doc, dict):
+        return doc.get(name, default)
+    return getattr(doc, name, default)
+
+
 # ── Route factory ──────────────────────────────────────────────────────
 
 
@@ -370,7 +383,7 @@ def create_document_ext_routes(rag, api_key: Optional[str] = None):
         if doc is None:
             raise HTTPException(status_code=404, detail=f"Document {doc_id!r} not found")
 
-        chunks_count = doc.chunks_count or 0
+        chunks_count = _doc_field(doc, "chunks_count") or 0
         okf_ready = chunks_count > 0
 
         entity_count = 0
@@ -381,21 +394,23 @@ def create_document_ext_routes(rag, api_key: Optional[str] = None):
                 nodes = graph.get("nodes", []) if isinstance(graph, dict) else []
                 edges = graph.get("edges", []) if isinstance(graph, dict) else []
 
+                doc_file_path = _doc_field(doc, "file_path", "")
                 for node in nodes:
                     props = node.get("properties", {}) if isinstance(node, dict) else {}
                     file_refs = props.get("file_path", props.get("source_file", ""))
-                    if isinstance(file_refs, str) and doc.file_path in file_refs:
+                    if isinstance(file_refs, str) and doc_file_path in file_refs:
                         entity_count += 1
 
                 for edge in edges:
                     props = edge.get("properties", {}) if isinstance(edge, dict) else {}
                     file_refs = props.get("file_path", props.get("source_file", ""))
-                    if isinstance(file_refs, str) and doc.file_path in file_refs:
+                    if isinstance(file_refs, str) and doc_file_path in file_refs:
                         relation_count += 1
             except Exception as e:
                 logger.warning("Failed to count OKF attribution for %s: %s", doc_id, e)
 
-        confidence = min(1.0, chunks_count / max(1, doc.content_length / 1000)) if okf_ready else 0.0
+        content_length = _doc_field(doc, "content_length") or 0
+        confidence = min(1.0, chunks_count / max(1, content_length / 1000)) if okf_ready else 0.0
 
         return OKFSummaryResponse(
             doc_id=doc_id,
@@ -426,7 +441,7 @@ def create_document_ext_routes(rag, api_key: Optional[str] = None):
         if doc is None:
             raise HTTPException(status_code=404, detail=f"Document {doc_id!r} not found")
 
-        file_path = _resolve_file_path(target_rag, doc.file_path)
+        file_path = _resolve_file_path(target_rag, _doc_field(doc, "file_path", ""))
         if file_path.exists():
             try:
                 content = file_path.read_text(encoding="utf-8", errors="replace")
@@ -434,7 +449,7 @@ def create_document_ext_routes(rag, api_key: Optional[str] = None):
             except Exception:
                 pass
 
-        return PlainTextResponse(content=doc.content_summary or "(content not available)")
+        return PlainTextResponse(content=_doc_field(doc, "content_summary", "") or "(content not available)")
 
     # ── GET /documents/{doc_id}/download ──────────────────────────────
 
@@ -456,16 +471,16 @@ def create_document_ext_routes(rag, api_key: Optional[str] = None):
         if doc is None:
             raise HTTPException(status_code=404, detail=f"Document {doc_id!r} not found")
 
-        file_path = _resolve_file_path(target_rag, doc.file_path)
+        file_path = _resolve_file_path(target_rag, _doc_field(doc, "file_path", ""))
         if not file_path.exists():
             raise HTTPException(
                 status_code=404,
-                detail=f"File not found on disk: {doc.file_path}",
+                detail=f"File not found on disk: {_doc_field(doc, 'file_path', '')}",
             )
 
         return FileResponse(
             path=str(file_path),
-            filename=doc.file_path,
+            filename=_doc_field(doc, 'file_path', ""),
             media_type="application/octet-stream",
         )
 
@@ -500,8 +515,9 @@ def create_document_ext_routes(rag, api_key: Optional[str] = None):
         # Fallbacks: the recorded path itself (a document stored as .md),
         # then the doc_status summary.
         input_dir = _get_input_dir(target_rag)
-        if input_dir and doc.file_path:
-            fallback = Path(input_dir) / doc.file_path
+        doc_file_path = _doc_field(doc, "file_path", "")
+        if input_dir and doc_file_path:
+            fallback = Path(input_dir) / doc_file_path
             if fallback.exists():
                 try:
                     content = fallback.read_text(encoding="utf-8", errors="replace")
@@ -509,7 +525,7 @@ def create_document_ext_routes(rag, api_key: Optional[str] = None):
                 except Exception:
                     pass
 
-        return PlainTextResponse(content=doc.content_summary or "(markdown not available)")
+        return PlainTextResponse(content=_doc_field(doc, "content_summary", "") or "(markdown not available)")
 
     # ── PUT /documents/{doc_id}/markdown ──────────────────────────────
 
@@ -546,9 +562,10 @@ def create_document_ext_routes(rag, api_key: Optional[str] = None):
         if not payload.markdown.strip():
             raise HTTPException(status_code=400, detail="markdown must not be empty")
         md_path = _markdown_main_path(target_rag, doc)
+        doc_file_path = _doc_field(doc, "file_path", "")
         if (
-            not doc.file_path
-            or doc.file_path == UNKNOWN_FILE_SOURCE
+            not doc_file_path
+            or doc_file_path == UNKNOWN_FILE_SOURCE
             or md_path is None
         ):
             raise HTTPException(
@@ -662,8 +679,8 @@ def create_document_ext_routes(rag, api_key: Optional[str] = None):
         versions = [
             VersionItem(
                 version=1,
-                timestamp=doc.updated_at or doc.created_at or "",
-                content_summary=doc.content_summary or "",
+                timestamp=_doc_field(doc, "updated_at") or _doc_field(doc, "created_at") or "",
+                content_summary=_doc_field(doc, "content_summary", "") or "",
             )
         ]
 

@@ -30,6 +30,7 @@ sys.argv = [
 import pytest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 from lightrag.api.workspace_registry import WorkspaceEntry
 
@@ -370,7 +371,7 @@ def _doc_row(
     }
 
 
-class _DictRowDocStatus:
+class _PagedDictRowDocStatus:
     """doc_status whose rows are plain dicts (the dual-shape branch)."""
 
     def __init__(self, docs):
@@ -523,7 +524,7 @@ class TestDocumentStatsRouteExtensions:
             "d1": {"status": "processed", "chunks_count": 2, "file_path": "report.pdf"},
             "d2": {"status": "pending", "chunks_count": None, "file_path": "movie.mp4"},
         }
-        rag = SimpleNamespace(doc_status=_DictRowDocStatus(docs))
+        rag = SimpleNamespace(doc_status=_PagedDictRowDocStatus(docs))
         client = self._client(rag, {"default": WorkspaceEntry(rag=rag, doc_manager=None)})
 
         response = client.get("/documents/stats", headers={"X-API-Key": "test-key"})
@@ -534,3 +535,147 @@ class TestDocumentStatsRouteExtensions:
         assert body["markdown_converted"] == 1
         assert body["okf_ready"] == 1
         assert body["storage_usage"] == {"documents": 1, "media": 1}
+class _DictRowDocStatus:
+    """doc_status reader that hands back the raw dict JsonDocStatusStorage
+    produces (get_by_id -> dict, not a DocProcessingStatus object)."""
+
+    def __init__(self, rows):
+        self._rows = rows
+
+    async def get_by_id(self, doc_id):
+        return self._rows.get(doc_id)
+
+
+@pytest.mark.offline
+class TestExtRoutesServeDictRows:
+    """JsonDocStatusStorage.get_by_id returns a dict; the per-doc ext handlers
+    must read fields through a dict/object shim, not attribute access alone
+    (the live run answered 500 AttributeError for every dict row)."""
+
+    def _app(self, tmp_path, rows):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        from lightrag.api.workspace_registry import WorkspaceEntry, WorkspaceRegistry
+
+        rag = SimpleNamespace(
+            input_dir=str(tmp_path),
+            doc_status=_DictRowDocStatus(rows),
+            get_graph=AsyncMock(return_value={"nodes": [], "edges": []}),
+        )
+        registry = WorkspaceRegistry(
+            rag_factory=lambda ws: rag,
+            doc_manager_factory=lambda ws: None,
+            initial_entries={"default": WorkspaceEntry(rag=rag, doc_manager=None)},
+        )
+        app = FastAPI()
+        app.state.registry = registry
+        from lightrag.api.document_ext_routes import create_document_ext_routes
+
+        app.include_router(create_document_ext_routes(rag, api_key="test-key"))
+        return TestClient(app)
+
+    def test_okf_summary_preview_markdown_versions_on_dict_row(self, tmp_path):
+        rows = {
+            "doc_dict": {
+                "file_path": "contract.pdf",
+                "chunks_count": 0,
+                "content_length": 1200,
+                "content_summary": "Summary of doc_dict",
+                "updated_at": "2026-01-02T00:00:00",
+                "created_at": "2026-01-01T00:00:00",
+            }
+        }
+        client = self._app(tmp_path, rows)
+
+        summary = client.get(
+            "/documents/doc_dict/okf_summary", headers={"X-API-Key": "test-key"}
+        )
+        assert summary.status_code == 200
+        assert summary.json() == {
+            "doc_id": "doc_dict",
+            "okf_ready": False,
+            "entity_count": 0,
+            "relation_count": 0,
+            "knowledge_chunk_count": 0,
+            "confidence": 0.0,
+        }
+
+        preview = client.get(
+            "/documents/doc_dict/preview", headers={"X-API-Key": "test-key"}
+        )
+        assert preview.status_code == 200
+        assert "Summary of doc_dict" in preview.text
+
+        markdown = client.get(
+            "/documents/doc_dict/markdown", headers={"X-API-Key": "test-key"}
+        )
+        assert markdown.status_code == 200
+
+        versions = client.get(
+            "/documents/doc_dict/versions", headers={"X-API-Key": "test-key"}
+        )
+        assert versions.status_code == 200
+        assert versions.json()["versions"][0]["version"] == 1
+
+    def test_okf_summary_counts_attribution_on_dict_row(self, tmp_path):
+        rows = {
+            "doc_graph": {
+                "file_path": "contract.pdf",
+                "chunks_count": 3,
+                "content_length": 3000,
+                "content_summary": "Summary of doc_graph",
+                "updated_at": "2026-01-02T00:00:00",
+                "created_at": "2026-01-01T00:00:00",
+            }
+        }
+
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        from lightrag.api.workspace_registry import WorkspaceEntry, WorkspaceRegistry
+
+        rag = SimpleNamespace(
+            input_dir=str(tmp_path),
+            doc_status=_DictRowDocStatus(rows),
+            get_graph=AsyncMock(
+                return_value={
+                    "nodes": [
+                        {
+                            "properties": {
+                                "file_path": "evidence/contract.pdf clause 1"
+                            }
+                        }
+                    ],
+                    "edges": [
+                        {
+                            "properties": {
+                                "file_path": "evidence/contract.pdf clause 2"
+                            }
+                        }
+                    ],
+                }
+            ),
+        )
+        registry = WorkspaceRegistry(
+            rag_factory=lambda ws: rag,
+            doc_manager_factory=lambda ws: None,
+            initial_entries={"default": WorkspaceEntry(rag=rag, doc_manager=None)},
+        )
+        app = FastAPI()
+        app.state.registry = registry
+        from lightrag.api.document_ext_routes import create_document_ext_routes
+
+        app.include_router(create_document_ext_routes(rag, api_key="test-key"))
+        client = TestClient(app)
+
+        summary = client.get(
+            "/documents/doc_graph/okf_summary", headers={"X-API-Key": "test-key"}
+        )
+        assert summary.status_code == 200
+        body = summary.json()
+        assert body["okf_ready"] is True
+        assert body["knowledge_chunk_count"] == 3
+        assert body["entity_count"] == 1
+        assert body["relation_count"] == 1
+        assert 0 < body["confidence"] <= 1.0
