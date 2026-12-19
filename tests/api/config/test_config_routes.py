@@ -8,7 +8,9 @@ including the offline failure path.
 
 from __future__ import annotations
 
+import asyncio
 import sys
+import time
 
 import pytest
 from fastapi import FastAPI
@@ -202,6 +204,13 @@ def test_save_empty_config_is_noop_with_restart_hint(client):
     assert response.json()["restart_required"] is True
 
 
+def test_save_rejects_blank_keys(client, env_dir):
+    """A blank key would write a corrupt `=value` line; rejected before write (422)."""
+    response = client.post("/config/save", json={"config": {"": "x", "   ": "y"}})
+    assert response.status_code == 422
+    assert (env_dir / ".env").read_text(encoding="utf-8") == LIVE_ENV
+
+
 # ── GET /config display ───────────────────────────────────────────────
 
 
@@ -272,6 +281,36 @@ def test_connection_test_failure_is_structured_offline():
     assert body["embedding"]["connected"] is False
     assert "embedding down" in body["embedding"]["error"]
     assert body["embedding"]["dimensions"] == 0
+
+
+# ── POST /config/reset ────────────────────────────────────────────────
+
+
+class _StubRagSlowLLM(StubRag):
+    """Stub whose LLM probe never answers — a stalled provider."""
+
+    async def aquery_llm(self, query, param=None, **kwargs):
+        await asyncio.sleep(120)  # far beyond any client timeout
+        return {"response": "OK", "mode": "bypass"}
+
+
+def test_connection_test_probes_are_bounded_by_a_timeout(monkeypatch):
+    """A stalled provider must not hold the endpoint: the probe answers with
+    a failure instead of waiting for the provider client's own timeout."""
+    monkeypatch.setattr(config_routes, "PROBE_TIMEOUT_SECONDS", 1.0)
+    rag = _StubRagSlowLLM()  # sleeps 120s; cancelled by the 1s bound
+    app = FastAPI()
+    app.include_router(create_config_routes(rag, api_key=None))
+    client = TestClient(app)
+
+    start = time.perf_counter()
+    response = client.post("/config/test")
+    elapsed = time.perf_counter() - start
+
+    assert response.status_code == 200
+    assert elapsed < 1.0 * 2  # answered inside the patched bound
+    assert response.json()["llm"]["connected"] is False
+    assert response.json()["llm"]["error"]
 
 
 # ── POST /config/reset ────────────────────────────────────────────────

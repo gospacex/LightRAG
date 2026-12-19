@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Playwright acceptance run artifacts (re-runnable, verdicts live in the plan doc)
+test-results/
+e2e/results/

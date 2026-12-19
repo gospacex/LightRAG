@@ -135,6 +135,65 @@ class TestDocumentStats:
         assert stats.okf_ready == 0
 
 
+class _SingletonPagedDocStatus:
+    """doc_status read that only exposes get_docs_paginated — no get_all_docs.
+
+    Hands out one row per call regardless of the requested page_size, so a
+    route that only reads page 1 sees a single doc while the workspace holds
+    three; total must still equal every doc in the workspace.
+    """
+
+    def __init__(self, docs):
+        self._rows = list(docs.items())
+
+    async def get_docs_paginated(
+        self, status_filter=None, status_filters=None, page=1, page_size=50,
+        sort_field="updated_at", sort_direction="desc",
+    ):
+        start = (page - 1) * 1
+        return self._rows[start : start + 1], len(self._rows)
+
+
+@pytest.mark.offline
+class TestDocumentStatsRoute:
+    """GET /documents/stats driven through the real router factory."""
+
+    def test_route_counts_all_docs_without_all_docs_reader(self):
+        """The real handler reads rows from get_docs_paginated, not a
+        get_all_docs that no DocStatusStorage implementation provides (the
+        W5 smoke saw total=0 for a workspace holding documents)."""
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        from lightrag.api.document_ext_routes import create_document_ext_routes
+        from lightrag.api.workspace_registry import WorkspaceEntry, WorkspaceRegistry
+
+        docs = {
+            "d1": _make_doc("d1", status="processed", chunks_count=2),
+            "d2": _make_doc("d2", status="failed", chunks_count=0),
+            "d3": _make_doc("d3", status="pending", chunks_count=None, file_path="photo.jpg"),
+        }
+        rag = SimpleNamespace(doc_status=_SingletonPagedDocStatus(docs))
+        registry = WorkspaceRegistry(
+            rag_factory=lambda ws: rag,
+            doc_manager_factory=lambda ws: None,
+            initial_entries={"default": WorkspaceEntry(rag=rag, doc_manager=None)},
+        )
+        app = FastAPI()
+        app.state.registry = registry
+        app.include_router(create_document_ext_routes(rag, api_key="test-key"))
+        client = TestClient(app)
+
+        response = client.get("/documents/stats", headers={"X-API-Key": "test-key"})
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["total"] == 3
+        assert body["markdown_converted"] == 2
+        assert body["okf_ready"] == 1
+        assert body["storage_usage"] == {"documents": 2, "media": 1}
+
+
 # ── /documents/paginated extended fields ────────────────────────────────
 
 

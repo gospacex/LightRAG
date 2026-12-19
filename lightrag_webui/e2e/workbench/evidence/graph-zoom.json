@@ -1,0 +1,18 @@
+{
+  "spec": "graph-zoom",
+  "started_at": "2026-12-19T18:38:18.118Z",
+  "base_url": "http://localhost:9701/workspace",
+  "items": [
+    {
+      "item": "12a 图谱缩放控制（Zoom In / Zoom Out / Reset Zoom）",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:9701/graph/label/popular?limit=300"
+      },
+      "response_status": 200,
+      "ui_assertion": "graph panel did not expose the zoom controls",
+      "pass": false,
+      "classification": "前端"
+    }
+  ]
+}

@@ -17,13 +17,14 @@ report that a restart is required.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from lightrag.api.env_writer import (
     EnvWriteError,
@@ -36,6 +37,15 @@ from lightrag.utils import logger
 # Keys that belong to the LLM group although their prefix is not "LLM_".
 LLM_GROUP_EXTRA_KEYS = frozenset({"MAX_ASYNC_LLM"})
 
+# Upper bound for the connectivity probes: the endpoint must answer even when
+# the configured provider stalls (blocked host, slow DNS).
+PROBE_TIMEOUT_SECONDS = 30.0
+
+
+def _probe_timeout_message() -> str:
+    """Why a timeout-exceeded probe failed — a bare TimeoutError renders as ''. """
+    return f"probe timed out after {PROBE_TIMEOUT_SECONDS:.0f}s"
+
 GROUP_EMBEDDING = "embedding"
 GROUP_LLM = "llm"
 GROUP_ADVANCED = "advanced"
@@ -45,9 +55,23 @@ GROUP_ADVANCED = "advanced"
 
 
 class ConfigSaveRequest(BaseModel):
-    """Key-value pairs to write to .env."""
+    """Key-value pairs to write to .env.
+
+    Keys must be non-blank: a blank key would write a corrupt `=value`
+    line into .env, and the write is atomic — nothing would flag it until
+    a later deployment fails to parse the file.
+    """
 
     config: dict[str, str] = Field(description="KEY=VALUE pairs to write to .env")
+
+    @field_validator("config")
+    @classmethod
+    def _reject_blank_keys(cls, value: dict[str, str]) -> dict[str, str]:
+        """Reject keys that would corrupt .env (blank/whitespace-only)."""
+        for key in value:
+            if not key.strip():
+                raise ValueError(f"invalid config key: {key!r}")
+        return value
 
 
 class ConfigSaveResponse(BaseModel):
@@ -180,7 +204,13 @@ def _build_config_groups(
 
 
 async def _probe_llm(rag: Any) -> dict[str, Any]:
-    """Probe LLM connectivity with a minimal bypass query."""
+    """Probe LLM connectivity with a minimal bypass query.
+
+    Bounded: a stalled provider (blocked host, no fast DNS failure) would
+    otherwise hold the endpoint until the provider client's own timeout,
+    which can exceed any HTTP client's patience. The probe reports a
+    failure rather than truncating a connectivity answer.
+    """
     result = {
         "connected": False,
         "latency_ms": 0,
@@ -191,12 +221,17 @@ async def _probe_llm(rag: Any) -> dict[str, Any]:
     try:
         from lightrag import QueryParam
 
-        await rag.aquery_llm("Reply with OK.", param=QueryParam(mode="bypass"))
+        await asyncio.wait_for(
+            rag.aquery_llm("Reply with OK.", param=QueryParam(mode="bypass")),
+            timeout=PROBE_TIMEOUT_SECONDS,
+        )
         result.update(
             connected=True,
             latency_ms=round((time.perf_counter() - start) * 1000, 1),
             error="",
         )
+    except asyncio.TimeoutError:
+        result.update(connected=False, error=_probe_timeout_message())
     except Exception as e:
         result.update(connected=False, error=str(e)[:200])
     result["model"] = os.getenv("LLM_MODEL", "")
@@ -217,7 +252,10 @@ async def _probe_embedding(rag: Any) -> dict[str, Any]:
         embed = getattr(rag, "embedding_func", None)
         if embed is None:
             raise RuntimeError("embedding_func is not configured")
-        embeddings = await embed(["connectivity probe"])
+        embeddings = await asyncio.wait_for(
+            embed(["connectivity probe"]),
+            timeout=PROBE_TIMEOUT_SECONDS,
+        )
         elapsed = round((time.perf_counter() - start) * 1000, 1)
         result.update(connected=True, latency_ms=elapsed, error="")
         dims = getattr(embed, "embedding_dim", None)
@@ -229,6 +267,8 @@ async def _probe_embedding(rag: Any) -> dict[str, Any]:
         if dims is not None:
             result["dimensions"] = int(dims)
         result["model"] = str(getattr(embed, "model_name", "") or "")
+    except asyncio.TimeoutError:
+        result.update(connected=False, error=_probe_timeout_message())
     except Exception as e:
         result.update(connected=False, error=str(e)[:200])
     return result

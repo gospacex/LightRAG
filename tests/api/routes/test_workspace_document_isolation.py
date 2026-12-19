@@ -6,8 +6,9 @@ routers resolve it through the Wave 1 registry, so one app serves several
 pair gets at the HTTP level:
 
 - a document held by workspace ``A`` shows up in ``A``'s status counts and
-  is a 404 there — unknown — when the same doc_id is asked for in ``B`` or
-  when the header is missing (the default workspace, never A or B);
+  paginated listing, and is a 404 there — unknown — when the same doc_id is
+  asked for in ``B`` or when the header is missing (the default workspace,
+  never A or B);
 - an illegal workspace name is refused 400 fail-closed, before any document
   is looked up;
 - ``raw`` content and the download of one document read and serve only that
@@ -85,6 +86,20 @@ class _FakeDocStatusStorage:
         for doc in self.docs.values():
             counts[doc.status.value] = counts.get(doc.status.value, 0) + 1
         return counts
+
+    async def get_docs_paginated(
+        self,
+        status_filter=None,
+        status_filters=None,
+        page=1,
+        page_size=50,
+        sort_field="updated_at",
+        sort_direction="desc",
+    ):
+        """Paginated listing over this workspace's own rows only."""
+        rows = list(self.docs.items())
+        start = (page - 1) * page_size
+        return rows[start : start + page_size], len(rows)
 
 
 def _doc(doc_id, file_path=None):
@@ -200,6 +215,44 @@ def test_a_document_is_visible_only_in_its_workspace(tmp_path):
     assert b_counts.json() == {"status_counts": {}}
     assert default_counts.status_code == 200
     assert default_counts.json() == {"status_counts": {}}
+
+
+def test_paginated_listing_is_isolated_per_workspace(tmp_path):
+    """A's paginated page lists A's doc; B's page is empty, never A's rows.
+
+    The listing endpoint reads the resolved workspace's doc_status only, so
+    a doc_id's presence is workspace-scoped: B neither sees A's row nor
+    reports it in its total/status counts.
+    """
+    client = _build_client(
+        Path("/tmp/unused-isolation"),
+        docs_by_workspace={
+            "case_a": {"doc-1": _doc("doc-1")},
+        },
+    )
+
+    page_a = client.post(
+        "/documents/paginated",
+        headers={**_HEADERS, "LIGHTRAG-WORKSPACE": "case_a"},
+        json={},
+    )
+    page_b = client.post(
+        "/documents/paginated",
+        headers={**_HEADERS, "LIGHTRAG-WORKSPACE": "case_b"},
+        json={},
+    )
+
+    assert page_a.status_code == 200
+    body_a = page_a.json()
+    assert body_a["pagination"]["total_count"] == 1
+    assert [d["id"] for d in body_a["documents"]] == ["doc-1"]
+    assert body_a["status_counts"] == {"processed": 1}
+
+    assert page_b.status_code == 200
+    body_b = page_b.json()
+    assert body_b["pagination"]["total_count"] == 0
+    assert body_b["documents"] == []
+    assert body_b["status_counts"] == {}
 
 
 def test_a_document_content_and_download_stay_404_in_other_workspaces(tmp_path):

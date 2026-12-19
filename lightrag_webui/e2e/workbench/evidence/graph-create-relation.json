@@ -1,0 +1,37 @@
+{
+  "spec": "graph-create-relation",
+  "started_at": "2026-12-19T18:38:27.557Z",
+  "base_url": "http://localhost:9701/workspace",
+  "items": [
+    {
+      "item": "12c 连线（Create relation dialog → POST /graph/relation/create）",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:9701/graph/relation/create",
+        "body": {
+          "source_entity": "Alpha Corp",
+          "target_entity": "Beta Ltd",
+          "relation_data": {
+            "description": "Alpha Corp transferred funds to Beta Ltd",
+            "keywords": "fund transfer"
+          }
+        }
+      },
+      "response_status": 400,
+      "ui_assertion": "dialog drove POST http://localhost:9701/graph/relation/create with LIGHTRAG-WORKSPACE present (no); response status 400 — 400: target entity missing: entity seeding embeds before commit, and the local deployment has no callable embedding endpoint, so the graph has no vertices to relate",
+      "pass": false,
+      "classification": "前端"
+    },
+    {
+      "item": "12c-response layer",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:9701/graph/relation/create"
+      },
+      "response_status": 400,
+      "ui_assertion": "dialog + request shipped correctly; response blocked locally (HTTP 400: relation needs existing vertices; entity seeding embeds first and the embedding endpoint is unreachable — environment, not product)",
+      "pass": false,
+      "classification": "环境"
+    }
+  ]
+}
