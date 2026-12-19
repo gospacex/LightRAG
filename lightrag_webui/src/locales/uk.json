@@ -391,7 +391,10 @@
           "file_path": "Файл",
           "keywords": "Ключі",
           "weight": "Вага"
-        }
+        },
+        "deleteEntity": "Видалити сутність",
+        "deleteEntityDescription": "Сутність «{{name}}» і всі її зв'язки будуть видалені з графу. Цю дію не можна скасувати.",
+        "deleteEntityConfirm": "Підтвердити видалення"
       },
       "edge": {
         "title": "Відношення",
@@ -680,14 +683,23 @@
       "keywordsPlaceholder": "Comma-separated, e.g. owns, founded",
       "validation": {
         "entityRequired": "Enter both source and target entities",
-        "mergeRequired": "Enter at least one entity to merge and the merge target"
+        "mergeRequired": "Enter at least one entity to merge and the merge target",
+        "entityNameRequired": "Введіть ім'я сутності"
       },
       "mergeSources": "Entities to merge (comma separated)",
       "mergeSourcesPlaceholder": "e.g. Musk, Elon Msk",
       "mergeTarget": "Merge target",
       "mergeResult": "Merged into \"{{merged}}\"; deleted: {{deleted}}; relations transferred: {{transferred}}",
       "mergeNext": "Next",
-      "mergeConfirm": "Confirm merge (irreversible)"
+      "mergeConfirm": "Confirm merge (irreversible)",
+      "createEntity": {
+        "title": "Створити сутність",
+        "description": "Створює нову сутність у графі. Ім'я обов'язкове; тип і опис необов'язкові."
+      },
+      "entityName": "Ім'я сутності",
+      "entityType": "Тип (необов'язково)",
+      "entityTypePlaceholder": "напр. PERSON, ORGANIZATION",
+      "entityDescription": "Опис (необов'язково)"
     },
     "ontology": {
       "searchPlaceholder": "Filter entity types",

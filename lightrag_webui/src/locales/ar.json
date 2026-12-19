@@ -391,7 +391,10 @@
           "file_path": "File",
           "keywords": "Keyword",
           "weight": "الوزن"
-        }
+        },
+        "deleteEntity": "حذف كيان",
+        "deleteEntityDescription": "سيتم حذف «{{name}}» وجميع علاقاته من الرسم البياني. لا يمكن التراجع عن هذا.",
+        "deleteEntityConfirm": "تأكيد الحذف"
       },
       "edge": {
         "title": "علاقة",
@@ -680,14 +683,23 @@
       "keywordsPlaceholder": "Comma-separated, e.g. owns, founded",
       "validation": {
         "entityRequired": "Enter both source and target entities",
-        "mergeRequired": "Enter at least one entity to merge and the merge target"
+        "mergeRequired": "Enter at least one entity to merge and the merge target",
+        "entityNameRequired": "أدخل اسم كيان"
       },
       "mergeSources": "Entities to merge (comma separated)",
       "mergeSourcesPlaceholder": "e.g. Musk, Elon Msk",
       "mergeTarget": "Merge target",
       "mergeResult": "Merged into \"{{merged}}\"; deleted: {{deleted}}; relations transferred: {{transferred}}",
       "mergeNext": "Next",
-      "mergeConfirm": "Confirm merge (irreversible)"
+      "mergeConfirm": "Confirm merge (irreversible)",
+      "createEntity": {
+        "title": "إضافة كيان",
+        "description": "ينشئ كيانًا جديدًا في الرسم البياني. الاسم مطلوب؛ النوع والوصف اختياريان."
+      },
+      "entityName": "اسم الكيان",
+      "entityType": "النوع (اختياري)",
+      "entityTypePlaceholder": "مثال: PERSON, ORGANIZATION",
+      "entityDescription": "الوصف (اختياري)"
     },
     "ontology": {
       "searchPlaceholder": "Filter entity types",

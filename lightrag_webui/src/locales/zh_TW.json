@@ -391,7 +391,10 @@
           "file_path": "檔案",
           "keywords": "Keys",
           "weight": "權重"
-        }
+        },
+        "deleteEntity": "刪除實體",
+        "deleteEntityDescription": "「{{name}}」及其所有關係將從圖譜中刪除。此操作不可復原。",
+        "deleteEntityConfirm": "確認刪除"
       },
       "edge": {
         "title": "關係",
@@ -680,14 +683,23 @@
       "keywordsPlaceholder": "Comma-separated, e.g. owns, founded",
       "validation": {
         "entityRequired": "Enter both source and target entities",
-        "mergeRequired": "Enter at least one entity to merge and the merge target"
+        "mergeRequired": "Enter at least one entity to merge and the merge target",
+        "entityNameRequired": "請填寫實體名稱"
       },
       "mergeSources": "Entities to merge (comma separated)",
       "mergeSourcesPlaceholder": "e.g. Musk, Elon Msk",
       "mergeTarget": "Merge target",
       "mergeResult": "Merged into \"{{merged}}\"; deleted: {{deleted}}; relations transferred: {{transferred}}",
       "mergeNext": "Next",
-      "mergeConfirm": "Confirm merge (irreversible)"
+      "mergeConfirm": "Confirm merge (irreversible)",
+      "createEntity": {
+        "title": "新增實體",
+        "description": "在圖譜中建立一個新實體；實體名稱必填，類型與描述為可選。"
+      },
+      "entityName": "實體名稱",
+      "entityType": "類型（可選）",
+      "entityTypePlaceholder": "如 PERSON, ORGANIZATION, LOCATION",
+      "entityDescription": "描述（可選）"
     },
     "ontology": {
       "searchPlaceholder": "Filter entity types",

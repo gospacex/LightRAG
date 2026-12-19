@@ -391,7 +391,10 @@
           "file_path": "File",
           "keywords": "Keys",
           "weight": "Weight"
-        }
+        },
+        "deleteEntity": "Delete entity",
+        "deleteEntityDescription": "Delete \"{{name}}\" and all of its relationships from the graph. This cannot be undone.",
+        "deleteEntityConfirm": "Delete entity"
       },
       "edge": {
         "title": "Relationship",
@@ -680,14 +683,23 @@
       "keywordsPlaceholder": "Comma-separated, e.g. owns, founded",
       "validation": {
         "entityRequired": "Enter both source and target entities",
-        "mergeRequired": "Enter at least one entity to merge and the merge target"
+        "mergeRequired": "Enter at least one entity to merge and the merge target",
+        "entityNameRequired": "Enter an entity name"
       },
       "mergeSources": "Entities to merge (comma separated)",
       "mergeSourcesPlaceholder": "e.g. Musk, Elon Msk",
       "mergeTarget": "Merge target",
       "mergeResult": "Merged into \"{{merged}}\"; deleted: {{deleted}}; relations transferred: {{transferred}}",
       "mergeNext": "Next",
-      "mergeConfirm": "Confirm merge (irreversible)"
+      "mergeConfirm": "Confirm merge (irreversible)",
+      "createEntity": {
+        "title": "Add entity",
+        "description": "Create a new entity in the graph. The name is required; type and description are optional."
+      },
+      "entityName": "Entity name",
+      "entityType": "Type (optional)",
+      "entityTypePlaceholder": "e.g. PERSON, ORGANIZATION, LOCATION",
+      "entityDescription": "Description (optional)"
     },
     "ontology": {
       "searchPlaceholder": "Filter entity types",

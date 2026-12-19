@@ -391,7 +391,10 @@
           "file_path": "Tệp",
           "keywords": "Từ Khóa",
           "weight": "Trọng Số"
-        }
+        },
+        "deleteEntity": "Xóa thực thể",
+        "deleteEntityDescription": "Xóa “{{name}}” và tất cả các mối quan hệ của thực thể khỏi đồ thị. Hành động này không thể hoàn tác.",
+        "deleteEntityConfirm": "Xác nhận xóa"
       },
       "edge": {
         "title": "Quan Hệ",
@@ -680,14 +683,23 @@
       "keywordsPlaceholder": "Comma-separated, e.g. owns, founded",
       "validation": {
         "entityRequired": "Enter both source and target entities",
-        "mergeRequired": "Enter at least one entity to merge and the merge target"
+        "mergeRequired": "Enter at least one entity to merge and the merge target",
+        "entityNameRequired": "Nhập tên thực thể"
       },
       "mergeSources": "Entities to merge (comma separated)",
       "mergeSourcesPlaceholder": "e.g. Musk, Elon Msk",
       "mergeTarget": "Merge target",
       "mergeResult": "Merged into \"{{merged}}\"; deleted: {{deleted}}; relations transferred: {{transferred}}",
       "mergeNext": "Next",
-      "mergeConfirm": "Confirm merge (irreversible)"
+      "mergeConfirm": "Confirm merge (irreversible)",
+      "createEntity": {
+        "title": "Thêm thực thể",
+        "description": "Tạo một thực thể mới trong đồ thị. Tên là bắt buộc; loại và mô tả là tùy chọn."
+      },
+      "entityName": "Tên thực thể",
+      "entityType": "Loại (tùy chọn)",
+      "entityTypePlaceholder": "ví dụ: PERSON, ORGANIZATION",
+      "entityDescription": "Mô tả (tùy chọn)"
     },
     "ontology": {
       "searchPlaceholder": "Filter entity types",

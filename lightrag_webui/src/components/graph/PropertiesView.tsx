@@ -1,13 +1,14 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useGraphStore, RawNodeType, RawEdgeType } from '@/stores/graph'
 import { useBackendState } from '@/stores/state'
 import Text from '@/components/ui/Text'
 import Button from '@/components/ui/Button'
 import useLightragGraph from '@/hooks/useLightragGraph'
 import { useTranslation } from 'react-i18next'
-import { GitBranchPlus, Scissors, Lock } from 'lucide-react'
+import { GitBranchPlus, Scissors, Lock, Trash2 } from 'lucide-react'
 import EditablePropertyRow from './EditablePropertyRow'
 import { getPropertyNameTranslation } from './propertyNames'
+import EntityDeleteDialog from './EntityDeleteDialog'
 
 /**
  * Component that view properties of elements in graph.
@@ -251,6 +252,11 @@ const PropertyRow = ({
 
 const NodePropertiesView = ({ node, pipelineBusy }: { node: NodeType; pipelineBusy: boolean }) => {
   const { t } = useTranslation()
+  const [deleteOpen, setDeleteOpen] = useState(false)
+
+  // The stored entity_id IS the entity name the delete endpoint addresses;
+  // a node whose id has no stored name falls back to its labels.
+  const entityName = String(node.properties['entity_id'] ?? node.labels.join(', '))
 
   const handleExpandNode = () => {
     useGraphStore.getState().triggerNodeExpand(node.id)
@@ -296,6 +302,16 @@ const NodePropertiesView = ({ node, pipelineBusy }: { node: NodeType; pipelineBu
             tooltip={t('graphPanel.propertiesView.node.pruneNode')}
           >
             <Scissors className="h-4 w-4 text-gray-900 dark:text-gray-300" />
+          </Button>
+          <Button
+            size="icon"
+            variant="ghost"
+            disabled={pipelineBusy}
+            className="h-7 w-7 border border-gray-400 hover:bg-red-100 dark:border-gray-600 dark:hover:bg-gray-700 hover:text-red-600 dark:hover:text-red-400"
+            onClick={() => setDeleteOpen(true)}
+            tooltip={t('graphPanel.propertiesView.node.deleteEntity')}
+          >
+            <Trash2 className="h-4 w-4 text-gray-700 dark:text-gray-300" />
           </Button>
         </div>
       </div>
@@ -352,6 +368,12 @@ const NodePropertiesView = ({ node, pipelineBusy }: { node: NodeType; pipelineBu
           </div>
         </>
       )}
+
+      <EntityDeleteDialog
+        open={deleteOpen}
+        entityName={entityName}
+        onOpenChange={setDeleteOpen}
+      />
     </div>
   )
 }

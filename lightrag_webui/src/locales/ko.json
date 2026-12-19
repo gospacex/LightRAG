@@ -391,7 +391,10 @@
           "file_path": "파일",
           "keywords": "키워드",
           "weight": "가중치"
-        }
+        },
+        "deleteEntity": "엔티티 삭제",
+        "deleteEntityDescription": "\"{{name}}\"와 모든 관계를 그래프에서 삭제합니다. 이 작업은 취소할 수 없습니다.",
+        "deleteEntityConfirm": "삭제 확인"
       },
       "edge": {
         "title": "관계",
@@ -680,14 +683,23 @@
       "keywordsPlaceholder": "Comma-separated, e.g. owns, founded",
       "validation": {
         "entityRequired": "Enter both source and target entities",
-        "mergeRequired": "Enter at least one entity to merge and the merge target"
+        "mergeRequired": "Enter at least one entity to merge and the merge target",
+        "entityNameRequired": "엔티티 이름을 입력하세요"
       },
       "mergeSources": "Entities to merge (comma separated)",
       "mergeSourcesPlaceholder": "e.g. Musk, Elon Msk",
       "mergeTarget": "Merge target",
       "mergeResult": "Merged into \"{{merged}}\"; deleted: {{deleted}}; relations transferred: {{transferred}}",
       "mergeNext": "Next",
-      "mergeConfirm": "Confirm merge (irreversible)"
+      "mergeConfirm": "Confirm merge (irreversible)",
+      "createEntity": {
+        "title": "엔티티 추가",
+        "description": "그래프에 새 엔티티를 만듭니다. 이름은 필수이고, 유형과 설명은 선택 사항입니다."
+      },
+      "entityName": "엔티티 이름",
+      "entityType": "유형(선택)",
+      "entityTypePlaceholder": "예: PERSON, ORGANIZATION",
+      "entityDescription": "설명(선택)"
     },
     "ontology": {
       "searchPlaceholder": "Filter entity types",
