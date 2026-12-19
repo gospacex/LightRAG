@@ -79,6 +79,7 @@ from lightrag.api.routers.ollama_api import OllamaAPI
 from lightrag.api.routers.openai_api import OpenAIAPI
 from lightrag.api.routers.settings_routes import create_settings_routes
 from lightrag.api.routers.ui_customization_routes import create_ui_customization_routes
+from lightrag.api.routers.workspace_routes import create_workspace_routes
 from lightrag.api.ui_customization import (
     WEBUI_CHROME_LOCALES,
     locales_without_chrome_translation,
@@ -2848,9 +2849,21 @@ def create_app(args):
     # Add routes
     # root_path is set on the app for reverse proxy support;
     # routes stay at their natural paths and are prefixed by the proxy or uvicorn --root-path
+    #
+    # Document/query/graph routers are wired in resolver form: each factory
+    # closes over the default workspace's rag (fallback for a request naming
+    # no workspace) but resolves per request through the registry the server's
+    # lifespan mounts on app.state — the workspace comes from the
+    # LIGHTRAG-WORKSPACE header, resolved fail-closed, lazily created when
+    # legal-but-never-seen. The registry is per-worker state built in lifespan
+    # (after these calls), which is why the factories read it from app.state
+    # rather than taking it as an argument here.
     app.include_router(create_document_routes(rag, doc_manager, api_key))
     app.include_router(create_query_routes(rag, api_key, args.top_k))
     app.include_router(create_graph_routes(rag, api_key))
+    # Workspace management surface (POST/GET/DELETE /workspaces): idempotent
+    # preheat, live listing, remove (404 unknown / 409 busy).
+    app.include_router(create_workspace_routes(api_key))
     # Per-workspace UI settings (isolated by the LIGHTRAG-WORKSPACE header);
     # the empty workspace and the default workspace share settings.json.
     app.include_router(create_settings_routes(rag, api_key))
