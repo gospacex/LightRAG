@@ -11,12 +11,12 @@
 
 ### 1.2 `/cases` 路由（`lightrag/api/case_routes.py` + 挂载）
 
-- [ ] 1.2.1 `GET /cases`：列表 + status 过滤，返回元数据与镜像统计
-- [ ] 1.2.2 `GET /cases/stats`：总数 + 各状态计数聚合
-- [ ] 1.2.3 `GET|PUT /cases/{case_id}`：详情 / status 人工编辑（status 无自动流转）
-- [ ] 1.2.4 `POST /cases`：创建案件（title 必填 -> workspace 注册 -> 注册表落盘）
-- [ ] 1.2.5 `DELETE /cases/{case_id}`：删除案件（busy 409，数据保留）
-- [ ] 1.2.6 `POST /cases/{case_id}/timeline`：LLM 时间线抽取任务（异步、失败不留半成品、可重试）
+- [x] 1.2.1 `GET /cases`：列表 + status 过滤，返回元数据与镜像统计
+- [x] 1.2.2 `GET /cases/stats`：总数 + 各状态计数聚合
+- [x] 1.2.3 `GET|PUT /cases/{case_id}`：详情 / status 人工编辑（status 无自动流转）
+- [x] 1.2.4 `POST /cases`：创建案件（title 必填 -> workspace 注册 -> 注册表落盘）
+- [x] 1.2.5 `DELETE /cases/{case_id}`：删除案件（busy 409，数据保留）
+- [x] 1.2.6 `POST /cases/{case_id}/timeline`：LLM 时间线抽取任务（异步、失败不留半成品、可重试）
 
 ### 1.3 文档扩展接口（`lightrag/api/document_ext_routes.py` + `/documents/paginated` 扩字段）
 
