@@ -26,5 +26,5 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", "src/types", "vite.config.ts", "src/vite-env.d.ts"]
+  "include": ["src", "src/types", "vite.config.ts", "src/vite-env.d.ts", "e2e", "playwright.config.ts"]
 }
