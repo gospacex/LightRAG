@@ -135,14 +135,20 @@ describe('workspace store', () => {
     expect(workspaceModule.useWorkspaceStore.getState().workspace).toBe('ws_c')
   })
 
-  test('validateWorkspaceName rejects empty and illegal characters', () => {
+  test('validateWorkspaceName admits hyphens and rejects illegal characters', () => {
     expect(workspaceModule.validateWorkspaceName('')).toBe('empty')
     expect(workspaceModule.validateWorkspaceName('   ')).toBe('empty')
-    expect(workspaceModule.validateWorkspaceName('ws-a')).toBe('invalid')
+    // A hyphenated case id (case-2024-001) is legal end to end: the backend
+    // gate admits hyphens, so the client must not reject it first.
+    expect(workspaceModule.validateWorkspaceName('ws-a')).toBe(null)
+    expect(workspaceModule.validateWorkspaceName('case-2024-001')).toBe(null)
+    expect(workspaceModule.validateWorkspaceName('case-2024-001-a')).toBe(null)
+    expect(workspaceModule.validateWorkspaceName('工作区-2024')).toBe(null)
     expect(workspaceModule.validateWorkspaceName('my ws')).toBe('invalid')
     expect(workspaceModule.validateWorkspaceName('ws_a')).toBe(null)
     expect(workspaceModule.validateWorkspaceName('Ws9_')).toBe(null)
     expect(workspaceModule.WORKSPACE_NAME_PATTERN.test('has space')).toBe(false)
+    expect(workspaceModule.WORKSPACE_NAME_PATTERN.test('../etc')).toBe(false)
   })
 
   test('initWorkspaceFromServer seeds only when nothing is selected', () => {

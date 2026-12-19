@@ -47,16 +47,15 @@ export interface WorkspaceState {
   initWorkspaceFromServer: (serverWorkspace: string | null | undefined) => void
 }
 
-/** Names the backend accepts verbatim; anything else it would sanitize with
- * `_` — which silently turns "my workspace" into "my_workspace" next to the
- * created one, so the client rejects it up front instead (same rule as
- * lightrag_server.py's header sanitization). Owner-required Chinese support
- * (owner, 2026-12-19): Unicode letters (incl. CJK), digits and underscores.
- * NOTE (offshore dependency): the merged backend gate
- * (validate_workspace_name) still only admits [A-Za-z0-9_]; until python-3's
- * item 17 relaxes it, a Chinese name passes this client check but 400s at
- * the server — flagged, not silently broken. */
-export const WORKSPACE_NAME_PATTERN = /^[\p{L}\p{N}_]+$/u
+/** Names the backend accepts verbatim; anything else it would refuse
+ *  fail-closed (400) — so the client rejects it up front instead of a
+ *  wasted round trip. Same rule as the backend gate
+ *  (lightrag.api.workspace_registry.validate_workspace_name): Unicode word
+ *  characters of any script (incl. CJK) plus hyphens, so a case id such as
+ *  ``case-2024-001`` is legal end to end. Owner-required Chinese support
+ *  (owner, 2026-12-19): Unicode letters (incl. CJK), digits, underscores and
+ *  hyphens. */
+export const WORKSPACE_NAME_PATTERN = /^[\p{L}\p{N}_-]+$/u
 
 /** Why a name is rejected, translated by the UI. */
 export type WorkspaceNameError = 'empty' | 'invalid'
