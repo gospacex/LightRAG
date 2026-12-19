@@ -29,14 +29,16 @@ const STATUS_TONE: Record<DocStatus, string> = {
  * chains). The workspace header rides the store's axios interceptor, so the
  * request scopes to the current case with nothing extra.
  */
-const fetchCaseDocuments = async (): Promise<DocStatusResponse[]> => {
+const fetchCaseDocuments = async (
+  page: number
+): Promise<{ documents: DocStatusResponse[]; total: number }> => {
   const response = await getDocumentsPaginated({
-    page: 1,
+    page,
     page_size: 50,
     sort_field: 'created_at',
     sort_direction: 'desc'
   })
-  return response.documents
+  return { documents: response.documents, total: response.pagination.total_count }
 }
 
 interface CaseDocumentListProps {
@@ -46,14 +48,16 @@ interface CaseDocumentListProps {
 
 /**
  * The current case's material list — one card per document with its
- * processing status, plus the three card actions (F6): preview (the content
- * endpoint, RAW), download (the stored file), delete (per-case delete).
- * Shared by the source page (material management) and the analysis page
- * (detail + data tabs).
+ * processing status and extended fields (chunks, length, created date, error),
+ * plus the card actions (F6): preview (the content endpoint, RAW), download
+ * (the stored file), delete (per-case delete). Shared by the source page
+ * (material management); the analysis page reads the same paginated feed.
  */
 export default function CaseDocumentList({ onSelect }: CaseDocumentListProps) {
   const { t } = useTranslation()
   const [documents, setDocuments] = useState<DocStatusResponse[]>([])
+  const [total, setTotal] = useState(0)
+  const [page, setPage] = useState(1)
   const [loadFailed, setLoadFailed] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
@@ -61,10 +65,11 @@ export default function CaseDocumentList({ onSelect }: CaseDocumentListProps) {
 
   useEffect(() => {
     let cancelled = false
-    void fetchCaseDocuments()
-      .then((rows) => {
+    void fetchCaseDocuments(page)
+      .then(({ documents: rows, total: count }) => {
         if (!cancelled) {
           setDocuments(rows)
+          setTotal(count)
           setLoadFailed(false)
         }
       })
@@ -75,13 +80,14 @@ export default function CaseDocumentList({ onSelect }: CaseDocumentListProps) {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [page])
 
   const reload = (): void => {
     setRefreshing(true)
-    void fetchCaseDocuments()
-      .then((rows) => {
+    void fetchCaseDocuments(page)
+      .then(({ documents: rows, total: count }) => {
         setDocuments(rows)
+        setTotal(count)
         setLoadFailed(false)
       })
       .catch((error) => {
@@ -168,10 +174,16 @@ export default function CaseDocumentList({ onSelect }: CaseDocumentListProps) {
               <p className="line-clamp-2 text-xs text-muted-foreground">
                 {document.content_summary || t('board.documents.noSummary')}
               </p>
-              <div className="mt-auto flex items-center gap-2 text-[10px] text-muted-foreground">
+              <div className="mt-auto flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
                 <span>{t('board.documents.chunks', { count: document.chunks_count ?? 0 })}</span>
                 <span>{document.content_length} chars</span>
+                <span>{document.created_at ? document.created_at.slice(0, 10) : '—'}</span>
               </div>
+              {document.error_msg ? (
+                <p className="line-clamp-1 text-[10px] text-destructive" title={document.error_msg}>
+                  {document.error_msg}
+                </p>
+              ) : null}
             </button>
             <div className="mt-1 flex items-center gap-1 border-t border-border/60 pt-1.5">
               <Button
@@ -208,7 +220,28 @@ export default function CaseDocumentList({ onSelect }: CaseDocumentListProps) {
             </div>
           </div>
         ))}
-        <div className="flex justify-end">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1">
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={page <= 1 || refreshing}
+              onClick={() => setPage((value) => Math.max(1, value - 1))}
+            >
+              {t('board.documents.prevPage')}
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              {t('board.documents.page', { page, total })}
+            </span>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={documents.length < 50 || refreshing}
+              onClick={() => setPage((value) => value + 1)}
+            >
+              {t('board.documents.nextPage')}
+            </Button>
+          </div>
           <Button size="sm" variant="ghost" onClick={reload} disabled={refreshing}>
             <RefreshCwIcon
               className={['size-4', refreshing && 'animate-spin'].filter(Boolean).join(' ')}
