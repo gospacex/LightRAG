@@ -65,6 +65,10 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Dark-first board palette (the legal-tech prototype's token set). The light
+   palette below stays as-is: the board is dark-first by product decision, but
+   light/system themes keep rendering on the unchanged light tokens. The dark
+   values are chosen so the primary surfaces reach WCAG AA against #0f172a. */
 :root {
   /* Tell the browser which palette native form controls and scrollbars
      should render with; the .dark class below flips it. */
@@ -105,45 +109,60 @@
   --sidebar-accent-foreground: hsl(240 5.9% 10%);
   --sidebar-border: hsl(220 13% 91%);
   --sidebar-ring: hsl(217.2 91.2% 59.8%);
+  /* Board-only semantic accents (badges, lane headers, active nav). Shared by
+     both themes so the board reads the same in light mode; dark overrides
+     below deepen them for the dark surface. */
+  --lane-pending: hsl(45 93% 47%);
+  --lane-investigating: hsl(217 91% 60%);
+  --lane-trial: hsl(160 84% 39%);
+  --lane-closed: hsl(215 16% 47%);
 }
 
 .dark {
   color-scheme: dark;
-  --background: hsl(240 10% 3.9%);
-  --foreground: hsl(0 0% 98%);
-  --card: hsl(240 10% 3.9%);
-  --card-foreground: hsl(0 0% 98%);
-  --popover: hsl(240 10% 3.9%);
-  --popover-foreground: hsl(0 0% 98%);
-  --primary: hsl(0 0% 98%);
-  --primary-foreground: hsl(240 5.9% 10%);
-  --secondary: hsl(240 3.7% 15.9%);
-  --secondary-foreground: hsl(0 0% 98%);
-  --muted: hsl(240 3.7% 15.9%);
-  --muted-foreground: hsl(240 5% 64.9%);
-  --accent: hsl(240 3.7% 15.9%);
-  --accent-foreground: hsl(0 0% 98%);
+  /* Prototype dark surfaces: page #0f172a, cards #1e293b, inputs/hover #334155. */
+  --background: hsl(222 47% 11%);
+  --foreground: hsl(210 20% 92%);
+  --card: hsl(221 39% 17%);
+  --card-foreground: hsl(210 20% 92%);
+  --popover: hsl(221 39% 17%);
+  --popover-foreground: hsl(210 20% 92%);
+  /* Prototype primary blue: #3b82f6 fills, #2563eb hover. */
+  --primary: hsl(221 83% 60%);
+  --primary-foreground: hsl(0 0% 100%);
+  --secondary: hsl(215 28% 17%);
+  --secondary-foreground: hsl(210 20% 92%);
+  --muted: hsl(215 28% 17%);
+  /* #94a3b8: every muted text on the dark surface. */
+  --muted-foreground: hsl(215 20% 65%);
+  /* Prototype accent green #10b981 (semantic accents, not fills). */
+  --accent: hsl(160 84% 39%);
+  --accent-foreground: hsl(156 74% 12%);
   /* Light enough to read as text on the near-black --background (Alert);
      the foreground flips to near-black so Badge/Button text stays AA on it,
      including the /80 hover tint. */
-  --destructive: hsl(0 70% 72%);
+  --destructive: hsl(0 84% 72%);
   --destructive-foreground: hsl(0 0% 9%);
-  --border: hsl(240 3.7% 15.9%);
-  --input: hsl(240 3.7% 15.9%);
-  --ring: hsl(240 4.9% 83.9%);
+  --border: hsl(215 28% 17%);
+  --input: hsl(215 28% 17%);
+  --ring: hsl(221 83% 60%);
   --chart-1: hsl(220 70% 50%);
   --chart-2: hsl(160 60% 45%);
   --chart-3: hsl(30 80% 55%);
   --chart-4: hsl(280 65% 60%);
   --chart-5: hsl(340 75% 55%);
-  --sidebar-background: hsl(240 5.9% 10%);
-  --sidebar-foreground: hsl(240 4.8% 95.9%);
-  --sidebar-primary: hsl(224.3 76.3% 48%);
+  --sidebar-background: hsl(222 47% 8%);
+  --sidebar-foreground: hsl(210 20% 83%);
+  --sidebar-primary: hsl(221 83% 60%);
   --sidebar-primary-foreground: hsl(0 0% 100%);
-  --sidebar-accent: hsl(240 3.7% 15.9%);
-  --sidebar-accent-foreground: hsl(240 4.8% 95.9%);
-  --sidebar-border: hsl(240 3.7% 15.9%);
-  --sidebar-ring: hsl(217.2 91.2% 59.8%);
+  --sidebar-accent: hsl(221 39% 17%);
+  --sidebar-accent-foreground: hsl(210 20% 92%);
+  --sidebar-border: hsl(215 28% 17%);
+  --sidebar-ring: hsl(221 83% 60%);
+  --lane-pending: hsl(38 92% 50%);
+  --lane-investigating: hsl(217 91% 66%);
+  --lane-trial: hsl(160 84% 42%);
+  --lane-closed: hsl(215 16% 60%);
 }
 
 @theme inline {
@@ -183,9 +202,25 @@
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar-background);
+  --color-lane-pending: var(--lane-pending);
+  --color-lane-investigating: var(--lane-investigating);
+  --color-lane-trial: var(--lane-trial);
+  --color-lane-closed: var(--lane-closed);
+  --animate-fade-in: fade-in 0.25s ease-out;
   --animate-accordion-down: accordion-down 0.2s ease-out;
   --animate-accordion-up: accordion-up 0.2s ease-out;
 
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @layer base {
@@ -248,8 +283,10 @@
      state instead of moving; nothing is left hidden at opacity 0. */
   .animate-in,
   .animate-out,
+  .animate-fade-in,
   [class*=':animate-in'],
-  [class*=':animate-out'] {
+  [class*=':animate-out'],
+  [class*=':animate-fade-in'] {
     animation: none;
   }
 

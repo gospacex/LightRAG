@@ -4,7 +4,15 @@
     "theme": "主题",
     "light": "浅色",
     "dark": "深色",
-    "system": "系统"
+    "system": "系统",
+    "workspaceName": "工作区名称",
+    "workspaceNamePlaceholder": "字母、数字、下划线",
+    "workspaceNameRequired": "请输入工作区名称",
+    "workspaceInvalidName": "仅支持字母、数字与下划线",
+    "workspaceDescription": "为当前部署新建一个独立的数据工作区。",
+    "workspaceCreated": "工作区「{{name}}」已创建",
+    "workspaceExists": "工作区「{{name}}」已存在",
+    "workspaceCreateFailed": "创建工作区失败"
   },
   "header": {
     "documents": "文档",
@@ -19,7 +27,10 @@
     "themeToggle": {
       "switchToLight": "切换到浅色主题",
       "switchToDark": "切换到深色主题"
-    }
+    },
+    "workspace": "工作区",
+    "createWorkspace": "创建工作区",
+    "workspaceDefault": "默认工作区"
   },
   "login": {
     "description": "请输入您的账号和密码登录系统",
@@ -45,7 +56,9 @@
     "saveFailed": "保存失败",
     "errorBoundaryTitle": "出错了",
     "errorBoundaryDescription": "此面板渲染失败。请重试，或切换到其他标签页。",
-    "errorBoundaryRetry": "重试"
+    "errorBoundaryRetry": "重试",
+    "confirm": "确认",
+    "close": "关闭"
   },
   "documentPanel": {
     "clearDocuments": {
@@ -545,5 +558,176 @@
     "unavailableTitle": "无法确定 WebUI 访问模式",
     "unavailable": "服务器未返回 WebUI 访问模式：可能暂时无法连接，也可能后端版本比当前 WebUI 旧。请检查网络连接，并确认前后端版本配套，然后重新检查。缺少该信息时不会启用访客访问。",
     "retry": "重新检查"
+  },
+  "board": {
+    "nav": {
+      "board": "看板",
+      "source": "源料",
+      "graph": "图谱",
+      "ontology": "本体",
+      "analysis": "分析",
+      "search": "检索",
+      "settings": "设置"
+    },
+    "currentCase": "当前案件",
+    "shell": {
+      "signedIn": "已登录",
+      "nav": "导航"
+    },
+    "title": {
+      "board": "案件看板",
+      "source": "源料",
+      "graph": "图谱",
+      "ontology": "本体",
+      "analysis": "案件分析",
+      "search": "检索",
+      "settings": "设置"
+    },
+    "subtitle": {
+      "board": "按案件状态聚合的待办总览",
+      "source": "案件的源材料清单与处理状态",
+      "graph": "实体与关系的可视化与编辑",
+      "ontology": "概念体系与实体类型管理",
+      "analysis": "单个案件的材料、数据与问答",
+      "search": "就案件知识库提问",
+      "settings": "LLM、案件与成员配置"
+    },
+    "module": {
+      "comingSoon": "该模块在后续波次中实现"
+    },
+    "moduleDesc": {
+      "source": "案件的源材料清单：按 RAW / markdown / OKF 查看每份材料的原文、转换与生成状态，支持预览、下载与删除。",
+      "graph": "案件图谱：实体与关系的可视化。支持实体属性编辑、节点合并与关系新建——全部改动直接写入当前案件。",
+      "ontology": "案件的概念体系：按实体类型聚合的案件概念树、原子概念与相似概念对齐。",
+      "analysis": "案件分析：单个案件的材料卡片、数据标签页（原文 / markdown / okf）与向案件提问的对话。",
+      "settings": "设置：LLM 配置、案件（工作区）管理；成员与权限在提供后端模型前为只读视图。"
+    },
+    "kanban": {
+      "lanePending": "待立案",
+      "laneInvestigating": "调查中",
+      "laneTrial": "审理中",
+      "laneClosed": "已结案",
+      "laneEmpty": "暂无案件",
+      "refresh": "刷新",
+      "createCase": "新建案件",
+      "totalCases": "{{count}} 个案件",
+      "totalDocuments": "{{count}} 份材料",
+      "loadFailed": "案件看板加载失败，请重试",
+      "retry": "重试",
+      "documents": "{{count}} 份材料",
+      "inFlight": "{{count}} 份处理中",
+      "analysis": "AI 分析 {{percent}}%",
+      "noCases": "尚无案件。创建第一个案件开始。",
+      "dragNoAction": "此流转自动发生，无法手动触发。",
+      "dragSuccess": "已移至 {lane}",
+      "dragFailed": "更新案件失败",
+      "clearConfirmTitle": "清空所有材料？",
+      "clearConfirmDesc": "此操作将删除 {case} 中的所有材料，不可撤销。",
+      "cancel": "取消",
+      "confirmClear": "清空所有材料"
+    },
+    "documents": {
+      "loadFailed": "加载材料失败",
+      "retry": "重试",
+      "empty": "还没有材料。请向本案上传材料以开始。",
+      "noSummary": "暂无摘要",
+      "refresh": "刷新",
+      "chunks": "{{count}} 个分块",
+      "status": {
+        "pending": "待处理",
+        "parsing": "解析中",
+        "analyzing": "分析中",
+        "processing": "处理中",
+        "preprocessed": "预处理完成",
+        "processed": "已完成",
+        "deleting": "删除中",
+        "failed": "失败"
+      },
+      "preview": "预览",
+      "download": "下载",
+      "delete": "删除",
+      "deleteConfirm": "删除这份材料？其知识图谱贡献将一并删除。"
+    },
+    "analysis": {
+      "tabs": {
+        "raw": "原始",
+        "markdown": "Markdown",
+        "okf": "OKF"
+      },
+      "download": "下载",
+      "loadFailed": "加载材料内容失败",
+      "selectCase": "请先在左侧选择当前案件。",
+      "selectMaterial": "选择一份材料查看其内容。",
+      "okfPlaceholder": "OKF 导出将在 W5 后端端点落地，标签页契约已就位。",
+      "chatPlaceholder": "向本案知识库提问——对话面板将在 W5 落地。",
+      "okfPending": "OKF 导出待后端端点；标签页契约已就位。"
+    },
+    "graph": {
+      "createRelation": {
+        "title": "新建关系",
+        "description": "在两个已存在的实体之间建立关系；两端实体必须已存在于图谱中。"
+      },
+      "mergeEntities": {
+        "title": "合并实体",
+        "description": "将重复或拼写不一致的实体合并为一个：源实体被删除，其关系全部转移并合并到目标实体。此操作不可撤销。"
+      },
+      "source": "源实体",
+      "target": "目标实体",
+      "entityPlaceholder": "实体名称",
+      "descriptionLabel": "关系描述",
+      "keywordsLabel": "关键词",
+      "keywordsPlaceholder": "逗号分隔，如 控股, 收购",
+      "validation": {
+        "entityRequired": "请填写源实体与目标实体",
+        "mergeRequired": "请至少填写一个待合并实体与目标实体"
+      },
+      "mergeSources": "待合并实体（逗号分隔）",
+      "mergeSourcesPlaceholder": "如 马斯克, Elon Msk",
+      "mergeTarget": "合并目标实体",
+      "mergeResult": "已合并到「{{merged}}」，删除实体：{{deleted}}，转移关系：{{transferred}}",
+      "mergeNext": "下一步",
+      "mergeConfirm": "确认合并（不可撤销）"
+    },
+    "ontology": {
+      "searchPlaceholder": "按名称筛选实体类型",
+      "search": "搜索",
+      "refresh": "刷新",
+      "totalTypes": "{{count}} 个实体类型",
+      "totalNodes": "{{count}} 个节点",
+      "loadFailed": "加载本体失败",
+      "retry": "重试",
+      "empty": "还没有实体类型。上传材料后，本案的实体体系会逐步建立。",
+      "nodeCount": "{{count}} 个节点",
+      "readOnly": "只读 — 图谱浏览与检查；编辑在图谱页进行。"
+    },
+    "settings": {
+      "tabs": {
+        "llm": "模型",
+        "members": "成员",
+        "permissions": "权限"
+      },
+      "llm": {
+        "loadFailed": "加载模型配置失败",
+        "retry": "重试",
+        "description": "本服务器正在运行的大模型配置。从健康信息读取而来——页面不会写入它。",
+        "llmBinding": "大模型提供方",
+        "llmHost": "大模型主机",
+        "llmModel": "大模型",
+        "embeddingBinding": "向量化提供方",
+        "embeddingModel": "向量化模型",
+        "kvStorage": "KV 存储",
+        "graphStorage": "图谱存储",
+        "vectorStorage": "向量存储",
+        "customized": "是否已定制界面",
+        "brandTitle": "品牌标题",
+        "brandDescription": "品牌描述",
+        "logoUrl": "品牌 Logo 地址",
+        "locale": "生效语言",
+        "requestedLocale": "请求的语言",
+        "direction": "书写方向"
+      },
+      "readOnly": "只读",
+      "readOnlyDescription": "后端尚未建模按案件的成员与权限，本页仅展示现状。"
+    }
   }
 }

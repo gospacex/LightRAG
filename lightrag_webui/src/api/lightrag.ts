@@ -14,6 +14,7 @@ import { webuiAuthMode } from '@/lib/webuiAuthMode'
 import { applyWebUIAuthStatus } from '@/stores/webuiAuth'
 import { useAuthStore } from '@/stores/state'
 import { applyAiContentNoticeFlag } from '@/stores/aiContentNotice'
+import { getWorkspaceHeaderValue } from '@/stores/workspace'
 import { navigationService } from '@/services/navigation'
 import { AuthenticationRequiredError, isAuthenticationRequiredError } from '@/api/errors'
 
@@ -455,6 +456,15 @@ axiosInstance.interceptors.request.use((config) => {
   if (token) {
     config.headers['Authorization'] = `Bearer ${token}`
   }
+
+  // The selected workspace (admin header switcher); empty means the backend
+  // keeps serving its own default. Discovery and login returned early above
+  // WITHOUT a session, so they must not carry a workspace either.
+  const workspace = getWorkspaceHeaderValue()
+  if (workspace) {
+    config.headers['LIGHTRAG-WORKSPACE'] = workspace
+  }
+
   return config
 })
 
@@ -592,6 +602,111 @@ axiosInstance.interceptors.response.use(
     throw error
   }
 )
+
+// ========== Workspace endpoints ==========
+/**
+ * One row of GET /workspaces: the workspace, its document count, and whether
+ * its pipeline is busy. `documents` / `pipeline_busy` are display metadata
+ * only — never used to gate an action.
+ */
+export type WorkspaceInfo = {
+  workspace: string
+  documents: number
+  pipeline_busy: boolean
+}
+
+export type WorkspacesResponse = {
+  workspaces: WorkspaceInfo[]
+  default: string
+}
+
+export type CreateWorkspaceResponse = {
+  workspace: string
+  created: boolean
+  documents: number
+}
+
+/** List workspaces; refreshes the switcher's cache. */
+export const getWorkspaces = async (): Promise<WorkspacesResponse> => {
+  const response = await axiosInstance.get('/workspaces')
+  return response.data
+}
+
+/**
+ * Create a workspace. The backend is idempotent: an existing name returns
+ * created:false instead of erroring; an invalid name rejects with 400.
+ */
+export const createWorkspace = async (workspace: string): Promise<CreateWorkspaceResponse> => {
+  const response = await axiosInstance.post('/workspaces', { workspace })
+  return response.data
+}
+
+/**
+ * Document status counts for ONE workspace. POST /documents/paginated with a
+ * one-row page: `status_counts` is the whole reply the board needs, so the
+ * request payload is the smallest one that carries it.
+ *
+ * The workspace comes from the CALLER, not the store: the board aggregates
+ * counts for every case at once, while the request interceptor can only
+ * inject the single currently-selected workspace. `X-Skip-Interceptor` (the
+ * public-discovery escape hatch) skips the store-driven header, so this
+ * request sets the auth token and the workspace itself. Token refresh is
+ * skipped along with it: a rejected board surfaces as a fetch error, the
+ * board retries on its next load.
+ */
+export const getDocumentStatusCounts = async (
+  workspace: string
+): Promise<Record<string, number>> => {
+  const token = localStorage.getItem('LIGHTRAG-API-TOKEN')
+  const response = await axiosInstance.post(
+    '/documents/paginated',
+    { page: 1, page_size: 1, sort_field: 'created_at', sort_direction: 'desc' },
+    {
+      headers: {
+        'X-Skip-Interceptor': 'true',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        'LIGHTRAG-WORKSPACE': workspace
+      }
+    }
+  )
+  return response.data.status_counts ?? {}
+}
+
+/**
+ * Workspace-scoped board actions (same escape-hatch pattern as
+ * getDocumentStatusCounts): the kanban drag targets ONE dragged case, not the
+ * store-selected one, so each request skips the interceptor's entry-wide
+ * workspace and sets the dragged case itself.
+ */
+const workspaceHeaders = (workspace: string): Record<string, string> => {
+  const token = localStorage.getItem('LIGHTRAG-API-TOKEN')
+  return {
+    'X-Skip-Interceptor': 'true',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    'LIGHTRAG-WORKSPACE': workspace
+  }
+}
+
+export const scanNewDocumentsForWorkspace = async (
+  workspace: string
+): Promise<ScanResponse> => {
+  const response = await axiosInstance.post('/documents/scan', {}, { headers: workspaceHeaders(workspace) })
+  return response.data
+}
+
+export const reprocessFailedForWorkspace = async (
+  workspace: string
+): Promise<ReprocessFailedResponse> => {
+  const response = await axiosInstance.post('/documents/reprocess_failed', {}, { headers: workspaceHeaders(workspace) })
+  return response.data
+}
+
+export const clearDocumentsForWorkspace = async (
+  workspace: string
+): Promise<DocActionResponse> => {
+  const response = await axiosInstance.delete('/documents', { headers: workspaceHeaders(workspace) })
+  return response.data
+}
 
 // API methods
 export const queryGraphs = async (
@@ -771,12 +886,18 @@ async function _readNdjsonStream(
  */
 function _buildStreamHeaders(): HeadersInit {
   const token = localStorage.getItem('LIGHTRAG-API-TOKEN');
+  const workspace = getWorkspaceHeaderValue();
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
     Accept: 'application/x-ndjson',
   };
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
+  }
+  // Same selected workspace as the axios interceptor: native fetch bypasses
+  // it, so the header is built here. Empty selection injects nothing.
+  if (workspace) {
+    headers['LIGHTRAG-WORKSPACE'] = workspace;
   }
   return headers;
 }
@@ -1181,6 +1302,50 @@ export const checkEntityNameExists = async (entityName: string): Promise<boolean
 }
 
 /**
+ * Creates a new relation between two EXISTING entities (POST /graph/relation/create).
+ * The backend validates both entities exist, rejects duplicates, embeds the
+ * relation and reports failures (missing entity, pipeline busy) as HTTP errors.
+ * @param sourceEntity Name of the source entity (must already exist)
+ * @param targetEntity Name of the target entity (must already exist)
+ * @param relationData Relation properties: description, keywords, source_id
+ *   (evidence chunks joined with <SEP>), weight (>= distinct source IDs), plus
+ *   any custom properties
+ * @returns Promise with the created relation (data: src_id/tgt_id/properties)
+ */
+export const createRelation = async (
+  sourceEntity: string,
+  targetEntity: string,
+  relationData: Record<string, any>
+): Promise<Record<string, any>> => {
+  const response = await axiosInstance.post('/graph/relation/create', {
+    source_entity: sourceEntity,
+    target_entity: targetEntity,
+    relation_data: relationData
+  })
+  return response.data
+}
+
+/**
+ * Merges multiple entities into one, preserving every relationship
+ * (POST /graph/entities/merge). The sources are deleted and their edges
+ * are rewired to the target; the merge is irreversible — the UI confirms
+ * before submitting.
+ * @param entitiesToChange Entity names to merge away (>= 1)
+ * @param entityToChangeInto Entity that receives all relationships
+ * @returns Promise with the merge result (merged_entity, deleted_entities, relationships_transferred)
+ */
+export const mergeEntities = async (
+  entitiesToChange: string[],
+  entityToChangeInto: string
+): Promise<Record<string, any>> => {
+  const response = await axiosInstance.post('/graph/entities/merge', {
+    entities_to_change: entitiesToChange,
+    entity_to_change_into: entityToChangeInto
+  })
+  return response.data
+}
+
+/**
  * Get the processing status of documents by tracking ID
  * @param trackId The tracking ID returned from upload, text, or texts endpoints
  * @returns Promise with the track status response containing documents and summary
@@ -1188,6 +1353,40 @@ export const checkEntityNameExists = async (entityName: string): Promise<boolean
 export const getTrackStatus = async (trackId: string): Promise<TrackStatusResponse> => {
   const response = await axiosInstance.get(`/documents/track_status/${encodeURIComponent(trackId)}`)
   return response.data
+}
+
+/**
+ * One document's stored content for a tab (RAW / markdown).
+ *
+ * The backend's content contract: an empty id answers 400, an unrecognized
+ * format 422, an unknown document 404, and a `raw` request whose id matches
+ * several documents 409 — every one of those surfaces here as a rejected
+ * promise, never as a half-body.
+ *
+ * Response shapes per format: `raw` serves text/plain, `markdown` serves
+ * JSON (the caller serializes). OKF has no endpoint yet — the UI keeps the
+ * tab as a placeholder and never calls this with `okf`.
+ */
+export const getDocumentContent = async (docId: string, format: string): Promise<string> => {
+  const response = await axiosInstance.get(
+    `/documents/${encodeURIComponent(docId)}/content?format=${format}`
+  )
+  const data = response.data
+  return typeof data === 'string' ? data : JSON.stringify(data, null, 2)
+}
+
+/**
+ * The document's file as the backend freezes it (GET /documents/{id}/download,
+ * a FileResponse with Content-Disposition: attachment). Binary-safe — the
+ * blob carries whatever the storage held, so a raw file downloads byte-exact
+ * even when the text endpoint would refuse it.
+ */
+export const downloadDocument = async (docId: string): Promise<Blob> => {
+  const response = await axiosInstance.get(
+    `/documents/${encodeURIComponent(docId)}/download`,
+    { responseType: 'blob' }
+  )
+  return response.data as Blob
 }
 
 type InFlightPaginatedDocumentRequest = {

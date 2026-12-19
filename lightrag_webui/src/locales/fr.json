@@ -4,7 +4,15 @@
     "theme": "Thème",
     "light": "Clair",
     "dark": "Sombre",
-    "system": "Système"
+    "system": "Système",
+    "workspaceName": "Workspace name",
+    "workspaceNamePlaceholder": "Letters, digits, underscore",
+    "workspaceNameRequired": "Please enter a workspace name",
+    "workspaceInvalidName": "Only letters, digits and underscores are allowed",
+    "workspaceDescription": "Create a new workspace with its own data for this deployment.",
+    "workspaceCreated": "Workspace \"{{name}}\" created",
+    "workspaceExists": "Workspace \"{{name}}\" already exists",
+    "workspaceCreateFailed": "Failed to create workspace"
   },
   "header": {
     "documents": "Documents",
@@ -19,7 +27,10 @@
     "themeToggle": {
       "switchToLight": "Passer au thème clair",
       "switchToDark": "Passer au thème sombre"
-    }
+    },
+    "workspace": "Workspace",
+    "createWorkspace": "Create workspace",
+    "workspaceDefault": "Server default workspace"
   },
   "login": {
     "description": "Veuillez entrer votre compte et mot de passe pour vous connecter au système",
@@ -45,7 +56,9 @@
     "saveFailed": "Échec de la sauvegarde",
     "errorBoundaryTitle": "Une erreur s'est produite",
     "errorBoundaryDescription": "Ce panneau n'a pas pu s'afficher. Réessayez ou passez à un autre onglet.",
-    "errorBoundaryRetry": "Réessayer"
+    "errorBoundaryRetry": "Réessayer",
+    "confirm": "Confirm",
+    "close": "Close"
   },
   "documentPanel": {
     "clearDocuments": {
@@ -545,5 +558,176 @@
     "unavailableTitle": "Impossible de déterminer l'accès à la WebUI",
     "unavailable": "Le serveur n'a pas indiqué comment l'accès à la WebUI est configuré : il est peut-être injoignable pour le moment, ou son backend est plus ancien que cette WebUI. Vérifiez la connexion et la concordance des versions du frontend et du backend, puis vérifiez à nouveau. L'accès invité n'est jamais activé sans cette information.",
     "retry": "Vérifier à nouveau"
+  },
+  "board": {
+    "nav": {
+      "board": "Board",
+      "source": "Source",
+      "graph": "Graph",
+      "ontology": "Ontology",
+      "analysis": "Analysis",
+      "search": "Search",
+      "settings": "Settings"
+    },
+    "currentCase": "Current case",
+    "shell": {
+      "signedIn": "Signed in",
+      "nav": "Board navigation"
+    },
+    "title": {
+      "board": "Case board",
+      "source": "Source materials",
+      "graph": "Graph",
+      "ontology": "Ontology",
+      "analysis": "Case analysis",
+      "search": "Search",
+      "settings": "Settings"
+    },
+    "subtitle": {
+      "board": "Every case, placed in the lane its material status puts it in",
+      "source": "A case's material list and processing status",
+      "graph": "Entities and relations — visual, editable",
+      "ontology": "The case's concept system and entity types",
+      "analysis": "One case's materials, data and Q&A",
+      "search": "Ask the case's knowledge base",
+      "settings": "LLM, cases and access configuration"
+    },
+    "module": {
+      "comingSoon": "This module lands in a later wave"
+    },
+    "moduleDesc": {
+      "source": "A case's source materials: preview, download or delete each material, with RAW / markdown / OKF data tabs showing the original, converted and generated forms.",
+      "graph": "The case's graph: entity and relation visualization. Edit entity properties, merge nodes and create relations — every change writes into the current case.",
+      "ontology": "The case's concept system: a concept tree aggregated by entity type, atomic concepts and similar-concept alignment.",
+      "analysis": "Case analysis: a case's material cards, data tabs (raw / markdown / okf) and the ask-the-case chat.",
+      "settings": "Settings: LLM configuration and case (workspace) management; members and permissions are read-only views until the backend models them."
+    },
+    "kanban": {
+      "lanePending": "Pending",
+      "laneInvestigating": "Investigating",
+      "laneTrial": "Under review",
+      "laneClosed": "Closed",
+      "laneEmpty": "No cases yet",
+      "refresh": "Refresh",
+      "createCase": "New case",
+      "totalCases": "{{count}} cases",
+      "totalDocuments": "{{count}} materials",
+      "loadFailed": "Failed to load the case board",
+      "retry": "Retry",
+      "documents": "{{count}} materials",
+      "inFlight": "{{count}} in flight",
+      "analysis": "AI analysis {{percent}}%",
+      "noCases": "No cases yet. Create the first one to begin.",
+      "dragNoAction": "Cette transition se produit automatiquement et ne peut pas être déclenchée manuellement.",
+      "dragSuccess": "Déplacé vers {lane}",
+      "dragFailed": "Échec de la mise à jour du dossier",
+      "clearConfirmTitle": "Effacer tous les documents ?",
+      "clearConfirmDesc": "Cette opération supprime tous les documents de {case}. Elle est irréversible.",
+      "cancel": "Annuler",
+      "confirmClear": "Effacer tous les documents"
+    },
+    "documents": {
+      "loadFailed": "Failed to load the materials",
+      "retry": "Retry",
+      "empty": "No materials yet. Upload into this case to begin.",
+      "noSummary": "No summary yet",
+      "refresh": "Refresh",
+      "chunks": "{{count}} chunks",
+      "status": {
+        "pending": "Pending",
+        "parsing": "Parsing",
+        "analyzing": "Analyzing",
+        "processing": "Processing",
+        "preprocessed": "Preprocessed",
+        "processed": "Processed",
+        "deleting": "Deleting",
+        "failed": "Failed"
+      },
+      "preview": "Preview",
+      "download": "Download",
+      "delete": "Delete",
+      "deleteConfirm": "Delete this material? Its graph contributions are removed with it."
+    },
+    "analysis": {
+      "tabs": {
+        "raw": "RAW",
+        "markdown": "Markdown",
+        "okf": "OKF"
+      },
+      "download": "Download",
+      "loadFailed": "Failed to load the material content",
+      "selectCase": "Select the current case on the left first.",
+      "selectMaterial": "Select a material to read its content.",
+      "okfPlaceholder": "OKF export lands with the W5 backend endpoints; the tab contract is in place.",
+      "chatPlaceholder": "Ask the case's knowledge base — this chat panel lands in W5.",
+      "okfPending": "OKF export is pending the backend endpoints; the tab contract is in place."
+    },
+    "graph": {
+      "createRelation": {
+        "title": "Create relation",
+        "description": "Create a relation between two existing entities; both must already exist in the graph."
+      },
+      "mergeEntities": {
+        "title": "Merge entities",
+        "description": "Merge duplicate or misspelled entities into one: sources are deleted and all their relations are transferred and merged into the target. This cannot be undone."
+      },
+      "source": "Source entity",
+      "target": "Target entity",
+      "entityPlaceholder": "Entity name",
+      "descriptionLabel": "Description",
+      "keywordsLabel": "Keywords",
+      "keywordsPlaceholder": "Comma-separated, e.g. owns, founded",
+      "validation": {
+        "entityRequired": "Enter both source and target entities",
+        "mergeRequired": "Enter at least one entity to merge and the merge target"
+      },
+      "mergeSources": "Entities to merge (comma separated)",
+      "mergeSourcesPlaceholder": "e.g. Musk, Elon Msk",
+      "mergeTarget": "Merge target",
+      "mergeResult": "Merged into \"{{merged}}\"; deleted: {{deleted}}; relations transferred: {{transferred}}",
+      "mergeNext": "Next",
+      "mergeConfirm": "Confirm merge (irreversible)"
+    },
+    "ontology": {
+      "searchPlaceholder": "Filter entity types",
+      "search": "Search",
+      "refresh": "Refresh",
+      "totalTypes": "{{count}} entity types",
+      "totalNodes": "{{count}} nodes",
+      "loadFailed": "Failed to load the ontology",
+      "retry": "Retry",
+      "empty": "No entity types yet. Upload materials to start building this case's concept system.",
+      "nodeCount": "{{count}} nodes",
+      "readOnly": "Read-only — browsing and inspection; edits happen on the graph page."
+    },
+    "settings": {
+      "tabs": {
+        "llm": "LLM",
+        "members": "Members",
+        "permissions": "Permissions"
+      },
+      "llm": {
+        "loadFailed": "Failed to load the LLM configuration",
+        "retry": "Retry",
+        "description": "The model configuration this server is running. Read from health — the WebUI never writes it.",
+        "llmBinding": "LLM binding",
+        "llmHost": "LLM host",
+        "llmModel": "LLM model",
+        "embeddingBinding": "Embedding binding",
+        "embeddingModel": "Embedding model",
+        "kvStorage": "KV storage",
+        "graphStorage": "Graph storage",
+        "vectorStorage": "Vector storage",
+        "customized": "Whether the UI is customized",
+        "brandTitle": "Brand title",
+        "brandDescription": "Brand description",
+        "logoUrl": "Brand logo URL",
+        "locale": "Effective locale",
+        "requestedLocale": "Requested locale",
+        "direction": "Text direction"
+      },
+      "readOnly": "Read-only",
+      "readOnlyDescription": "The backend does not model per-case members or permissions yet, so this page only reports what exists."
+    }
   }
 }

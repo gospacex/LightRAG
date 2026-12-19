@@ -306,6 +306,65 @@ describe('response interceptor', () => {
   })
 })
 
+describe('request interceptor workspace header', () => {
+  const makeResponse = (data: unknown) => async (config: any) => ({
+    data,
+    status: 200,
+    statusText: 'OK',
+    headers: {},
+    config
+  })
+
+  afterEach(async () => {
+    apiModule.__setAxiosAdapterForTests(undefined)
+    const { useWorkspaceStore } = await import('@/stores/workspace')
+    useWorkspaceStore.setState({ workspace: '' })
+  })
+
+  test('a selected workspace rides on every supported request', async () => {
+    const { useWorkspaceStore } = await import('@/stores/workspace')
+    useWorkspaceStore.setState({ workspace: 'ws_one' })
+
+    let seenHeaders: any
+    apiModule.__setAxiosAdapterForTests(async (config: any) => {
+      seenHeaders = config.headers.toJSON()
+      return makeResponse({ ok: true })(config)
+    })
+
+    await apiModule.getPipelineStatus()
+
+    expect(seenHeaders['LIGHTRAG-WORKSPACE']).toBe('ws_one')
+  })
+
+  test('no selection means no header, so the backend keeps its default', async () => {
+    let seenHeaders: any
+    apiModule.__setAxiosAdapterForTests(async (config: any) => {
+      seenHeaders = config.headers.toJSON()
+      return makeResponse({ ok: true })(config)
+    })
+
+    await apiModule.getPipelineStatus()
+
+    expect(seenHeaders['LIGHTRAG-WORKSPACE']).toBeUndefined()
+  })
+
+  test('skip-interceptor requests carry no workspace despite a selection', async () => {
+    const { useWorkspaceStore } = await import('@/stores/workspace')
+    useWorkspaceStore.setState({ workspace: 'ws_one' })
+
+    let loginHeaders: any
+    apiModule.__setAxiosAdapterForTests(async (config: any) => {
+      loginHeaders = config.headers.toJSON()
+      return makeResponse({ access_token: 'user-token', token_type: 'bearer' })(config)
+    })
+
+    await apiModule.loginToServer('user', 'password')
+
+    expect(loginHeaders['LIGHTRAG-WORKSPACE']).toBeUndefined()
+    expect(loginHeaders['Authorization']).toBeUndefined()
+  })
+})
+
 describe('ai content notice flag', () => {
   const makeResponse = (data: unknown) => async (config: any) => ({
     data,

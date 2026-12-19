@@ -1,5 +1,6 @@
 import '@/bootstrap/workspaceEntry'; // Entry-specific navigation policy — before anything can 401
 import { HashRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router-dom'
+import { lazy } from 'react'
 import { useEffect } from 'react'
 import { useAuthStore } from '@/stores/state'
 import { navigationService } from '@/services/navigation'
@@ -15,6 +16,17 @@ import WebUIAuthBoundary from '@/components/WebUIAuthBoundary'
 import LoginPage from '@/features/LoginPage'
 import WorkspaceWelcome from '@/features/workspace/WorkspaceWelcome'
 import WorkspaceApp from '@/features/workspace/WorkspaceApp'
+
+// Board module pages, split at the route level so none of them (the graph
+// page above all) enters this entry's first-load closure. The shell wraps
+// the route outlet in its own Suspense fallback.
+const KanbanPage = lazy(() => import('@/features/workspace/pages/KanbanPage'))
+const SourcePage = lazy(() => import('@/features/workspace/pages/SourcePage'))
+const GraphPage = lazy(() => import('@/features/workspace/pages/GraphPage'))
+const OntologyPage = lazy(() => import('@/features/workspace/pages/OntologyPage'))
+const AnalysisPage = lazy(() => import('@/features/workspace/pages/AnalysisPage'))
+const SearchPage = lazy(() => import('@/features/workspace/pages/SearchPage'))
+const SettingsPage = lazy(() => import('@/features/workspace/pages/SettingsPage'))
 
 /**
  * The workspace entry's OWN router — its own route table, not a shared one
@@ -59,7 +71,18 @@ const WorkspaceAppContent = () => {
       <Route
         path="/"
         element={isAuthenticated ? <WorkspaceApp /> : <Navigate to="/welcome" replace />}
-      />
+      >
+        {/* Board module pages: lazy() keeps every page out of this entry's
+            first-load closure (the shell wraps <Outlet/> in its own Suspense). */}
+        <Route index element={<KanbanPage />} />
+        <Route path="source" element={<SourcePage />} />
+        <Route path="graph" element={<GraphPage />} />
+        <Route path="ontology" element={<OntologyPage />} />
+        <Route path="analysis" element={<AnalysisPage />} />
+        <Route path="analysis/:case" element={<AnalysisPage />} />
+        <Route path="search" element={<SearchPage />} />
+        <Route path="settings" element={<SettingsPage />} />
+      </Route>
       {/* Unknown hash → this entry's own default page. */}
       <Route path="*" element={<Navigate to={fallback} replace />} />
     </Routes>
