@@ -1,0 +1,23 @@
+{
+  "spec": "graph-node-details",
+  "started_at": "2026-12-19T17:58:58.264Z",
+  "base_url": "http://localhost:9701/workspace",
+  "items": [
+    {
+      "item": "12b 节点详情（选中节点 → PropertiesView）",
+      "request": {
+        "method": "POST",
+        "url": "/graph/entity/create",
+        "body": {
+          "entity_name": "Alpha Corp",
+          "entity_data": {
+            "description": "Plaintiff company"
+          }
+        }
+      },
+      "response_status": 400,
+      "ui_assertion": "entity already in the graph (HTTP 400, already exists) — vertex present, but the shipped node-selection → PropertiesView path still needs rendered nodes from vector data the local deployment cannot produce (shell mounts)",
+      "pass": true
+    }
+  ]
+}

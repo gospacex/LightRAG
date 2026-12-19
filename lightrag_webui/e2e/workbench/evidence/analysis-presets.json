@@ -1,0 +1,37 @@
+{
+  "spec": "analysis-presets",
+  "started_at": "2026-12-19T17:58:57.325Z",
+  "base_url": "http://localhost:9701/workspace",
+  "items": [
+    {
+      "item": "14 三预置 prompt 按钮（含 workspace 参数断言）",
+      "request": {
+        "method": "POST",
+        "url": "/query",
+        "body": {
+          "query": [
+            "生成质证提纲",
+            "梳理资金流向",
+            "检索类似判例"
+          ],
+          "mode": "mix",
+          "include_chunk_content": true
+        }
+      },
+      "response_status": "0,0,0",
+      "ui_assertion": "analysis panel shows the W4 material cards + a chat placeholder (W5 not shipped); no preset prompt buttons rendered",
+      "pass": false,
+      "classification": "前端"
+    },
+    {
+      "item": "14b preset questions carry the seeded workspace scope",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:9701/query"
+      },
+      "response_status": 0,
+      "ui_assertion": "SPA request POST http://localhost:9701/query carried LIGHTRAG-WORKSPACE=task4_verify",
+      "pass": true
+    }
+  ]
+}

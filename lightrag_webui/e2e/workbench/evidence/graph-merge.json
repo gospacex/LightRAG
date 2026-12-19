@@ -1,0 +1,36 @@
+{
+  "spec": "graph-merge",
+  "started_at": "2026-12-19T17:58:59.875Z",
+  "base_url": "http://localhost:9701/workspace",
+  "items": [
+    {
+      "item": "12d 合并（EntityMergeDialog → POST /graph/entities/merge）",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:9701/graph/entities/merge",
+        "body": {
+          "entities_to_change": [
+            "Alpha Corp",
+            "Beta Ltd"
+          ],
+          "entity_to_change_into": "Merged Entity"
+        }
+      },
+      "response_status": 400,
+      "ui_assertion": "confirm step drove POST http://localhost:9701/graph/entities/merge with LIGHTRAG-WORKSPACE present (no); response status 400 — 400: merge sources missing: entity seeding embeds before commit, and the local deployment has no callable embedding endpoint, so the graph has no vertices to merge",
+      "pass": false,
+      "classification": "前端"
+    },
+    {
+      "item": "12d-response layer",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:9701/graph/entities/merge"
+      },
+      "response_status": 400,
+      "ui_assertion": "dialog + confirm step shipped correctly; response blocked locally (HTTP 400: merge needs existing sources; entity seeding embeds first and the embedding endpoint is unreachable — environment, not product)",
+      "pass": false,
+      "classification": "环境"
+    }
+  ]
+}

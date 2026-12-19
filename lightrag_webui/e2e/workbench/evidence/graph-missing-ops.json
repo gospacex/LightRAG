@@ -1,0 +1,27 @@
+{
+  "spec": "graph-missing-ops",
+  "started_at": "2026-12-19T17:59:01.175Z",
+  "base_url": "http://localhost:9701/workspace",
+  "items": [
+    {
+      "item": "12e 删除实体 UI",
+      "request": {
+        "method": "DELETE",
+        "url": "/graph/entities (no UI caller)"
+      },
+      "ui_assertion": "no delete-entity control ships on the graph panel (the edit surface is PropertiesView editable rows only)",
+      "pass": false,
+      "classification": "前端"
+    },
+    {
+      "item": "12f 添加实体 UI",
+      "request": {
+        "method": "POST",
+        "url": "/graph/entity/create (no UI caller)"
+      },
+      "ui_assertion": "no add-entity control ships on the graph panel — the shipped writes are relation create + entity merge only",
+      "pass": false,
+      "classification": "前端"
+    }
+  ]
+}
