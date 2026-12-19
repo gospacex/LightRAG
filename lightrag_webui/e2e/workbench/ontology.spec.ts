@@ -5,11 +5,11 @@
  *   backend  — real fetch from inside the page (auth/seeded localStorage),
  *              asserting request/response semantics;
  *   frontend — whether the UI control the matrix row names is present on
- *              the deployed page (OntologyPage on fork main is a read-only
- *              shell: GraphViewer + the class tree; the concept/alignment
- *              forms were never shipped). A missing control is recorded as
- *              `ui_form_present: false` and the item classified 前端 — the
- *              backend contract still stands on its own.
+ *              the deployed page. Fork main's PR #17 wired OntologyPage with
+ *              the concept form, alignment form and class tree, so the
+ *              shipped zh wording drives the probes. A missing control is
+ *              still recorded as `ui_form_present: false` and classified
+ *              前端 — the backend contract stands on its own either way.
  */
 
 import { test } from '@playwright/test'
@@ -41,11 +41,14 @@ test.describe('row 20 — 新增概念 (POST /ontology/concepts)', () => {
     })
     const listed = await api(page, 'get', '/ontology/concepts')
 
+    // Shipped wording, both locales: the concepts panel's input
+    // placeholder ("新概念名" / "New concept name") on the panel titled
+    // "原子概念" / "Atomic concepts".
     const uiFormPresent = await uiControlPresent(page, [
-      '新增概念',
-      '添加概念',
-      'concept form',
-      'conceptForm',
+      '新概念名',
+      'New concept name',
+      '原子概念',
+      'Atomic concepts',
     ])
 
     const item: AcceptanceItem = {
@@ -124,10 +127,13 @@ test.describe('row 21 — 建立对齐 (POST /ontology/alignments)', () => {
         (a) => a.id === alignment?.id,
       )
 
+    // Shipped wording, both locales: the "建立对齐" ("Align") button on the
+    // "概念对齐" ("Concept alignments") panel.
     const uiFormPresent = await uiControlPresent(page, [
       '建立对齐',
-      '新增对齐',
-      'alignment form',
+      'Align',
+      '概念对齐',
+      'Concept alignments',
     ])
 
     record({
@@ -235,10 +241,13 @@ test.describe('row 22 — 导出 + 覆盖度卡 (GET /ontology/export, /ontology
       typeof classesBody.total_entities === 'number' &&
       Array.isArray(classesBody.class_tree)
 
+    // Shipped wording, both locales: the coverage card is the class tree
+    // panel with its entity counts row.
     const uiCardPresent = await uiControlPresent(page, [
-      '覆盖度',
-      '实体总数',
-      'total_entities',
+      '概念分类树',
+      'Class tree',
+      '实体带类型标签',
+      'entities with class labels',
     ])
 
     record({

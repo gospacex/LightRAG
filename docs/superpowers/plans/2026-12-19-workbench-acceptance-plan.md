@@ -190,23 +190,23 @@
 |---|------|--------|------|------|------|------|
 ```
 
-**执行结果（2026-12-20，本体 + 设置模块，Playwright 8/8 测试通过；证据 JSON 见 `lightrag_webui/e2e/results/`，前端层缺失项见下方归类）：**
+**执行结果（首轮 2026-12-20：fork main 当时本体页/设置页为只读壳；复跑 2026-12-20（合并 fork main PR #17 后：本体页接线完成，概念/对齐表单与连接测试按钮已上线，UI 探针改双语并加渲染等待）——两轮 Playwright 均 8/8 测试通过；证据 JSON 见 `lightrag_webui/e2e/results/`，当前结论以下表为准）：**
 
 | # | 模块 | 交互项 | 方式 | 结果 | 证据 | 归类 |
 |---|------|--------|------|------|------|------|
-| 20 | 本体 | 新增概念：成功回显 + 列表可见 | ✅ | PASS（后端层） | `ontology-concepts.json` | — |
+| 20 | 本体 | 新增概念：成功回显 + 列表可见（后端 + 表单 UI 均在） | ✅ | PASS | `ontology-concepts.json` | — |
 | 20 | 本体 | 新增概念：空名拒绝（422） | ✅ | PASS | `ontology-concepts.json` | — |
 | 20 | 本体 | 新增概念：同名 409 | ✅ | PASS | `ontology-concepts.json` | — |
-| 20 | 本体 | 新增概念表单 UI（部署页未提供） | ✅ | FAIL | `ontology-concepts.json`（`ui_form_present: false`） | 前端 |
-| 21 | 本体 | 建立对齐：similarity/method/列表回显 | ✅ | PASS（后端层） | `ontology-alignments.json` | — |
+| 20 | 本体 | 新增概念表单 UI（首轮 FAIL：页面未提供；复跑 PASS：PR #17 已接线） | ✅ | PASS | `ontology-concepts.json`（`ui_form_present: true`） | — |
+| 21 | 本体 | 建立对齐：similarity/method/列表回显（后端 + 表单 UI 均在） | ✅ | PASS | `ontology-alignments.json` | — |
 | 21 | 本体 | 建立对齐：重复对 409 | ✅ | PASS | `ontology-alignments.json` | — |
 | 21 | 本体 | 建立对齐：缺字段 422 | ✅ | PASS | `ontology-alignments.json` | — |
-| 21 | 本体 | 建立对齐表单 UI（部署页未提供） | ✅ | FAIL | `ontology-alignments.json`（`ui_form_present: false`） | 前端 |
-| 22 | 本体 | 导出 attachment + 三内容段 + 覆盖度 stats | ✅ | PASS（后端层） | `ontology-export.json` | — |
-| 22 | 本体 | 覆盖度卡 UI（部署页未提供） | ✅ | FAIL | `ontology-export.json`（`ui_card_present: false`） | 前端 |
-| 23 | 设置 | 连接测试：llm/embedding 块完整 | ✅ | PASS（后端层） | `settings-config-test.json` | — |
+| 21 | 本体 | 建立对齐表单 UI（首轮 FAIL；复跑 PASS：PR #17 已接线） | ✅ | PASS | `ontology-alignments.json`（`ui_form_present: true`） | — |
+| 22 | 本体 | 导出 attachment + 三内容段 + 覆盖度 stats（后端 + 分类树卡 UI 均在） | ✅ | PASS | `ontology-export.json` | — |
+| 22 | 本体 | 覆盖度卡 UI（首轮 FAIL；复跑 PASS：分类树 + 实体计数行在页面渲染） | ✅ | PASS | `ontology-export.json`（`ui_card_present: true`） | — |
+| 23 | 设置 | 连接测试：llm/embedding 块完整（后端 + 按钮 UI 均在） | ✅ | PASS | `settings-config-test.json` | — |
 | 23 | 设置 | LLM key 缺失降级（connected=false） | ✅ | SKIP | `settings-config-test.json`（环境类，本地 ollama 无模型，非 FAIL） | 环境 |
-| 23 | 设置 | 连接测试按钮 UI（部署页未提供） | ✅ | FAIL | `settings-config-test.json`（`ui_button_present: false`） | 前端 |
+| 23 | 设置 | 连接测试按钮 UI（首轮 FAIL；复跑 PASS：LLM 页签"连接测试"按钮在） | ✅ | PASS | `settings-config-test.json`（`ui_button_present: true`） | — |
 | 24 | 设置 | 保存：restart_required + updated_keys 回显 + `.env` 写入 | ✅ | PASS（后端层） | `settings-save.json` | — |
 | 24 | 设置 | 保存：空 settings key 被拒 | ✅ | PASS（422，修复后） | `settings-save.json` | — |
 | 24 | 设置 | 保存表单 UI（部署页未提供） | ✅ | FAIL | `settings-save.json`（`ui_form_present: false`） | 前端 |
@@ -216,7 +216,7 @@
 | 26 | 设置 | users 增：非法 role 400 | ✅ | PASS | `settings-users.json` | — |
 | 26 | 设置 | users 改：PUT 回显新 role | ✅ | PASS（后端层） | `settings-users.json` | — |
 | 26 | 设置 | users 改：不存在 id 404 | ✅ | PASS | `settings-users.json` | — |
-| 26 | 设置 | users 表单 UI（部署页未提供） | ✅ | FAIL | `settings-users.json`（`ui_form_present: false`） | 前端 |
+| 26 | 设置 | users 表单 UI（members 页签仍为只读壳，无表单） | ✅ | FAIL | `settings-users.json`（`ui_form_present: false`） | 前端 |
 | 27 | 设置 | 权限矩阵：GET 回显 + PUT 翻转回显 | ✅ | PASS（后端层） | `settings-permissions.json` | — |
 | 27 | 设置 | 权限矩阵：未知 role 400 | ✅ | PASS | `settings-permissions.json` | — |
 | 27 | 设置 | 权限矩阵开关 UI（部署页未提供） | ✅ | FAIL | `settings-permissions.json`（`ui_matrix_present: false`） | 前端 |
@@ -232,5 +232,5 @@
 ### 4.4 与 brainstorming 预期的偏差（验收执行期间确认，均非阻塞）
 
 - 空 concept 名返回 **422**（FastAPI/Pydantic 字段校验，仓库统一约定：案件 title 空同为 422，case 路由离线测试亦钉 422），brainstorming 计划的"空名 400"表述按仓库约定修正为 422。
-- 本体页/设置页在 fork main 为只读壳（见第四节结果表前端层记录），交互式表单缺失属**前端层缺口**，不影响后端契约验收，证据已拆分层记录，转前端修复清单。
+- 本体页交互式表单缺失曾是前端层缺口（首轮 FAIL，见 §4.2 首轮行），合并 fork main PR #17 后复跑 PASS；**剩余前端层缺口仅为设置页**：LLM 页签只读展示 + 连接测试按钮（已接线），但保存表单/恢复默认按钮/users 表单/权限矩阵开关仍缺（members/permissions 页签为只读壳）——不影响后端契约验收，证据已拆分层记录，转前端修复清单。
 - `POST /config/save` 对空 settings key 无校验直接返回 200（会把 `=x` 写进 `.env` 形成非法行）——验收执行发现的**后端缺陷**，已修复：`ConfigSaveRequest._reject_blank_keys` Pydantic 校验器拒绝空/空白 key（422），回归 pin：`tests/api/config/test_config_routes.py::test_save_rejects_blank_keys`。

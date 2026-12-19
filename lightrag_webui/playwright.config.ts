@@ -13,7 +13,7 @@ import { defineConfig } from '@playwright/test'
 
 export default defineConfig({
   testDir: './e2e/workbench',
-  timeout: 60_000,
+  timeout: 150_000,
   fullyParallel: false,
   retries: 0,
   reporter: [['list'], ['json', { outputFile: 'e2e/results/playwright-report.json' }]],

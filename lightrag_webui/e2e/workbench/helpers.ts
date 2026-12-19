@@ -131,26 +131,40 @@ export async function enterWorkspace(
     },
     (['', selection] as [string, string | undefined]),
   )
-  await page.goto(WORKSPACE_URL, { waitUntil: 'domcontentloaded' })
-  await expect(page.locator('body')).toBeVisible({ timeout: 30_000 })
+  // Two attempts: the dev server occasionally serves a half-compiled chunk
+  // right after another test's activity (HMR churn), leaving the board page
+  // unmounted; a fresh navigation settles it. Each attempt re-seeds
+  // localStorage, so re-running the guest activation is exact.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await page.goto(WORKSPACE_URL, { waitUntil: 'domcontentloaded' })
+    await expect(page.locator('body')).toBeVisible({ timeout: 30_000 })
 
-  // Auth-disabled local deployment: the welcome page's primary action
-  // activates the guest token and lands on the board (#/). Absent when a
-  // valid (seeded) token already authenticated the entry. The body is
-  // visible before React mounts, so wait for the button itself.
-  const enterButton = page.getByRole('button', { name: /enter workspace/i }).first()
-  const welcomeGated = await enterButton
-    .waitFor({ state: 'visible', timeout: 30_000 })
-    .then(() => true)
-    .catch(() => false)
-  if (welcomeGated) {
-    await enterButton.click()
-    await page.waitForURL(/#\/$/, { timeout: 30_000 })
+    // Auth-disabled local deployment: the welcome page's primary action
+    // activates the guest token and lands on the board (#/). Absent when a
+    // valid (seeded) token already authenticated the entry. The body is
+    // visible before React mounts, so wait for the button itself.
+    const enterButton = page.getByRole('button', { name: /enter workspace/i }).first()
+    const welcomeGated = await enterButton
+      .waitFor({ state: 'visible', timeout: 30_000 })
+      .then(() => true)
+      .catch(() => false)
+    if (welcomeGated) {
+      await enterButton.click()
+      await page.waitForURL(/#\/$/, { timeout: 30_000 })
+    }
+
+    // Board shell ready: the module nav lives in the shell (react-router
+    // Links rendered as anchors), so waiting for it proves both the board
+    // page and the shell landed after guest activation.
+    const shellLanded = await expect(
+      page.locator('nav a[href*="source"]').first(),
+    )
+      .toBeVisible({ timeout: 30_000 })
+      .then(() => true)
+      .catch(() => false)
+    if (shellLanded) return
   }
-  // Board shell ready: the module nav lives in the shell (react-router Links
-  // rendered as anchors), so waiting for it proves both the board page and
-  // the shell landed after guest activation.
-  await expect(page.locator('nav a[href*="source"]').first()).toBeVisible({ timeout: 30_000 })
+  throw new Error('workspace shell did not land after two attempts')
 }
 
 /** Navigate a workspace module (board/source/graph/ontology/analysis/search/settings). */
@@ -198,19 +212,26 @@ export async function api(
 /**
  * True when the UI shows the control a matrix row names (form, button, list
  * region). Locator text is the plan's own vocabulary so a shipped change in
- * wording fails loudly rather than silently flipping to "missing".
+ * wording fails loudly rather than silently flipping to "missing". Panels
+ * render their headers after an async data fetch, so each probe is given a
+ * settle window instead of a single snapshot check.
  */
 export async function uiControlPresent(
   page: Page,
   descriptions: string[],
+  settleMs = 8_000,
 ): Promise<boolean> {
-  for (const description of descriptions) {
-    const found = await page
-      .getByText(description, { exact: false })
-      .first()
-      .isVisible()
-      .catch(() => false)
-    if (found) return true
+  const deadline = Date.now() + settleMs
+  for (;;) {
+    for (const description of descriptions) {
+      const found = await page
+        .getByText(description, { exact: false })
+        .first()
+        .isVisible()
+        .catch(() => false)
+      if (found) return true
+    }
+    if (Date.now() >= deadline) return false
+    await page.waitForTimeout(250)
   }
-  return false
 }

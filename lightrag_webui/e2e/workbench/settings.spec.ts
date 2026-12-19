@@ -53,8 +53,8 @@ test.describe('row 23 — 连接测试 (POST /config/test)', () => {
 
     const uiButtonPresent = await uiControlPresent(page, [
       '连接测试',
+      'Connection test',
       '测试连接',
-      'connectivity test',
     ])
 
     const degraded = body?.llm?.connected === false
