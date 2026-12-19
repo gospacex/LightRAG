@@ -45,6 +45,7 @@ adopted, never rebuilt.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import re
 from collections import OrderedDict
 from typing import TYPE_CHECKING, Awaitable, Callable, NamedTuple
@@ -197,7 +198,10 @@ class WorkspaceRegistry:
     concurrent requests for one workspace can never build two instances.
 
     Args:
-        rag_factory: Builds a workspace's LightRAG; may await.
+        rag_factory: Builds a workspace's LightRAG; its result may await
+            (an async factory) or be the instance itself (a sync factory —
+            the server's ``create_rag_instance`` is sync), and either shape is
+            served by ``get_or_create``.
         doc_manager_factory: Builds the workspace's DocumentManager; sync.
         max_workspaces: LRU cap on live entries; ``None`` unbounded. A cap of
             less than 1 is treated as unbounded.
@@ -208,7 +212,7 @@ class WorkspaceRegistry:
 
     def __init__(
         self,
-        rag_factory: Callable[[str], Awaitable[LightRAG]],
+        rag_factory: Callable[[str], Awaitable[LightRAG] | LightRAG],
         doc_manager_factory: Callable[[str], DocumentManager],
         max_workspaces: int | None = None,
         initial_entries: dict[str, WorkspaceEntry] | None = None,
@@ -251,7 +255,13 @@ class WorkspaceRegistry:
             if entry is not None:
                 self._entries.move_to_end(workspace)
                 return entry
-            rag = await self._rag_factory(workspace)
+            # An async factory returns a coroutine to await; a sync factory
+            # (the server's ``create_rag_instance``) returns the instance.
+            # Awaiting the instance itself would raise TypeError on the first
+            # request for an uncached workspace — the cross-workspace 500.
+            rag = self._rag_factory(workspace)
+            if inspect.isawaitable(rag):
+                rag = await rag
             doc_manager = self._doc_manager_factory(workspace)
             entry = WorkspaceEntry(rag=rag, doc_manager=doc_manager)
             self._entries[workspace] = entry
