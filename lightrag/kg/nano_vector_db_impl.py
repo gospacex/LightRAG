@@ -24,6 +24,7 @@ from lightrag.utils import (
     logger,
     read_json_text,
     validate_workspace,
+    workspace_storage_dirname,
 )
 
 from lightrag.base import BaseVectorStorage
@@ -193,7 +194,9 @@ class NanoVectorDBStorage(BaseVectorStorage):
         working_dir = self.global_config["working_dir"]
         if self.workspace:
             # Include workspace in the file path for data isolation
-            workspace_dir = os.path.join(working_dir, self.workspace)
+            workspace_dir = os.path.join(
+                working_dir, workspace_storage_dirname(self.workspace)
+            )
             self.final_namespace = f"{self.workspace}_{self.namespace}"
         else:
             # Default behavior when workspace is empty

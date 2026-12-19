@@ -25,6 +25,7 @@ from lightrag.utils import (
     performance_timing_log,
     safe_log_value,
     validate_workspace,
+    workspace_storage_dirname,
     _consume_future_exception,
     _wait_deferring_cancellation,
     retract_cancellation_deferred,
@@ -33,6 +34,12 @@ import aiofiles
 import traceback
 from datetime import datetime, timezone
 from pathlib import Path
+from lightrag.api.workspace_registry import (
+    WORKSPACE_HEADER,
+    InvalidWorkspaceError,
+    resolve_workspace,
+    workspace_rejection,
+)
 from typing import (
     Annotated,
     Awaitable,
@@ -1168,6 +1175,70 @@ _INTERNAL_METADATA_KEYS = frozenset(
     {"smartheading_llm_cache_ids", SOURCE_LOCATION_METADATA_KEY}
 )
 
+KANBAN_LANE_STATUS_KEY = "kanban_lane"
+"""doc_status.metadata key holding the operator-assigned kanban lane.
+
+The kanban board's lanes (pending / investigating / trial / closed) are a
+workspace-level aggregation over pipeline statuses, and a per-document drag
+needs a place to record the lane an operator moved a document INTO without
+pretending the pipeline status vocabulary grew four members: writing a lane
+name into ``doc_status.status`` would make every status-driven surface (status
+filters, scheduling sweeps, the case-lane aggregation) read a status it does
+not know. The lane is an overlay the document-level board reads from here; the
+pipeline status column keeps its meaning. A document with no key has never
+been dragged — the board derives its lane from its pipeline status then.
+"""
+
+KANBAN_LANE_VERSION_KEY = "kanban_lane_version"
+"""Monotonic transition counter maintained by PATCH /documents/{doc_id}/status.
+
+The optimistic-concurrency token read when a client sends ``version``; every
+successful lane change increments it. Absent (never-dragged document) reads as
+0. It lives in metadata because doc_status has no version column — written
+through the same metadata read-merge-write the pipeline's own metadata writers
+use, so a racing writer's lost update heals on the next write.
+"""
+
+
+class KanbanLaneStatus(str, Enum):
+    """The kanban swimlane vocabulary (mirrors kanbanAggregation.ts).
+
+    PENDING: nothing filed yet; INVESTIGATING: materials under processing;
+    TRIAL: open work needing attention; CLOSED: every material ingested.
+    Lane names, never pipeline statuses: they are written to
+    ``doc_status.metadata[KANBAN_LANE_STATUS_KEY]``, never to ``status``.
+    """
+
+    PENDING = "pending"
+    INVESTIGATING = "investigating"
+    TRIAL = "trial"
+    CLOSED = "closed"
+
+
+class DocumentStatusUpdateRequest(BaseModel):
+    """Body of PATCH /documents/{doc_id}/status (kanban lane dragging).
+
+    ``status`` is the lane the document is dragged to. ``version`` and
+    ``updated_at`` are the client's last-seen optimistic-concurrency tokens:
+    send either (or both) to have the endpoint refuse (409) a document that
+    changed since; send neither to overwrite unconditionally.
+    """
+
+    status: KanbanLaneStatus = Field(
+        description="The kanban swimlane to move the document to"
+    )
+    version: Optional[int] = Field(
+        default=None,
+        ge=0,
+        description="Last-seen kanban_lane_version; 409 when it is stale",
+    )
+    updated_at: Optional[str] = Field(
+        default=None,
+        description=(
+            "Last-seen updated_at as echoed by the API; 409 when it is stale"
+        ),
+    )
+
 
 class DocStatusResponse(BaseModel):
     id: str = Field(description="Document identifier")
@@ -1610,9 +1681,13 @@ class DocumentManager:
         self.indexed_files = set()
 
         # Create workspace-specific input directory
-        # If workspace is provided, create a subdirectory for data isolation
+        # If workspace is provided, create a subdirectory for data isolation.
+        # The directory name is the storage-safe spelling of the workspace
+        # (workspace_storage_dirname), so a name carrying Unicode keeps its
+        # data on filesystems that cannot hold non-ASCII paths; the
+        # workspace's own name stays what the API reports.
         if workspace:
-            self.input_dir = self.base_input_dir / workspace
+            self.input_dir = self.base_input_dir / workspace_storage_dirname(workspace)
         else:
             self.input_dir = self.base_input_dir
 
@@ -3891,9 +3966,12 @@ def _scan_spool_base_dir(rag: LightRAG) -> Path | None:
     workspace = getattr(rag, "workspace", "") or ""
     if not workspace:
         return base / "unnamed"
-    # Reuses the storage layer's rule rather than sanitizing: a workspace that
-    # could escape its directory is a configuration error everywhere else too.
-    return base / "named" / validate_workspace(workspace)
+    # Reuses the storage layer's directory-name rule rather than
+    # sanitizing: a workspace that could escape its directory is a
+    # configuration error everywhere else too. The name is validated
+    # first (fail-closed), then mapped to its ASCII-only storage spelling.
+    validate_workspace(workspace)
+    return base / "named" / workspace_storage_dirname(workspace)
 
 
 class _ScanCandidateSpool:
@@ -5227,9 +5305,9 @@ def create_document_routes(
             workspace = default_workspace
         else:
             try:
-                workspace = validate_workspace(header.strip())
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
+                workspace = resolve_workspace(header, default_workspace)
+            except InvalidWorkspaceError as exc:
+                raise workspace_rejection(exc) from exc
 
         registry = getattr(request.app.state, "registry", None)
         if registry is None:
@@ -7882,6 +7960,119 @@ def create_document_routes(
             raise
         except Exception as e:
             logger.error(f"Error downloading source for document {doc_id}: {str(e)}")
+            logger.error(traceback.format_exc())
+            raise internal_server_error(e)
+
+    @router.patch(
+        "/{doc_id}/status",
+        response_model=DocStatusResponse,
+        dependencies=[Depends(combined_auth)],
+    )
+    async def update_document_status(
+        doc_id: str,
+        payload: DocumentStatusUpdateRequest,
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
+    ) -> DocStatusResponse:
+        """Move one document to a kanban swimlane (the board's drag-and-drop).
+
+        ``status`` is a lane name (pending / investigating / trial / closed),
+        NOT a pipeline status: the lane is recorded in
+        ``doc_status.metadata[KANBAN_LANE_STATUS_KEY]`` so the pipeline status
+        column keeps its meaning for status filters, scheduling sweeps and
+        the case-lane aggregation. The document's pipeline status is left
+        untouched — a lane move is an operator annotation, not a pipeline
+        command.
+
+        Optimistic concurrency: send ``version`` (the last-seen
+        ``kanban_lane_version``) and/or ``updated_at`` (the last-seen
+        ``updated_at`` as echoed by the API) to have the endpoint refuse a
+        document that changed since (409). Send neither to overwrite
+        unconditionally. Every successful lane change increments the lane
+        version, so a client that keeps echoing it never overwrites a
+        concurrent drag.
+
+        Raises:
+            HTTPException: 400 for an empty document id; 404 when the
+                document is not in this workspace; 409 on a stale version
+                or updated_at; 422 for an unknown lane (rejected by the
+                request model before the handler runs); 500 on a storage
+                error.
+        """
+        # This request's workspace pair: resolved after auth and before
+        # any handler-body await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
+        if not doc_id or not doc_id.strip():
+            raise HTTPException(status_code=400, detail="Document ID cannot be empty")
+        doc_id = doc_id.strip()
+        try:
+            record = await _hydrate_doc_record(rag, doc_id)
+            if record is None:
+                raise HTTPException(
+                    status_code=404, detail=f"Document {doc_id} not found"
+                )
+
+            metadata = dict(record.metadata or {})
+            current_version = metadata.get(KANBAN_LANE_VERSION_KEY, 0)
+            if not isinstance(current_version, int) or isinstance(
+                current_version, bool
+            ):
+                current_version = 0
+
+            if payload.version is not None and payload.version != current_version:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"Document {doc_id} was moved by another request "
+                        f"(kanban_lane_version {current_version}); refresh "
+                        "and retry"
+                    ),
+                )
+            if payload.updated_at is not None and payload.updated_at != (
+                record.updated_at or ""
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"Document {doc_id} was changed by another request "
+                        f"(updated_at {record.updated_at}); refresh and retry"
+                    ),
+                )
+
+            metadata[KANBAN_LANE_STATUS_KEY] = payload.status.value
+            metadata[KANBAN_LANE_VERSION_KEY] = current_version + 1
+            await rag.doc_status.update_doc_status_fields(
+                doc_id,
+                {"metadata": metadata},
+            )
+
+            updated = await _hydrate_doc_record(rag, doc_id)
+            if updated is None:
+                # The storage accepted the write but no longer reads the
+                # document back: fail loud rather than report a move that
+                # cannot be evidenced.
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"Document {doc_id} could not be read back after update",
+                )
+
+            return DocStatusResponse(
+                id=doc_id,
+                content_summary=updated.content_summary,
+                content_length=updated.content_length,
+                status=updated.status,
+                created_at=format_datetime(updated.created_at),
+                updated_at=format_datetime(updated.updated_at),
+                track_id=updated.track_id,
+                chunks_count=updated.chunks_count,
+                error_msg=updated.error_msg,
+                metadata=updated.metadata,
+                file_path=normalize_file_path(updated.file_path),
+            )
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.error(f"Error updating status for document {doc_id}: {str(e)}")
             logger.error(traceback.format_exc())
             raise internal_server_error(e)
 

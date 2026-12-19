@@ -10,7 +10,11 @@ Pins the frozen multi-workspace contract (Wave 1):
 - concurrent ``get_or_create`` for one workspace yields ONE instance
   (thundering-herd protection, the single-instance invariant);
 - DELETE of an unknown workspace is a 404-shaped ``WorkspaceNotFoundError``;
-- the LRU cap evicts least-recently-used entries, refusing busy pipelines.
+- the LRU cap evicts least-recently-used entries, refusing busy pipelines;
+- workspace names are Unicode word characters (any script, so a Chinese
+  name such as ``工作区`` is legal); the display name keeps the Chinese
+  while the storage directory is derived ASCII-only
+  (``workspace_storage_dirname``).
 
 Wave 1 leaves the routers untouched (per-request resolution lands in
 Wave 2), so the API-layer mapping is exercised through ``workspace_rejection``
@@ -99,7 +103,6 @@ class TestHeaderResolution:
             "tenant-a",
             "tenant a",
             "v1.0",
-            "工作区",
         ],
     )
     def test_illegal_names_are_refused_fail_closed(self, header):
@@ -111,7 +114,8 @@ class TestHeaderResolution:
             validate_workspace_name("../etc")
 
     @pytest.mark.parametrize(
-        "name", ["ws", "ws_1", "W9", "tenant_a_v2", "a" * 64]
+        "name",
+        ["ws", "ws_1", "W9", "tenant_a_v2", "a" * 64, "工作区", "工作区_test", "团队甲"],
     )
     def test_legal_names_pass_unchanged(self, name):
         assert validate_workspace_name(name) == name
@@ -335,3 +339,69 @@ class TestRegistryShape:
     def test_list_workspaces_on_empty_registry(self):
         registry, _, _ = _build_registry()
         assert registry.list_workspaces() == []
+
+
+class TestChineseWorkspaceNames:
+    """Owner requirement: a workspace name may be Chinese (any Unicode
+    word-character script). The display name keeps the Chinese; the storage
+    directory is derived ASCII-only, so the data stays on filesystems that
+    cannot hold non-ASCII paths."""
+
+    def test_chinese_names_pass_validation_unchanged(self):
+        for name in ("工作区", "团队甲", "案件2024", "工作区_test"):
+            assert validate_workspace_name(name) == name
+
+    def test_chinese_name_maps_to_ascii_storage_dirname(self):
+        from lightrag.utils import workspace_storage_dirname
+
+        dirname = workspace_storage_dirname("工作区")
+        assert dirname.startswith("u_")
+        assert dirname.isascii()
+        # injective: two different Chinese names never share one directory
+        assert workspace_storage_dirname("工作区") != workspace_storage_dirname("团队甲")
+
+    def test_ascii_name_keeps_its_dirname(self):
+        from lightrag.utils import workspace_storage_dirname
+
+        assert workspace_storage_dirname("tenant_a") == "tenant_a"
+        assert workspace_storage_dirname("") == ""
+
+    async def test_chinese_workspace_binds_1_to_1_end_to_end(self):
+        registry, built_rags, built_doc_managers = _build_registry()
+
+        entry = await registry.get_or_create("团队甲")
+
+        assert entry.rag.workspace == "团队甲"
+        assert entry.doc_manager.workspace == "团队甲"
+        assert len(built_rags) == 1
+        assert len(built_doc_managers) == 1
+
+    async def test_two_chinese_workspaces_stay_isolated(self):
+        registry, _, _ = _build_registry()
+
+        alpha = await registry.get_or_create("案件甲")
+        beta = await registry.get_or_create("案件乙")
+
+        assert alpha.rag is not beta.rag
+        assert alpha.doc_manager is not beta.doc_manager
+        assert alpha.rag.workspace == "案件甲"
+        assert beta.rag.workspace == "案件乙"
+
+    def test_chinese_header_reaches_the_workspace(self):
+        app = FastAPI()
+
+        @app.get("/data")
+        async def data(request: Request):
+            workspace = resolve_workspace(
+                request.headers.get(WORKSPACE_HEADER), "default_ws"
+            )
+            return {"workspace": workspace}
+
+        client = TestClient(app)
+        # Header values are ASCII on the wire: the Chinese name arrives
+        # percent-encoded and is decoded before validation.
+        ok = client.get(
+            "/data", headers={WORKSPACE_HEADER: "%E5%B7%A5%E4%BD%9C%E5%8C%BA"}
+        )
+        assert ok.status_code == 200
+        assert ok.json() == {"workspace": "工作区"}
