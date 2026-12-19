@@ -206,6 +206,17 @@ class TestLazyAutoCreation:
         assert again.rag is registry.get("tenant_a").rag
         assert len(built_rags) == 1
 
+    async def test_built_rag_is_initialized_before_caching(self):
+        """A lazily built rag is brought up like the lifespan brings the default
+        up: initialize_storages then data migration, before the entry is
+        cached. An adopted entry is served as-is (the lifespan owns it)."""
+        registry, built_rags, _ = _build_registry()
+        entry = await registry.get_or_create("tenant_a")
+
+        built_rags[0].initialize_storages.assert_awaited_once()
+        built_rags[0].check_and_migrate_data.assert_awaited_once()
+        assert registry.get("tenant_a").rag is entry.rag
+
     async def test_initial_entries_are_adopted_not_rebuilt(self):
         seeded_rag = SimpleNamespace(
             workspace="default_ws",

@@ -37,6 +37,8 @@ _HEADERS = {"X-API-Key": _API_KEY}
 def _make_mock_rag(workspace: str = "") -> SimpleNamespace:
     rag = SimpleNamespace(
         workspace=workspace,
+        initialize_storages=AsyncMock(),
+        check_and_migrate_data=AsyncMock(),
         get_graph_labels=AsyncMock(return_value=["PERSON"]),
         acreate_entity=AsyncMock(return_value={"entity_name": "Alice"}),
     )
