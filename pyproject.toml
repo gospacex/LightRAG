@@ -236,7 +236,6 @@ lightrag-rebuild-chunk-kg-refs = "lightrag.tools.rebuild_chunk_kg_refs:main"
 lightrag-export-graph = "lightrag.tools.export_graph:main"
 lightrag-import-graph = "lightrag.tools.import_graph:main"
 lightrag-diff-graph = "lightrag.tools.diff_graph:main"
-lightrag-import-graph = "lightrag.tools.import_graph:main"
 # The `lightrag` command is declared only by lightrag-cli.
 
 [project.urls]
