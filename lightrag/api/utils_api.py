@@ -14,6 +14,12 @@ import uuid
 from collections import OrderedDict
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import Any, Mapping, Optional, List, Tuple
+from urllib.parse import unquote
+
+from lightrag.api.workspace_registry import (
+    InvalidWorkspaceError,
+    validate_workspace_name,
+)
 
 import anyio
 from ascii_colors import ASCIIColors
@@ -819,27 +825,26 @@ def get_combined_auth_dependency(
 def normalize_request_workspace(header_value: Optional[str]) -> Optional[str]:
     """The workspace the ``LIGHTRAG-WORKSPACE`` request header names, or ``None`` for the default.
 
-    Header spelling rule (Wave 0 workspace contract), mirroring what the
-    server applies to ``WORKSPACE`` at startup:
-      - stripped; an empty result is the default workspace (``None``),
-      - every character outside ``[a-zA-Z0-9_]`` becomes ``_`` (warning logged
-        when the name changes), so a header spelling and the directory naming
-        agree and a name can never escape ``working_dir``.
+    Header spelling rule (workspace contract), mirroring what the server
+    applies to ``WORKSPACE`` at startup:
 
-    A header naming only invalid characters (e.g. ``"///"``) is a legal
-    workspace after sanitizing (``"___"``) -- blank, not illegitimate.
+      - stripped; an empty result is the default workspace (``None``),
+      - percent-decoded (header values are ASCII on the wire, so a name
+        in another script such as ``工作区`` arrives encoded), then
+        validated fail-closed: a name the workspace rules reject is
+        refused, never silently rewritten -- a rewrite could scatter one
+        caller's data across two workspaces.
+
+    A header naming an illegal workspace raises ``InvalidWorkspaceError``
+    (the dependency maps it to 400).
     """
     workspace = (header_value or "").strip()
     if not workspace:
         return None
-    sanitized = re.sub(r"[^a-zA-Z0-9_]", "_", workspace)
-    if sanitized != workspace:
-        logging.warning(
-            f"Workspace name '{workspace}' contains invalid characters. "
-            f"It has been sanitized to '{sanitized}'. "
-            "Only alphanumeric characters and underscores are allowed."
-        )
-    return sanitized
+    try:
+        return validate_workspace_name(unquote(workspace))
+    except InvalidWorkspaceError:
+        raise
 
 
 def get_workspace_rag_dependency(
@@ -875,9 +880,12 @@ def get_workspace_rag_dependency(
     lock: Optional[asyncio.Lock] = None
 
     async def resolve_workspace_rag(request: Request, response: Response) -> Any:
-        workspace = normalize_request_workspace(
-            request.headers.get("LIGHTRAG-WORKSPACE")
-        )
+        try:
+            workspace = normalize_request_workspace(
+                request.headers.get("LIGHTRAG-WORKSPACE")
+            )
+        except InvalidWorkspaceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         response.headers["Vary"] = "LIGHTRAG-WORKSPACE"
         if workspace is None or workspace == getattr(rag, "workspace", ""):
             return rag

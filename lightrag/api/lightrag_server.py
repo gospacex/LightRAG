@@ -10,10 +10,10 @@ from fastapi.openapi.docs import (
     get_swagger_ui_html,
     get_swagger_ui_oauth2_redirect_html,
 )
+from urllib.parse import unquote
 import asyncio
 import json
 import os
-import re
 import logging
 import logging.config
 import sys
@@ -99,8 +99,11 @@ from fastapi.security import OAuth2PasswordRequestForm
 from lightrag.api.auth import auth_handler
 from lightrag.api.login_rate_limit import LoginRateLimiter
 from lightrag.api.workspace_registry import (
+    InvalidWorkspaceError,
     WorkspaceEntry,
     WorkspaceRegistry,
+    validate_workspace_name,
+    workspace_rejection,
 )
 
 # use the .env that is inside the current folder
@@ -2002,19 +2005,21 @@ def create_app(args):
         Returns:
             Workspace identifier (may be empty string for global namespace)
         """
-        # Check custom header first
+        # Check custom header first. The header names the workspace the
+        # request targets, so it faces the workspace-name rule (Unicode
+        # word characters) and is refused fail-closed when it breaks it --
+        # never silently rewritten, which could probe another workspace's
+        # pipeline status. Header values are ASCII on the wire, so a name
+        # in another script arrives percent-encoded and is decoded first.
         workspace = request.headers.get("LIGHTRAG-WORKSPACE", "").strip()
 
         if not workspace:
             workspace = None
         else:
-            sanitized = re.sub(r"[^a-zA-Z0-9_]", "_", workspace)
-            if sanitized != workspace:
-                logger.warning(
-                    f"Workspace header '{workspace}' contains invalid characters. "
-                    f"Sanitized to '{sanitized}'."
-                )
-                workspace = sanitized
+            try:
+                workspace = validate_workspace_name(unquote(workspace))
+            except InvalidWorkspaceError as exc:
+                raise workspace_rejection(exc) from exc
 
         return workspace
 

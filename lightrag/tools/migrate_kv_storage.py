@@ -878,11 +878,20 @@ async def _async_main(args: argparse.Namespace) -> int:
         acquire_working_dir_lock,
         release_working_dir_lock,
     )
-    from lightrag.utils import logger, validate_workspace
+    from lightrag.utils import (
+        logger,
+        validate_workspace,
+        workspace_storage_dirname,
+    )
 
     working_dir = os.getenv("WORKING_DIR", DEFAULT_WORKING_DIR)
+    # The claim must name the same directory the storages derive for this
+    # workspace (workspace_storage_dirname), or a Chinese workspace's claim
+    # would sit beside its data instead of on it.
     claim_dir = (
-        os.path.join(working_dir, args.workspace) if args.workspace else working_dir
+        os.path.join(working_dir, workspace_storage_dirname(args.workspace))
+        if args.workspace
+        else working_dir
     )
     claimed = False
     sources: dict[str, Any] = {}

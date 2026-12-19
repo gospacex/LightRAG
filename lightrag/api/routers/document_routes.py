@@ -25,6 +25,7 @@ from lightrag.utils import (
     performance_timing_log,
     safe_log_value,
     validate_workspace,
+    workspace_storage_dirname,
     _consume_future_exception,
     _wait_deferring_cancellation,
     retract_cancellation_deferred,
@@ -33,6 +34,12 @@ import aiofiles
 import traceback
 from datetime import datetime, timezone
 from pathlib import Path
+from lightrag.api.workspace_registry import (
+    WORKSPACE_HEADER,
+    InvalidWorkspaceError,
+    resolve_workspace,
+    workspace_rejection,
+)
 from typing import (
     Annotated,
     Awaitable,
@@ -1610,9 +1617,13 @@ class DocumentManager:
         self.indexed_files = set()
 
         # Create workspace-specific input directory
-        # If workspace is provided, create a subdirectory for data isolation
+        # If workspace is provided, create a subdirectory for data isolation.
+        # The directory name is the storage-safe spelling of the workspace
+        # (workspace_storage_dirname), so a name carrying Unicode keeps its
+        # data on filesystems that cannot hold non-ASCII paths; the
+        # workspace's own name stays what the API reports.
         if workspace:
-            self.input_dir = self.base_input_dir / workspace
+            self.input_dir = self.base_input_dir / workspace_storage_dirname(workspace)
         else:
             self.input_dir = self.base_input_dir
 
@@ -3891,9 +3902,12 @@ def _scan_spool_base_dir(rag: LightRAG) -> Path | None:
     workspace = getattr(rag, "workspace", "") or ""
     if not workspace:
         return base / "unnamed"
-    # Reuses the storage layer's rule rather than sanitizing: a workspace that
-    # could escape its directory is a configuration error everywhere else too.
-    return base / "named" / validate_workspace(workspace)
+    # Reuses the storage layer's directory-name rule rather than
+    # sanitizing: a workspace that could escape its directory is a
+    # configuration error everywhere else too. The name is validated
+    # first (fail-closed), then mapped to its ASCII-only storage spelling.
+    validate_workspace(workspace)
+    return base / "named" / workspace_storage_dirname(workspace)
 
 
 class _ScanCandidateSpool:
@@ -5227,9 +5241,9 @@ def create_document_routes(
             workspace = default_workspace
         else:
             try:
-                workspace = validate_workspace(header.strip())
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
+                workspace = resolve_workspace(header, default_workspace)
+            except InvalidWorkspaceError as exc:
+                raise workspace_rejection(exc) from exc
 
         registry = getattr(request.app.state, "registry", None)
         if registry is None:
