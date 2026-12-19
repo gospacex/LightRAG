@@ -29,6 +29,7 @@ from lightrag.utils import (
     _consume_future_exception,
     _wait_deferring_cancellation,
     retract_cancellation_deferred,
+    strip_control_characters,
 )
 import aiofiles
 import traceback
@@ -107,7 +108,9 @@ from lightrag.constants import (
     DEFAULT_MAX_DOCUMENT_TEXT_BYTES,
     DEFAULT_SCAN_ENQUEUE_BATCH_SIZE,
     FILE_EXTRACTION_SUMMARY_PREFIX,
+    FULL_DOCS_FORMAT_LIGHTRAG,
     FULL_DOCS_FORMAT_PENDING_PARSE,
+    FULL_DOCS_FORMAT_RAW,
     MAX_R_SEPARATOR_CHARS,
     MAX_R_SEPARATORS,
     MIN_CHUNK_TOKEN_SIZE,
@@ -150,6 +153,7 @@ from lightrag.utils import (
 )
 from lightrag.kg.shared_storage import append_pipeline_history
 from lightrag.utils_pipeline import (
+    compute_text_content_hash,
     count_active_documents,
     document_source_spellings,
     document_text_bytes_over_limit,
@@ -160,6 +164,7 @@ from lightrag.utils_pipeline import (
     SOURCE_SIZE_METADATA_KEY,
     SOURCE_LOCATION_METADATA_KEY,
     record_scan_archived_source,
+    strip_lightrag_doc_prefix,
 )
 from lightrag.api.admission import adopt_admission_ticket
 from lightrag.api.utils_api import get_combined_auth_dependency
@@ -1178,11 +1183,12 @@ _INTERNAL_METADATA_KEYS = frozenset(
 KANBAN_LANE_STATUS_KEY = "kanban_lane"
 """doc_status.metadata key holding the operator-assigned kanban lane.
 
-The kanban board's lanes (pending / investigating / trial / closed) are a
-workspace-level aggregation over pipeline statuses, and a per-document drag
-needs a place to record the lane an operator moved a document INTO without
-pretending the pipeline status vocabulary grew four members: writing a lane
-name into ``doc_status.status`` would make every status-driven surface (status
+The kanban board's lanes (pending / investigating / trial / closed /
+archived) are a workspace-level aggregation over pipeline statuses, and a
+per-document drag needs a place to record the lane an operator moved a
+document INTO without pretending the pipeline status vocabulary grew five
+members: writing a lane name into ``doc_status.status`` would make every
+status-driven surface (status
 filters, scheduling sweeps, the case-lane aggregation) read a status it does
 not know. The lane is an overlay the document-level board reads from here; the
 pipeline status column keeps its meaning. A document with no key has never
@@ -1204,7 +1210,8 @@ class KanbanLaneStatus(str, Enum):
     """The kanban swimlane vocabulary (mirrors kanbanAggregation.ts).
 
     PENDING: nothing filed yet; INVESTIGATING: materials under processing;
-    TRIAL: open work needing attention; CLOSED: every material ingested.
+    TRIAL: open work needing attention; CLOSED: every material ingested;
+    ARCHIVED: finished material withdrawn from active review.
     Lane names, never pipeline statuses: they are written to
     ``doc_status.metadata[KANBAN_LANE_STATUS_KEY]``, never to ``status``.
     """
@@ -1213,6 +1220,7 @@ class KanbanLaneStatus(str, Enum):
     INVESTIGATING = "investigating"
     TRIAL = "trial"
     CLOSED = "closed"
+    ARCHIVED = "archived"
 
 
 class DocumentStatusUpdateRequest(BaseModel):
@@ -1238,6 +1246,42 @@ class DocumentStatusUpdateRequest(BaseModel):
             "Last-seen updated_at as echoed by the API; 409 when it is stale"
         ),
     )
+
+
+class DocumentContentUpdateRequest(BaseModel):
+    """Body of PUT /documents/{doc_id}/content (stored-content editing).
+
+    ``content`` replaces the document's stored ``full_docs`` text body — the
+    text the markdown preview of ``GET /documents/{doc_id}/content`` reads.
+    Every other field of the stored row is preserved: an edit rewrites the
+    body, not the document's identity, source or parse bookkeeping.
+
+    ``updated_at`` is the optimistic-concurrency token: the last-seen update
+    timestamp of the stored row as echoed by the API; send it to have the
+    endpoint refuse (409) a document that changed since. Send nothing to
+    overwrite unconditionally.
+    """
+
+    content: str = Field(
+        min_length=1,
+        description="The document's new stored text body",
+    )
+    updated_at: Optional[str] = Field(
+        default=None,
+        description=(
+            "Last-seen full-docs row update timestamp; 409 when it is stale"
+        ),
+    )
+
+    @field_validator("content", mode="after")
+    @classmethod
+    def strip_content_after(cls, content: str) -> str:
+        # min_length runs before strip; reject whitespace-only so empty docs
+        # are not stored. Mirrors InsertTextRequest.text's validator.
+        stripped = content.strip()
+        if not stripped:
+            raise ValueError("content cannot be empty or whitespace-only")
+        return stripped
 
 
 class DocStatusResponse(BaseModel):
@@ -3796,6 +3840,42 @@ async def _read_full_docs_content(rag: LightRAG, doc_id: str) -> str | None:
     if isinstance(record, dict) and isinstance(record.get("content"), str):
         return record["content"]
     return None
+
+
+async def _full_docs_row(
+    store: Any, doc_id: str
+) -> dict[str, Any] | None:
+    """One ``full_docs`` row, or ``None`` when none stores a text body.
+
+    Mirrors :func:`_read_full_docs_content`'s read policy — a strict point
+    read when the backend supports one (fails loud on a storage error, never
+    a miss), the best-effort read otherwise — but hands back the whole row so
+    a content write can see every field it must preserve.
+    """
+    if getattr(store, "supports_strict_point_reads", False):
+        record = await store.get_by_id_strict(doc_id)
+    else:
+        record = await store.get_by_id(doc_id)
+    return record if isinstance(record, dict) else None
+
+
+def _full_docs_update_token(update_time: Any) -> str:
+    """The optimistic-concurrency token of one ``full_docs`` row.
+
+    ISO string of the row's ``update_time`` — the stored value itself when
+    it is already a string — or empty when none is recorded. The GET content
+    endpoint's markdown format echoes it as ``updated_at``; a client that
+    keeps echoing it never overwrites a concurrent edit.
+    """
+    if isinstance(update_time, str):
+        return update_time
+    if (
+        isinstance(update_time, int)
+        and not isinstance(update_time, bool)
+        and update_time > 0
+    ):
+        return datetime.fromtimestamp(update_time, tz=timezone.utc).isoformat()
+    return ""
 
 
 async def classify_scan_file(
@@ -7857,7 +7937,10 @@ def create_document_routes(
 
         ``markdown`` reads the content stored in the workspace's ``full_docs``
         store — the document text itself, of which no HTTP path read before —
-        as ``application/json`` ``{"content", "format", "doc_id"}``.
+        as ``application/json`` ``{"content", "format", "doc_id",
+        "updated_at"}``: ``updated_at`` is the row's update timestamp, the
+        optimistic-concurrency token PUT /documents/{doc_id}/content's
+        ``updated_at`` compares against.
 
         Raises:
             HTTPException: 400 for an empty document id, 404 when the document,
@@ -7881,14 +7964,21 @@ def create_document_routes(
                 )
 
             if format == "markdown":
-                content = await _read_full_docs_content(rag, doc_id)
-                if content is None:
+                row = await _full_docs_row(rag.full_docs, doc_id)
+                if not isinstance(row.get("content"), str):
                     raise HTTPException(
                         status_code=404,
                         detail=f"Document {doc_id} has no stored content",
                     )
                 return JSONResponse(
-                    {"content": content, "format": "markdown", "doc_id": doc_id},
+                    {
+                        "content": row["content"],
+                        "format": "markdown",
+                        "doc_id": doc_id,
+                        # Optimistic-concurrency token for PUT content's
+                        # updated_at: the row's own update timestamp.
+                        "updated_at": _full_docs_update_token(row.get("update_time")),
+                    },
                     headers={"Vary": WORKSPACE_HEADER},
                 )
 
@@ -7911,6 +8001,117 @@ def create_document_routes(
             raise
         except Exception as e:
             logger.error(f"Error getting content for document {doc_id}: {str(e)}")
+            logger.error(traceback.format_exc())
+            raise internal_server_error(e)
+
+    @router.put(
+        "/{doc_id}/content",
+        dependencies=[Depends(combined_auth)],
+    )
+    async def update_document_content(
+        doc_id: str,
+        payload: DocumentContentUpdateRequest,
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
+    ) -> Response:
+        """Replace one document's stored text body (the edit half of the
+        content endpoint: PUT against GET's ``format=markdown`` read).
+
+        ``payload.content`` replaces the ``content`` field of the document's
+        ``full_docs`` row; every other field of the row is preserved — a
+        content edit rewrites the body, not the document's identity, source
+        or parse bookkeeping. The body is sanitized and byte-limited exactly
+        as an ingestion write would be, and the row's ``content_hash`` is
+        recomputed when it carries one, so the row never claims a dedup
+        fingerprint of text it no longer holds.
+
+        Optimistic concurrency: send ``updated_at`` (the stored row's update
+        timestamp as echoed by GET) to have the endpoint refuse (409) a
+        document that changed since. Send nothing to overwrite
+        unconditionally. The pipeline writing the same document mid-edit
+        still loses-or-wins the whole row (last-writer-wins, no row lock
+        spans the two writers); the CAS token refuses the common case where
+        the client read a body the pipeline has since replaced.
+
+        Raises:
+            HTTPException: 400 for an empty document id; 404 when the
+                document or its stored row cannot be found; 409 on a stale
+                updated_at; 413 for text over MAX_DOCUMENT_TEXT_BYTES; 422
+                for an empty/whitespace-only body (rejected by the request
+                model before the handler runs); 500 on a storage error.
+        """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
+        if not doc_id or not doc_id.strip():
+            raise HTTPException(status_code=400, detail="Document ID cannot be empty")
+        doc_id = doc_id.strip()
+        try:
+            record = await _hydrate_doc_record(rag, doc_id)
+            if record is None:
+                raise HTTPException(
+                    status_code=404, detail=f"Document {doc_id} not found"
+                )
+
+            store = rag.full_docs
+            existing = await _full_docs_row(store, doc_id)
+            if not isinstance(existing.get("content"), str):
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Document {doc_id} has no stored content",
+                )
+
+            stored_token = _full_docs_update_token(existing.get("update_time"))
+            if payload.updated_at is not None and payload.updated_at != stored_token:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"Document {doc_id} was changed by another request "
+                        f"(updated_at {stored_token or 'never updated'}); fetch "
+                        "the latest content first"
+                    ),
+                )
+
+            body = strip_control_characters(payload.content)
+            _enforce_document_text_bytes([body], _document_text_limit(rag))
+
+            payload_row = dict(existing)
+            payload_row["content"] = body
+            stored_hash = existing.get("content_hash")
+            parse_format = existing.get("parse_format")
+            if (
+                isinstance(stored_hash, str)
+                and parse_format in (FULL_DOCS_FORMAT_RAW, FULL_DOCS_FORMAT_LIGHTRAG)
+            ):
+                payload_row["content_hash"] = compute_text_content_hash(
+                    strip_lightrag_doc_prefix(body, parse_format)
+                )
+            await store.upsert({doc_id: payload_row})
+            await store.index_done_callback()
+
+            stored = await _full_docs_row(store, doc_id)
+            if not isinstance(stored.get("content"), str) or stored.get("content") != body:
+                # The storage accepted the write but no longer reads the
+                # document's body back: fail loud rather than report an edit
+                # that cannot be evidenced.
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"Document {doc_id} could not be read back after update",
+                )
+
+            return JSONResponse(
+                {
+                    "content": stored["content"],
+                    "format": "markdown",
+                    "doc_id": doc_id,
+                    "updated_at": _full_docs_update_token(stored.get("update_time")),
+                },
+                headers={"Vary": WORKSPACE_HEADER},
+            )
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.error(f"Error updating content for document {doc_id}: {str(e)}")
             logger.error(traceback.format_exc())
             raise internal_server_error(e)
 
@@ -7985,8 +8186,8 @@ def create_document_routes(
     ) -> DocStatusResponse:
         """Move one document to a kanban swimlane (the board's drag-and-drop).
 
-        ``status`` is a lane name (pending / investigating / trial / closed),
-        NOT a pipeline status: the lane is recorded in
+        ``status`` is a lane name (pending / investigating / trial / closed /
+        archived), NOT a pipeline status: the lane is recorded in
         ``doc_status.metadata[KANBAN_LANE_STATUS_KEY]`` so the pipeline status
         column keeps its meaning for status filters, scheduling sweeps and
         the case-lane aggregation. The document's pipeline status is left
