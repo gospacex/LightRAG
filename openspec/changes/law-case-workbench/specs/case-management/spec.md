@@ -6,7 +6,7 @@
 
 ### Requirement: Case Registry
 
-案件注册表 SHALL 是进程级元存储，以 workspace 名为 key 保存案件元数据（title、case_number、status、deadline、lead_lawyer、amount、created_at、updated_at）与镜像统计字段（uploaded_count、ai_analysis_ratio）。
+案件注册表 SHALL 是进程级元存储，以 workspace 名为 key 保存案件元数据（title、case_number、status、archived_from、archived_at、deadline、lead_lawyer、amount、created_at、updated_at）与镜像统计字段（uploaded_count、ai_analysis_ratio）。status 为封闭枚举（待立案、调查中、审理中、已结案、已归档），流转由律师人工决定、任何文档事件不自动变更。
 
 案件注册表 SHALL NOT 跨进程持久化；案件管理功能 SHALL 在单 worker 部署下使用，多 worker 下的不一致为已知限制并记录在部署文档中。
 
@@ -79,3 +79,27 @@
 
 - **WHEN** 时间线抽取任务失败
 - **THEN** 不产出半成品时间线，再次调用可重试并最终返回完整结果
+
+### Requirement: Case Archive
+
+案件 SHALL 支持归档态（CASE_STATUSES 的第五态「已归档」）：`POST /cases/{case_id}/archive` 把案件移入归档泳道（纯注册表元数据动作：workspace 保留注册、不触碰 pipeline busy 检查、文档与图谱全部保留），重复归档幂等（200 + 当前记录，不打新时间戳）；`POST /cases/{case_id}/archive/restore` 把案件恢复到归档前状态（archived_from 记录的目标，无记录时回退默认态），归档记录携带 archived_from / archived_at 两个字段并随快照跨重启存活。归档永不因 pipeline busy 返回 409（与 DELETE 的本质区别）；未归档案件调用 restore 返回 404（detail 文案区分"不存在"与"未归档"）。
+
+#### Scenario: Archive is idempotent and never busy-refused
+
+- **WHEN** 案件已在归档态时再次调用 archive，或 pipeline 正忙时调用 archive
+- **THEN** 均返回 200 + 当前记录（已归档时不打新时间戳），workspace 条目与文档数据保留
+
+#### Scenario: Restore returns to the archived-from lane
+
+- **WHEN** 从「审理中」归档的案件调用 archive/restore
+- **THEN** status 回到「审理中」，archived_from / archived_at 清空
+
+#### Scenario: Restore of a non-archived case is 404
+
+- **WHEN** 对未归档案件调用 archive/restore
+- **THEN** 返回 404，detail 指明案件未归档（无恢复目标）；不存在案件同样 404 且文案可区分
+
+#### Scenario: Archived lane rides the kanban aggregate
+
+- **WHEN** 案件归档后调用 `GET /cases/stats`
+- **THEN** status_counts 含「已归档」泳道计数；`GET /cases` 默认返回全部案件（含已归档）

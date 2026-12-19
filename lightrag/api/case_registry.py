@@ -69,11 +69,20 @@ from lightrag.utils import logger
 if TYPE_CHECKING:  # pragma: no cover - typing only; keeps the import light
     from lightrag.api.workspace_registry import WorkspaceRegistry
 
-CASE_STATUSES = ("待立案", "调查中", "审理中", "已结案")
-"""The closed case-status vocabulary (the kanban lanes); no automatic transitions."""
+CASE_STATUSES = ("待立案", "调查中", "审理中", "已结案", "已归档")
+"""The closed case-status vocabulary (the kanban lanes); no automatic transitions.
+
+``已归档`` (archived) is the terminal lane: a case there is withdrawn from active
+review but never deleted. The dedicated archive/unarchive operations
+(``CaseRegistry.archive`` / ``CaseRegistry.unarchive``) move a case in and
+out of it; the lane is also settable through ``update`` like any other status.
+"""
 
 DEFAULT_CASE_STATUS = CASE_STATUSES[0]
 """Status of a case at creation; transitions are lawyer-decided, never automatic."""
+
+ARCHIVED_CASE_STATUS = "已归档"
+"""The archived lane; ``archive``/``unarchive`` are its dedicated transitions."""
 
 SNAPSHOT_VERSION = 1
 """Format version of the on-disk case snapshot (bumped on shape changes)."""
@@ -119,6 +128,13 @@ class CaseRecord:
     title: str
     case_number: str = ""
     status: str = DEFAULT_CASE_STATUS
+    """One of ``CASE_STATUSES``; ``ARCHIVED_CASE_STATUS`` is the archived lane."""
+    archived_from: str = ""
+    """The status held when archived (empty while active); ``unarchive`` returns
+    to it, or to ``DEFAULT_CASE_STATUS`` when a case was created already
+    archived and never recorded one."""
+    archived_at: str = ""
+    """ISO timestamp of the archived transition (empty while active)."""
     deadline: str = ""
     lead_lawyer: str = ""
     amount: str = ""
@@ -136,6 +152,8 @@ class CaseRecord:
             "title": self.title,
             "case_number": self.case_number,
             "status": self.status,
+            "archived_from": self.archived_from,
+            "archived_at": self.archived_at,
             "deadline": self.deadline,
             "lead_lawyer": self.lead_lawyer,
             "amount": self.amount,
@@ -282,6 +300,8 @@ class CaseRegistry:
                 title=str(raw.get("title")),
                 case_number=str(raw.get("case_number") or ""),
                 status=status,
+                archived_from=str(raw.get("archived_from") or ""),
+                archived_at=str(raw.get("archived_at") or ""),
                 deadline=str(raw.get("deadline") or ""),
                 lead_lawyer=str(raw.get("lead_lawyer") or ""),
                 amount=str(raw.get("amount") or ""),
@@ -492,6 +512,105 @@ class CaseRegistry:
             self._write_snapshot_locked(candidate)
             self._cases = candidate
             return updated
+
+    async def archive(self, workspace: str) -> CaseRecord:
+        """Move a case into the archived lane; idempotent, never busy-refused.
+
+        A pure registry metadata action: the workspace stays registered, the
+        pipeline is not consulted (there is structurally no busy refusal —
+        unlike :meth:`delete`, archiving destroys nothing), and documents and
+        graph are untouched. Archiving again a case already in the lane is a
+        no-op that returns the current record WITHOUT a new ``updated_at``
+        stamp: repeated archive clicks are normal client behaviour, not an
+        error.
+
+        Args:
+            workspace: The case's workspace name.
+
+        Returns:
+            The archived record (``status`` = ``ARCHIVED_CASE_STATUS``,
+            ``archived_from`` = the lane it left, ``archived_at`` stamped).
+
+        Raises:
+            InvalidCaseError: The workspace name is illegal.
+            CaseNotFoundError: The workspace is not a registered case.
+        """
+        workspace = self._validated_workspace(workspace)
+        async with self._lock:
+            record = self._cases.get(workspace)
+            if record is None:
+                raise CaseNotFoundError(workspace)
+            if record.status == ARCHIVED_CASE_STATUS:
+                # Idempotent no-op: already archived, nothing changes and no
+                # timestamp is stamped (a repeat click must look like nothing
+                # happened, not like a fresh edit).
+                return record
+            now = _now_iso()
+            archived = replace(
+                record,
+                status=ARCHIVED_CASE_STATUS,
+                archived_from=record.status,
+                archived_at=now,
+                updated_at=now,
+            )
+            candidate = {**self._cases, workspace: archived}
+            # Snapshot first: a failed write must not leave an archived case
+            # the next startup would read back as active.
+            self._write_snapshot_locked(candidate)
+            self._cases = candidate
+            logger.info(
+                "Case archived: workspace=%s from=%s", workspace, record.status
+            )
+            return archived
+
+    async def unarchive(self, workspace: str) -> CaseRecord:
+        """Move an archived case back to the lane it was archived from.
+
+        The restore target is ``archived_from``; a case created directly in
+        the archived lane (or one whose record predates the field) has none
+        and falls back to ``DEFAULT_CASE_STATUS``. Restoring a case that is
+        NOT archived is a caller state mismatch and raises ``CaseNotFoundError``
+        with wording that distinguishes it from a missing case (the API layer
+        maps both to 404, the detail text tells them apart).
+
+        Args:
+            workspace: The case's workspace name.
+
+        Returns:
+            The restored record (``status`` = the restore target,
+            ``archived_from`` / ``archived_at`` cleared, ``updated_at`` stamped).
+
+        Raises:
+            InvalidCaseError: The workspace name is illegal.
+            CaseNotFoundError: The workspace is not a registered case, or it
+                is not in the archived lane (nothing to restore).
+        """
+        workspace = self._validated_workspace(workspace)
+        async with self._lock:
+            record = self._cases.get(workspace)
+            if record is None:
+                raise CaseNotFoundError(workspace)
+            if record.status != ARCHIVED_CASE_STATUS:
+                raise CaseNotFoundError(
+                    f"case {workspace!r} is not archived (status "
+                    f"{record.status!r}), nothing to restore"
+                )
+            target = record.archived_from or DEFAULT_CASE_STATUS
+            now = _now_iso()
+            restored = replace(
+                record,
+                status=target,
+                archived_from="",
+                archived_at="",
+                updated_at=now,
+            )
+            candidate = {**self._cases, workspace: restored}
+            # Snapshot first, same as archive: the restored lane must reach
+            # disk before the in-memory board shows it.
+            self._write_snapshot_locked(candidate)
+            self._cases = candidate
+            logger.info("Case restored: workspace=%s to=%s", workspace, target)
+            return restored
 
     async def delete(self, workspace: str) -> CaseRecord:
         """Delete a case: drop the record and unregister its workspace.
