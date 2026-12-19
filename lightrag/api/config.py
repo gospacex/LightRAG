@@ -394,6 +394,20 @@ def default_whitelist_paths(api_key: str | None) -> str:
     return "/health" if api_key else "/health,/api/*"
 
 
+LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+
+
+def normalize_log_level(value: str | None) -> str:
+    """Normalize an env-backed log level; blank/unknown reads as unset.
+
+    ``get_env_value`` returns ``''`` for ``LOG_LEVEL=`` (a common .env/Compose
+    "unset" idiom), and argparse does not apply ``choices`` to defaults, so an
+    empty or lowercase value reaches ``logger.setLevel`` as an unknown level.
+    """
+    level = (value or "").strip().upper()
+    return level if level in LOG_LEVELS else "INFO"
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """
     Parse command line arguments with environment variable fallback
@@ -481,8 +495,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     # Logging configuration
     parser.add_argument(
         "--log-level",
-        default=get_env_value("LOG_LEVEL", "INFO"),
-        choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
+        default=normalize_log_level(get_env_value("LOG_LEVEL", "INFO")),
+        choices=list(LOG_LEVELS),
         help="Logging level (default: from env or INFO)",
     )
     parser.add_argument(

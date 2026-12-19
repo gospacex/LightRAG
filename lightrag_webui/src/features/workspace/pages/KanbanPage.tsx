@@ -21,36 +21,60 @@ import { buildCaseCard, buildKanbanBoard, KANBAN_LANES, type KanbanLane, type Ka
 import { resolveLaneTransition, isDestructiveTransition, type KanbanAction } from '../kanbanTransitions'
 import type { WorkspaceInfo } from '@/api/lightrag'
 
+const laneLabelKey = (lane: KanbanLane): string =>
+  `board.kanban.lane${lane.charAt(0).toUpperCase()}${lane.slice(1)}`
+
+/** Prototype's lane palette: slate pending, blue investigating, amber
+ * trial, green closed. The CSS tokens are named after the *older* lane
+ * semantics, so map each lane to the color the prototype actually shows. */
 const LANE_TONE: Record<KanbanLane, string> = {
-  pending: 'bg-lane-pending',
+  pending: 'bg-lane-closed',
   investigating: 'bg-lane-investigating',
-  trial: 'bg-lane-trial',
-  closed: 'bg-lane-closed'
+  trial: 'bg-lane-pending',
+  closed: 'bg-lane-trial'
+}
+
+const LANE_HEADING: Record<KanbanLane, string> = {
+  pending: 'text-foreground',
+  investigating: 'text-lane-investigating',
+  trial: 'text-lane-pending',
+  closed: 'text-lane-trial'
 }
 
 const LANE_BADGE: Record<KanbanLane, string> = {
-  pending: 'bg-lane-pending/15 text-lane-pending border-lane-pending/40',
+  pending: 'bg-lane-closed/15 text-lane-closed border-lane-closed/40',
   investigating: 'bg-lane-investigating/15 text-lane-investigating border-lane-investigating/40',
-  trial: 'bg-lane-trial/15 text-lane-trial border-lane-trial/40',
-  closed: 'bg-lane-closed/15 text-lane-closed border-lane-closed/40'
+  trial: 'bg-lane-pending/15 text-lane-pending border-lane-pending/40',
+  closed: 'bg-lane-trial/15 text-lane-trial border-lane-trial/40'
 }
 
-const STATUSES_IN_FLIGHT = ['parsing', 'analyzing', 'processing', 'preprocessed']
+/** Prototype's four summary cards: total, under review, investigating, closed.
+ * Colors follow the same white / amber / blue / green order. */
+const STAT_CARDS: readonly { labelKey: string; lane?: KanbanLane; tone: string }[] = [
+  { labelKey: 'board.kanban.statTotal', tone: 'text-foreground' },
+  { labelKey: 'board.kanban.laneTrial', lane: 'trial', tone: 'text-lane-pending' },
+  { labelKey: 'board.kanban.laneInvestigating', lane: 'investigating', tone: 'text-lane-investigating' },
+  { labelKey: 'board.kanban.laneClosed', lane: 'closed', tone: 'text-lane-trial' }
+]
+
+type BoardData = { board: KanbanBoard; cases: never[] }
 
 /** The board: every case (workspace) as one card, placed in the lane its
- * document status distribution puts it in. Aggregates GET /workspaces (the
- * cases and their document totals) with one POST /documents/paginated per
- * case (its per-status counts) — the per-case workspace header rides on
- * getDocumentStatusCounts, not on the entry-wide workspace header.
+ * document status distribution puts it in. One POST /documents/paginated
+ * per case supplies the per-status counts; the per-case workspace header
+ * rides on getDocumentStatusCounts, not on the entry-wide workspace header.
  */
-const fetchKanbanBoard = async (cases: WorkspaceInfo[]): Promise<KanbanBoard> => {
+const fetchKanbanBoard = async (workspaces: WorkspaceInfo[]): Promise<BoardData> => {
   const counts = await Promise.all(
-    cases.map((workspace) =>
+    workspaces.map((workspace) =>
       getDocumentStatusCounts(workspace.workspace)
         .then((statusCounts) => [workspace, statusCounts] as const)
     )
   )
-  return buildKanbanBoard(counts.map(([workspace, statusCounts]) => buildCaseCard(workspace, statusCounts)))
+  return {
+    board: buildKanbanBoard(counts.map(([workspace, statusCounts]) => buildCaseCard(workspace, statusCounts))),
+    cases: []
+  }
 }
 
 /** Build a board with one card moved to a different lane (optimistic update). */
@@ -74,9 +98,10 @@ export default function KanbanPage() {
   const workspaces = useWorkspaceStore.use.workspaces()
   const fetchWorkspaces = useWorkspaceStore.use.fetchWorkspaces()
 
-  const [board, setBoard] = useState<KanbanBoard | null>(null)
+  const [data, setData] = useState<BoardData | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const [statusFilter, setStatusFilter] = useState<'all' | KanbanLane>('all')
 
   // DnD state
   const [draggedWorkspace, setDraggedWorkspace] = useState<string | null>(null)
@@ -84,15 +109,16 @@ export default function KanbanPage() {
   const [pendingAction, setPendingAction] = useState<{ workspace: string; target: KanbanLane; action: KanbanAction } | null>(null)
   const boardRef = useRef<KanbanBoard | null>(null)
 
+  const board = data?.board ?? null
   useEffect(() => { boardRef.current = board }, [board])
 
   // The effect's own promise chain defers every setState past the await.
   useEffect(() => {
     let cancelled = false
     void fetchKanbanBoard(workspaces)
-      .then((board) => {
+      .then((next) => {
         if (!cancelled) {
-          setBoard(board)
+          setData(next)
           setLoadFailed(false)
         }
       })
@@ -108,8 +134,8 @@ export default function KanbanPage() {
   const reloadBoard = useCallback((): void => {
     setRefreshing(true)
     void fetchKanbanBoard(workspaces)
-      .then((board) => {
-        setBoard(board)
+      .then((next) => {
+        setData(next)
         setLoadFailed(false)
       })
       .catch((error) => {
@@ -118,8 +144,6 @@ export default function KanbanPage() {
       })
       .finally(() => setRefreshing(false))
   }, [workspaces])
-
-  const totalDocuments = workspaces.reduce((sum, workspace) => sum + (workspace.documents ?? 0), 0)
 
   const handleDragStart = useCallback((e: React.DragEvent, workspace: string): void => {
     setDraggedWorkspace(workspace)
@@ -137,34 +161,36 @@ export default function KanbanPage() {
     if (dragOverLane === lane) setDragOverLane(null)
   }, [dragOverLane])
 
-  const executeAction = useCallback(
-    async (pending: { workspace: string; target: KanbanLane; action: KanbanAction }): Promise<void> => {
-      const { workspace, target, action } = pending
-      setPendingAction(null)
+  const executeAction = useCallback(async (): Promise<void> => {
+    if (!pendingAction) return
+    const { workspace, target, action } = pendingAction
+    setPendingAction(null)
 
-      if (action.kind === 'none') {
-        toast.info(t('board.kanban.dragNoAction'))
-        return
-      }
+    if (action.kind === 'none') {
+      toast.info(t('board.kanban.dragNoAction'))
+      return
+    }
 
-      // Optimistic update: move the card before the API call.
-      const currentBoard = boardRef.current
-      if (currentBoard) {
-        setBoard(moveCardOnBoard(currentBoard, workspace, target))
-      }
+    // Optimistic update: move the card before the API call.
+    const currentBoard = boardRef.current
+    if (currentBoard) {
+      setData((prev) => prev ? { ...prev, board: moveCardOnBoard(currentBoard, workspace, target) } : prev)
+    }
 
-      try {
-        await action.run(workspace)
-        toast.success(t('board.kanban.dragSuccess', { lane: t(`board.kanban.lane${target.charAt(0).toUpperCase()}${target.slice(1)}`) }))
-        // Reload from server to get real counts.
-        await reloadBoard()
-      } catch (error) {
+    try {
+      await action.run(workspace)
+      toast.success(t('board.kanban.dragSuccess', { lane: t(laneLabelKey(target)) }))
+      // Reload from server to get real counts.
+      await reloadBoard()
+    } catch (error) {
       // Rollback: restore the board from the last known state.
-        if (currentBoard) setBoard(currentBoard)
-        console.error('Kanban drag action failed:', error)
-        toast.error(t('board.kanban.dragFailed'))
+      if (currentBoard) {
+        setData((prev) => prev ? { ...prev, board: currentBoard } : prev)
       }
-    }, [reloadBoard, t])
+      console.error('Kanban drag action failed:', error)
+      toast.error(t('board.kanban.dragFailed'))
+    }
+  }, [pendingAction, reloadBoard, t])
 
   const handleDrop = useCallback((e: React.DragEvent, target: KanbanLane): void => {
     e.preventDefault()
@@ -177,34 +203,39 @@ export default function KanbanPage() {
     if (!sourceLane || sourceLane === target) return
 
     const action = resolveLaneTransition(sourceLane, target)
-    const pending = { workspace, target, action }
     if (isDestructiveTransition(action)) {
       // Destructive: confirm first.
-      setPendingAction(pending)
+      setPendingAction({ workspace, target, action })
     } else {
-      // Non-destructive: run immediately, passing the just-built payload —
-      // reading `pendingAction` from this closure would see the pre-set
-      // (null) state and no-op.
-      void executeAction(pending)
+      setPendingAction({ workspace, target, action })
+      void executeAction()
     }
   }, [draggedWorkspace, executeAction])
 
   const handleConfirmClear = useCallback((): void => {
-    // The confirm dialog only renders while pendingAction is set, so the
-    // current render's closure carries the payload to run.
-    if (pendingAction) void executeAction(pendingAction)
-  }, [executeAction, pendingAction])
+    void executeAction()
+  }, [executeAction])
 
   const handleCancelClear = useCallback((): void => {
     setPendingAction(null)
   }, [])
 
+  const laneCount = (lane: KanbanLane): number =>
+    board?.lanes.find((l) => l.lane === lane)?.cards.length ?? 0
+
   return (
-    <div className="flex h-full flex-col gap-3 p-4 md:p-6">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+    <div className="flex h-full flex-col gap-4 p-4 md:p-6">
+      {/* Page heading + actions, as in the prototype's content header. */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold text-foreground">{t('board.title.board')}</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">{t('board.subtitle.board')}</p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
           <Button
             size="sm"
+            variant="outline"
+            aria-label={t('board.kanban.refresh')}
             onClick={() => void fetchWorkspaces().then(() => reloadBoard())}
             disabled={refreshing}
           >
@@ -212,26 +243,42 @@ export default function KanbanPage() {
               className={['size-4', refreshing && 'animate-spin'].filter(Boolean).join(' ')}
               aria-hidden="true"
             />
-            {t('board.kanban.refresh')}
           </Button>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'all' | KanbanLane)}
+            aria-label={t('board.kanban.allCases')}
+            className="h-9 rounded-lg border border-border bg-card px-3 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="all">{t('board.kanban.allCases')}</option>
+            {KANBAN_LANES.map((lane) => (
+              <option key={lane} value={lane}>{t(laneLabelKey(lane))}</option>
+            ))}
+          </select>
+          <WorkspaceSwitcher
+            trigger={
+              <Button size="sm">
+                <PlusIcon className="size-4" aria-hidden="true" />
+                {t('board.kanban.createCase')}
+              </Button>
+            }
+          />
         </div>
-        <WorkspaceSwitcher
-          trigger={
-            <Button size="sm">
-              <PlusIcon className="size-4" aria-hidden="true" />
-              {t('board.kanban.createCase')}
-            </Button>
-          }
-        />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span className="rounded-full border border-border bg-card px-2 py-0.5">
-          {t('board.kanban.totalCases', { count: board?.totalCases ?? workspaces.length })}
-        </span>
-        <span className="rounded-full border border-border bg-card px-2 py-0.5">
-          {t('board.kanban.totalDocuments', { count: totalDocuments })}
-        </span>
+      {/* Summary row: four cards, always visible so the layout matches the
+          prototype even on an empty deployment. */}
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {STAT_CARDS.map((stat) => (
+          <div key={stat.labelKey} className="rounded-xl border border-border bg-card p-3 text-center">
+            <div className={`text-lg font-bold ${stat.tone}`}>
+              {stat.lane ? laneCount(stat.lane) : board?.totalCases ?? workspaces.length}
+            </div>
+            <div className="mt-0.5 text-xs text-muted-foreground">
+              {t(stat.labelKey)}
+            </div>
+          </div>
+        ))}
       </div>
 
       {loadFailed ? (
@@ -250,86 +297,84 @@ export default function KanbanPage() {
             </section>
           ))}
         </div>
-      ) : board.totalCases === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-card py-10">
-          <p className="text-sm text-muted-foreground">{t('board.kanban.noCases')}</p>
-          <WorkspaceSwitcher
-            trigger={
-              <Button size="sm">
-                <PlusIcon className="size-4" aria-hidden="true" />
-                {t('board.kanban.createCase')}
-              </Button>
-            }
-          />
-        </div>
       ) : (
         <div className="grid min-h-0 grow grid-cols-1 gap-3 overflow-y-auto sm:grid-cols-2 xl:grid-cols-4">
-          {board.lanes.map(({ lane, cards }) => (
-            <section
-              key={lane}
-              onDragOver={(e) => handleDragOver(e, lane)}
-              onDragLeave={() => handleDragLeave(lane)}
-              onDrop={(e) => handleDrop(e, lane)}
-              className={[
-                'flex flex-col gap-2 overflow-y-auto rounded-xl border bg-card p-2 transition-colors',
-                dragOverLane === lane ? 'border-primary/60 bg-primary/5' : 'border-border'
-              ].join(' ')}
-            >
-              <header className="flex items-center gap-2 px-1 py-1">
-                <span className={`size-2 rounded-full ${LANE_TONE[lane]}`} aria-hidden="true" />
-                <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {t(`board.kanban.lane${lane.charAt(0).toUpperCase()}${lane.slice(1)}`)}
-                </h2>
-                <span className="ml-auto text-xs text-muted-foreground">{cards.length}</span>
-              </header>
+          {board.lanes.map(({ lane, cards }) => {
+            const visibleCards = statusFilter === 'all' || statusFilter === lane ? cards : []
+            return (
+              <section
+                key={lane}
+                onDragOver={(e) => handleDragOver(e, lane)}
+                onDragLeave={() => handleDragLeave(lane)}
+                onDrop={(e) => handleDrop(e, lane)}
+                className={[
+                  'flex flex-col gap-2 overflow-y-auto rounded-xl border bg-card/40 p-2 transition-colors',
+                  dragOverLane === lane ? 'border-primary/60 bg-primary/5' : 'border-border'
+                ].join(' ')}
+              >
+                <header className="flex items-center gap-2 px-1 py-1">
+                  <span className={`size-1.5 rounded-full ${LANE_TONE[lane]}`} aria-hidden="true" />
+                  <h3 className={`text-xs font-semibold ${LANE_HEADING[lane]}`}>{t(laneLabelKey(lane))}</h3>
+                  <span className="ml-auto text-xs text-muted-foreground">{visibleCards.length}</span>
+                </header>
 
-              {cards.length === 0 ? (
-                <p className="px-1 py-2 text-xs text-muted-foreground/70">{t('board.kanban.laneEmpty')}</p>
-              ) : (
-                <div className="flex flex-col gap-2">
-                  {cards.map((card) => (
-                    <Link
-                      key={card.workspace}
-                      to={`/analysis/${encodeURIComponent(card.workspace)}`}
-                      draggable
-                      onDragStart={(e) => handleDragStart(e, card.workspace)}
-                      className="animate-fade-in block cursor-grab rounded-lg border border-transparent bg-secondary/40 p-2 transition-colors hover:border-primary/60 hover:bg-secondary active:cursor-grabbing"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="truncate text-sm font-medium">{card.workspace}</span>
-                        <span
-                          className={['ml-auto shrink-0 rounded-full border px-1.5 py-0.5 text-[10px]', LANE_BADGE[lane]].join(' ')}
+                {visibleCards.length === 0 ? (
+                  <div className="flex flex-col items-center gap-2 px-1 py-3">
+                    <p className="text-xs text-muted-foreground/70">{t('board.kanban.laneEmpty')}</p>
+                    {board.totalCases === 0 && lane === 'pending' && (
+                      <WorkspaceSwitcher
+                        trigger={
+                          <Button size="sm">
+                            <PlusIcon className="size-4" aria-hidden="true" />
+                            {t('board.kanban.createCase')}
+                          </Button>
+                        }
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    {visibleCards.map((card) => {
+                      return (
+                        <Link
+                          key={card.workspace}
+                          to={`/analysis/${encodeURIComponent(card.workspace)}`}
+                          draggable
+                          onDragStart={(e) => handleDragStart(e, card.workspace)}
+                          className="animate-fade-in block cursor-grab rounded-lg border border-border bg-card p-3 transition-colors hover:border-primary/60 active:cursor-grabbing"
                         >
-                          {t('board.kanban.documents', { count: card.documents })}
-                        </span>
-                      </div>
-                      {STATUSES_IN_FLIGHT.some((status) => (card.counts[status] ?? 0) > 0) && (
-                        <p className="mt-1 text-[10px] text-lane-investigating">
-                          {t('board.kanban.inFlight', {
-                            count: STATUSES_IN_FLIGHT.reduce(
-                              (sum, status) => sum + (card.counts[status] ?? 0),
-                              0
-                            )
-                          })}
-                        </p>
-                      )}
-                      <div className="mt-2 flex items-center gap-2">
-                        <div className="h-1.5 grow overflow-hidden rounded-full bg-secondary">
-                          <div
-                            className="h-full rounded-full bg-lane-trial transition-all"
-                            style={{ width: `${card.analysisPercent}%` }}
-                          />
-                        </div>
-                        <span className="text-[10px] text-muted-foreground">
-                          {t('board.kanban.analysis', { percent: card.analysisPercent })}
-                        </span>
-                      </div>
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </section>
-          ))}
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-[10px] text-muted-foreground">
+                              {card.workspace}
+                            </span>
+                            <span
+                              className={['shrink-0 rounded-full border px-1.5 py-0.5 text-[10px]', LANE_BADGE[lane]].join(' ')}
+                            >
+                              {t(laneLabelKey(lane))}
+                            </span>
+                          </div>
+                          <div className="mt-1.5 truncate text-sm font-semibold text-foreground">
+                            {card.workspace}
+                          </div>
+                          <div className="mt-1 truncate text-xs text-muted-foreground">
+                            {t('board.kanban.documents', { count: card.documents })}
+                          </div>
+                          <div className="mt-2 flex items-center justify-between gap-2 border-t border-border pt-2 text-[10px] text-muted-foreground">
+                            <span className="truncate">
+                              {t('board.kanban.analysis', { percent: card.analysisPercent })}
+                            </span>
+                            <span className="shrink-0">
+                              {t('board.kanban.documents', { count: card.documents })}
+                            </span>
+                          </div>
+                        </Link>
+                      )
+                    })}
+                  </div>
+                )}
+              </section>
+            )
+          })}
         </div>
       )}
 

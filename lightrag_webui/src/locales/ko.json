@@ -566,7 +566,8 @@
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "Analysis",
-      "settings": "Settings"
+      "settings": "Settings",
+      "search": "Search"
     },
     "currentCase": "Current case",
     "shell": {
@@ -579,7 +580,8 @@
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "사건 분석",
-      "settings": "Settings"
+      "settings": "Settings",
+      "search": "Search"
     },
     "subtitle": {
       "board": "Every case, placed in the lane its material status puts it in",
@@ -587,7 +589,8 @@
       "graph": "Entities and relations — visual, editable",
       "ontology": "The case's concept system and entity types",
       "analysis": "사건 지식 베이스에 질의 — 이벤트 연쇄 및 증거 출처 필터 포함",
-      "settings": "LLM, cases and access configuration"
+      "settings": "LLM, cases and access configuration",
+      "search": "Search case material and the knowledge graph"
     },
     "module": {
       "comingSoon": "This module lands in a later wave"
@@ -621,7 +624,11 @@
       "clearConfirmTitle": "모든 자료를 삭제하시겠습니까?",
       "clearConfirmDesc": "{case}의 모든 자료가 삭제됩니다. 취소할 수 없습니다.",
       "cancel": "취소",
-      "confirmClear": "모든 자료 삭제"
+      "confirmClear": "모든 자료 삭제",
+      "statTotal": "Total cases",
+      "allCases": "All cases",
+      "uploadedProgress": "Uploaded {{count}}/{{total}}",
+      "deadline": "Due"
     },
     "documents": {
       "loadFailed": "Failed to load the materials",
@@ -793,6 +800,17 @@
         "markdown": "Markdown",
         "okf": "OKF"
       }
+    },
+    "search": {
+      "all": "All",
+      "chunk": "Chunk",
+      "docId": "Document ID",
+      "docIdPlaceholder": "Enter document ID",
+      "elementType": "Element type",
+      "entity": "Entity",
+      "relation": "Relation",
+      "source": "Source",
+      "traceability": "Traceability"
     }
   }
 }

@@ -1,0 +1,1804 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>律智通平台 - 原型设计</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      fontFamily: {
+        sans: ['Inter', 'system-ui', 'sans-serif'],
+        mono: ['JetBrains Mono', 'monospace'],
+      },
+      colors: {
+        primary: { 50: '#eff6ff', 100: '#dbeafe', 200: '#bfdbfe', 300: '#93c5fd', 400: '#60a5fa', 500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8', 800: '#1e40af', 900: '#1e3a8a' },
+        accent: { 400: '#34d399', 500: '#10b981', 600: '#059669' },
+        surface: { dark: '#0f172a', card: '#1e293b', hover: '#334155', input: '#334155' },
+      }
+    }
+  }
+}
+</script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Inter', sans-serif; background: #0f172a; color: #e2e8f0; }
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #475569; }
+.sidebar-item { transition: all 0.15s ease; }
+.sidebar-item:hover { background: rgba(59,130,246,0.1); }
+.sidebar-item.active { background: rgba(59,130,246,0.15); color: #60a5fa; }
+.sidebar-item.active .sidebar-icon { color: #60a5fa; }
+.main-content { min-height: 100vh; }
+.tab-btn { transition: all 0.15s ease; }
+.tab-btn.active { color: #60a5fa; border-bottom-color: #3b82f6; }
+.card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; }
+.card-hover:hover { border-color: #3b82f6; box-shadow: 0 0 0 1px rgba(59,130,246,0.2); }
+.btn-primary { background: #2563eb; color: white; border-radius: 8px; padding: 8px 16px; font-size: 14px; font-weight: 500; transition: all 0.15s ease; }
+.btn-primary:hover { background: #1d4ed8; }
+.btn-secondary { background: transparent; color: #94a3b8; border: 1px solid #334155; border-radius: 8px; padding: 8px 16px; font-size: 14px; transition: all 0.15s ease; }
+.btn-secondary:hover { background: #334155; color: #e2e8f0; }
+.btn-accent { background: #059669; color: white; border-radius: 8px; padding: 8px 16px; font-size: 14px; font-weight: 500; transition: all 0.15s ease; }
+.btn-accent:hover { background: #047857; }
+.badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 9999px; font-size: 11px; font-weight: 500; }
+.badge-blue { background: rgba(59,130,246,0.15); color: #60a5fa; }
+.badge-green { background: rgba(5,150,105,0.15); color: #34d399; }
+.badge-amber { background: rgba(245,158,11,0.15); color: #fbbf24; }
+.badge-purple { background: rgba(168,85,247,0.15); color: #c084fc; }
+.badge-slate { background: rgba(100,116,139,0.15); color: #94a3b8; }
+input, select, textarea { background: #334155; border: 1px solid #475569; border-radius: 8px; color: #e2e8f0; padding: 8px 12px; font-size: 14px; }
+input:focus, select:focus, textarea:focus { outline: none; border-color: #3b82f6; }
+.badge-dot { width: 6px; height: 6px; border-radius: 9999px; display: inline-block; }
+.graph-node { font-size: 12px; padding: 6px 12px; border-radius: 8px; cursor: pointer; transition: all 0.15s ease; }
+.graph-node:hover { background: rgba(59,130,246,0.1); }
+.chat-bubble-ai { background: #334155; border-radius: 12px 12px 12px 2px; padding: 12px 16px; font-size: 14px; max-width: 80%; }
+.chat-bubble-user { background: #2563eb; border-radius: 12px 12px 2px 12px; padding: 12px 16px; font-size: 14px; max-width: 80%; }
+.fade-in { animation: fadeIn 0.3s ease; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+.collaborate-line { stroke: #475569; stroke-width: 1.5; fill: none; }
+.collaborate-line.active { stroke: #3b82f6; stroke-width: 2; }
+</style>
+</head>
+<body class="flex h-screen">
+
+<!-- Sidebar -->
+<aside class="w-64 bg-surface-dark border-r border-slate-700/50 flex flex-col shrink-0">
+  <!-- Logo area -->
+  <div class="px-5 py-4 border-b border-slate-700/50">
+    <div class="flex items-center gap-2.5">
+      <div class="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M1 12h4M19 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+      </div>
+      <span class="text-lg font-semibold text-white">律智通</span>
+    </div>
+  </div>
+
+  <!-- Project selector -->
+  <div class="px-4 py-3 border-b border-slate-700/50">
+    <label class="text-[10px] text-slate-500 uppercase tracking-wider font-medium">当前案件</label>
+    <div class="mt-1.5 flex items-center justify-between rounded-lg bg-surface-input border border-slate-600 px-3 py-2 cursor-pointer hover:border-primary-500 transition-colors">
+      <span class="text-sm font-medium text-white">案件 #2024-001 · 金融欺诈案</span>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+    </div>
+  </div>
+
+  <!-- Navigation -->
+  <nav class="flex-1 py-2 px-2 space-y-0.5 overflow-y-auto">
+    <!-- Kanban (首页) -->
+    <a class="sidebar-item active flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-sm" data-module="kanban">
+      <svg class="sidebar-icon w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="6" height="18" rx="1"/><rect x="13" y="3" width="6" height="12" rx="1"/><line x1="6" y1="8" x2="6" y2="8"/><line x1="6" y1="14" x2="6" y2="14"/><line x1="16" y1="8" x2="16" y2="8"/></svg>
+      <span>看板</span>
+      <span class="ml-auto badge badge-slate">6</span>
+    </a>
+    <!-- Source -->
+    <a class="sidebar-item flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-sm" data-module="source">
+      <svg class="sidebar-icon w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+      <span>源料</span>
+      <span class="ml-auto badge badge-blue">3</span>
+    </a>
+    <!-- Graph -->
+    <a class="sidebar-item flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-sm" data-module="graph">
+      <svg class="sidebar-icon w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a3 3 0 013-3h6"/><path d="M18 9v6a3 3 0 01-3 3h-6"/></svg>
+      <span>图谱</span>
+    </a>
+    <!-- Ontology -->
+    <a class="sidebar-item flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-sm" data-module="ontology">
+      <svg class="sidebar-icon w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></svg>
+      <span>本体</span>
+    </a>
+    <!-- Case Analysis -->
+    <a class="sidebar-item flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-sm" data-module="case">
+      <svg class="sidebar-icon w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 00-3 3v1a3 3 0 006 0V5a3 3 0 00-3-3z"/><path d="M19 10v0a7 7 0 01-14 0v0"/><path d="M12 17v5"/></svg>
+      <span>分析</span>
+      <span class="ml-auto badge badge-amber">AI</span>
+    </a>
+    <!-- Search -->
+    <a class="sidebar-item flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-sm" data-module="search">
+      <svg class="sidebar-icon w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <span>检索</span>
+    </a>
+    <!-- Settings -->
+    <a class="sidebar-item flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-sm" data-module="config">
+      <svg class="sidebar-icon w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+      <span>设置</span>
+    </a>
+  </nav>
+
+  <!-- Bottom status -->
+  <div class="p-4 border-t border-slate-700/50">
+    <div class="flex items-center gap-2 text-xs text-slate-500">
+      <span class="badge-dot bg-accent-500"></span>
+      <span>系统正常</span>
+      <span class="ml-auto">v1.2.0</span>
+    </div>
+  </div>
+</aside>
+
+<!-- Main Content -->
+<main class="flex-1 flex flex-col overflow-hidden">
+
+  <!-- Top Bar -->
+  <header class="h-14 border-b border-slate-700/50 flex items-center justify-between px-6 shrink-0">
+    <div class="flex items-center gap-4">
+      <button id="back-btn" class="hidden btn-secondary text-xs flex items-center gap-1.5">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        返回看板
+      </button>
+      <h1 class="text-base font-semibold text-white" id="page-title">看板</h1>
+      <span class="text-xs text-slate-500" id="page-subtitle">6 个案件 · 2 审理中 · 1 待立案</span>
+    </div>
+    <div class="flex items-center gap-3" id="topbar-actions"></div>
+  </header>
+
+  <!-- Content Area -->
+  <div class="flex-1 overflow-y-auto p-6" id="content-area">
+
+    <!-- ========== SOURCE MODULE ========== -->
+    <div class="module-content hidden fade-in" data-module-content="source">
+      <!-- Stats Row -->
+      <div class="grid grid-cols-4 gap-4 mb-6">
+        <div class="card p-4">
+          <div class="text-[10px] text-slate-500 uppercase tracking-wider mb-1">源料总数</div>
+          <div class="text-2xl font-bold text-white">12</div>
+          <div class="text-xs text-slate-500 mt-1">本周新增 3</div>
+        </div>
+        <div class="card p-4">
+          <div class="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Markdown 转换</div>
+          <div class="text-2xl font-bold text-white">10</div>
+          <div class="text-xs text-accent-500 mt-1">↑ 2 待转换</div>
+        </div>
+        <div class="card p-4">
+          <div class="text-[10px] text-slate-500 uppercase tracking-wider mb-1">OKF 生成</div>
+          <div class="text-2xl font-bold text-white">7</div>
+          <div class="text-xs text-amber-400 mt-1">3 待 AI 处理</div>
+        </div>
+        <div class="card p-4">
+          <div class="text-[10px] text-slate-500 uppercase tracking-wider mb-1">存储用量</div>
+          <div class="text-2xl font-bold text-white">2.4 GB</div>
+          <div class="text-xs text-slate-500 mt-1">视频 1.8GB · 文档 0.6GB</div>
+        </div>
+      </div>
+
+      <!-- Tabs -->
+      <div class="flex items-center gap-1 border-b border-slate-700/50 mb-6">
+        <button class="tab-btn active px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-400" data-tab="raw">
+          <span class="flex items-center gap-2">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            RAW 原始文件
+          </span>
+        </button>
+        <button class="tab-btn px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-400" data-tab="markdown">
+          <span class="flex items-center gap-2">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/></svg>
+            Markdown 转换后
+          </span>
+        </button>
+        <button class="tab-btn px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-400" data-tab="okf">
+          <span class="flex items-center gap-2">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>
+            OKF 知识格式
+          </span>
+        </button>
+      </div>
+
+      <!-- RAW Tab Content -->
+      <div class="tab-content" data-tab-content="raw">
+        <!-- Upload Zone -->
+        <div class="card p-8 mb-6 border-dashed border-2 border-slate-600 hover:border-primary-500 transition-colors text-center cursor-pointer">
+          <svg class="mx-auto mb-3 text-slate-500" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <p class="text-sm text-slate-400">拖拽文件到此处或 <span class="text-primary-400 underline">点击上传</span></p>
+          <p class="text-xs text-slate-600 mt-2">支持 PDF、DOCX、TXT、XLSX、PPTX、PNG、JPG、MP4、MP3 等格式</p>
+        </div>
+
+        <!-- File List -->
+        <div class="space-y-2">
+          <!-- File Item -->
+          <div class="card card-hover p-4 flex items-center gap-4">
+            <div class="w-10 h-10 rounded-lg bg-primary-500/10 flex items-center justify-center shrink-0">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-medium text-white truncate">2024年金融行业分析报告.pdf</span>
+                <span class="badge badge-blue">PDF</span>
+              </div>
+              <div class="flex items-center gap-3 mt-1 text-xs text-slate-500">
+                <span>2.4 MB</span>
+                <span>2024-12-15</span>
+                <span class="text-accent-500">✓ 已转换 Markdown</span>
+                <span class="text-accent-500">✓ OKF 已生成</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-1">
+              <button class="btn-secondary !p-2" title="预览"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+              <button class="btn-secondary !p-2" title="下载"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>
+              <button class="btn-secondary !p-2 hover:text-red-400" title="删除"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg></button>
+            </div>
+          </div>
+
+          <!-- File Item -->
+          <div class="card card-hover p-4 flex items-center gap-4">
+            <div class="w-10 h-10 rounded-lg bg-amber-500/10 flex items-center justify-center shrink-0">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-medium text-white truncate">产品介绍视频.mp4</span>
+                <span class="badge badge-amber">视频</span>
+              </div>
+              <div class="flex items-center gap-3 mt-1 text-xs text-slate-500">
+                <span>156 MB</span>
+                <span>2024-12-14</span>
+                <span class="text-amber-400">⏳ 转换中…</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-1">
+              <button class="btn-secondary !p-2" title="预览"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+              <button class="btn-secondary !p-2" title="下载"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>
+              <button class="btn-secondary !p-2 hover:text-red-400" title="删除"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg></button>
+            </div>
+          </div>
+
+          <!-- File Item -->
+          <div class="card card-hover p-4 flex items-center gap-4">
+            <div class="w-10 h-10 rounded-lg bg-purple-500/10 flex items-center justify-center shrink-0">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#c084fc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-medium text-white truncate">API接口文档.docx</span>
+                <span class="badge badge-purple">DOC</span>
+              </div>
+              <div class="flex items-center gap-3 mt-1 text-xs text-slate-500">
+                <span>1.2 MB</span>
+                <span>2024-12-13</span>
+                <span class="text-accent-500">✓ 已转换 Markdown</span>
+                <span class="text-accent-500">✓ OKF 已生成</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-1">
+              <button class="btn-secondary !p-2" title="预览"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+              <button class="btn-secondary !p-2" title="下载"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>
+              <button class="btn-secondary !p-2 hover:text-red-400" title="删除"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg></button>
+            </div>
+          </div>
+
+          <!-- File Item -->
+          <div class="card card-hover p-4 flex items-center gap-4">
+            <div class="w-10 h-10 rounded-lg bg-accent-500/10 flex items-center justify-center shrink-0">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-medium text-white truncate">数据模型说明.xlsx</span>
+                <span class="badge badge-green">XLS</span>
+              </div>
+              <div class="flex items-center gap-3 mt-1 text-xs text-slate-500">
+                <span>456 KB</span>
+                <span>2024-12-12</span>
+                <span class="text-accent-500">✓ 已转换 Markdown</span>
+                <span class="text-accent-500">✓ OKF 已生成</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-1">
+              <button class="btn-secondary !p-2" title="预览"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+              <button class="btn-secondary !p-2" title="下载"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>
+              <button class="btn-secondary !p-2 hover:text-red-400" title="删除"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- MARKDOWN Tab Content -->
+      <div class="tab-content hidden" data-tab-content="markdown">
+        <div class="flex items-center justify-between mb-4">
+          <div class="flex items-center gap-3">
+            <span class="text-sm text-slate-400">已转换的 Markdown 文件，可进行清洗编辑</span>
+            <button class="btn-accent text-xs flex items-center gap-1.5">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 11-7.778 7.778 5.5 5.5 0 017.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+              AI 清洗
+            </button>
+          </div>
+        </div>
+
+        <div class="card p-6">
+          <div class="flex items-center justify-between mb-4">
+            <div class="flex items-center gap-3">
+              <h3 class="text-sm font-semibold text-white">2024年金融行业分析报告.md</h3>
+              <span class="badge badge-green">已清洗</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <button class="btn-secondary text-xs">编辑</button>
+              <button class="btn-secondary text-xs">历史版本</button>
+            </div>
+          </div>
+
+          <!-- Markdown Preview -->
+          <div class="rounded-lg bg-surface-dark border border-slate-700/50 p-4 text-sm leading-relaxed">
+            <div class="flex items-center gap-2 mb-3 pb-2 border-b border-slate-700/50">
+              <span class="badge badge-blue">金融</span>
+              <span class="text-xs text-slate-500">由 2024年金融行业分析报告.pdf 转换</span>
+            </div>
+            <p class="text-slate-300"><strong>第一章 行业概述</strong></p>
+            <p class="text-slate-400 mt-2">2024年中国金融行业在政策引导和技术创新的双重推动下，呈现出稳健增长态势。银行、保险、证券三大子行业均实现正增长...</p>
+            <p class="text-slate-400 mt-2">数字化转型成为行业核心竞争力，头部机构已通过AI技术实现风控、客服、运营的全流程智能化...</p>
+          </div>
+
+          <!-- Diff indicator -->
+          <div class="mt-4 flex items-center gap-2 text-xs text-slate-500">
+            <span class="badge-dot bg-accent-500"></span>
+            <span>AI 清洗完成：修复了 3 处格式问题，提取了 12 个关键数据点</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- OKF Tab Content -->
+      <div class="tab-content hidden" data-tab-content="okf">
+        <div class="flex items-center justify-between mb-4">
+          <div class="text-sm text-slate-400">由 AI 从 Markdown 生成的 OKF（Open Knowledge Format），为结构化知识表示</div>
+          <button class="btn-primary text-xs flex items-center gap-1.5">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M1 12h4M19 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+            AI 生成 OKF
+          </button>
+        </div>
+
+        <!-- OKF Cards -->
+        <div class="grid grid-cols-2 gap-4">
+          <div class="card p-5">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-2">
+                <div class="w-8 h-8 rounded-lg bg-primary-500/10 flex items-center justify-center">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                </div>
+                <span class="text-sm font-semibold text-white">金融行业分析报告.okf</span>
+              </div>
+              <span class="badge badge-green">已生成</span>
+            </div>
+            <div class="space-y-2 text-xs text-slate-400">
+              <div class="flex justify-between"><span>实体数量</span><span class="text-white font-mono">128</span></div>
+              <div class="flex justify-between"><span>关系数量</span><span class="text-white font-mono">342</span></div>
+              <div class="flex justify-between"><span>知识片段</span><span class="text-white font-mono">56</span></div>
+              <div class="flex justify-between"><span>置信度</span><span class="text-accent-500 font-mono">96.2%</span></div>
+            </div>
+          </div>
+
+          <div class="card p-5">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-2">
+                <div class="w-8 h-8 rounded-lg bg-accent-500/10 flex items-center justify-center">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>
+                </div>
+                <span class="text-sm font-semibold text-white">API接口文档.okf</span>
+              </div>
+              <span class="badge badge-green">已生成</span>
+            </div>
+            <div class="space-y-2 text-xs text-slate-400">
+              <div class="flex justify-between"><span>实体数量</span><span class="text-white font-mono">89</span></div>
+              <div class="flex justify-between"><span>关系数量</span><span class="text-white font-mono">201</span></div>
+              <div class="flex justify-between"><span>知识片段</span><span class="text-white font-mono">34</span></div>
+              <div class="flex justify-between"><span>置信度</span><span class="text-accent-500 font-mono">94.7%</span></div>
+            </div>
+          </div>
+
+          <!-- Pending generation -->
+          <div class="card p-5 border-dashed border-2 border-slate-600 text-center">
+            <div class="w-12 h-12 rounded-full bg-slate-700/50 flex items-center justify-center mx-auto mb-3">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M1 12h4M19 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+            </div>
+            <span class="text-sm text-slate-400">产品介绍视频.okf</span>
+            <span class="block text-xs text-slate-600 mt-1">等待 AI 转换…</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========== GRAPH MODULE ========== -->
+    <div class="module-content hidden fade-in" data-module-content="graph">
+      <div class="flex gap-6 h-[calc(100vh-7rem)]">
+        <!-- Graph Visualization -->
+        <div class="flex-1 card flex flex-col">
+          <div class="flex items-center justify-between p-4 border-b border-slate-700/50">
+            <div class="flex items-center gap-3">
+              <h2 class="text-sm font-semibold text-white">图谱可视化</h2>
+              <div class="flex items-center gap-1">
+                <button class="btn-secondary !p-1.5 text-xs" title="放大"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg></button>
+                <button class="btn-secondary !p-1.5 text-xs" title="缩小"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg></button>
+                <button class="btn-secondary !p-1.5 text-xs" title="适应"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 00-2 2v3M21 8V5a2 2 0 00-2-2h-3M3 16v3a2 2 0 002 2h3M16 21h3a2 2 0 002-2v-3"/></svg></button>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="badge badge-blue">328 实体</span>
+              <span class="badge badge-purple">1,024 关系</span>
+            </div>
+          </div>
+
+          <!-- Graph Canvas (simulated) -->
+          <div class="flex-1 relative bg-surface-dark" style="background-image: radial-gradient(circle at 1px 1px, rgba(71,85,105,0.2) 1px, transparent 0); background-size: 24px 24px;">
+            <!-- SVG Graph -->
+            <svg width="100%" height="100%" viewBox="0 0 800 500">
+              <!-- Edges -->
+              <line x1="400" y1="250" x2="200" y2="150" class="collaborate-line" />
+              <line x1="400" y1="250" x2="600" y2="150" class="collaborate-line" />
+              <line x1="400" y1="250" x2="200" y2="350" class="collaborate-line" />
+              <line x1="400" y1="250" x2="600" y2="350" class="collaborate-line" />
+              <line x1="200" y1="150" x2="100" y2="100" class="collaborate-line" />
+              <line x1="600" y1="150" x2="700" y2="100" class="collaborate-line" />
+              <line x1="200" y1="350" x2="100" y2="400" class="collaborate-line" />
+              <line x1="600" y1="350" x2="700" y2="400" class="collaborate-line" />
+
+              <!-- Nodes -->
+              <g class="graph-node" style="cursor:pointer">
+                <circle cx="400" cy="250" r="32" fill="#2563eb" opacity="0.9"/>
+                <text x="400" y="247" text-anchor="middle" fill="white" font-size="11" font-weight="600">金融行业</text>
+                <text x="400" y="262" text-anchor="middle" fill="rgba(255,255,255,0.7)" font-size="9">核心实体</text>
+              </g>
+              <g class="graph-node" style="cursor:pointer">
+                <circle cx="200" cy="150" r="26" fill="#059669" opacity="0.8"/>
+                <text x="200" y="147" text-anchor="middle" fill="white" font-size="10">银行体系</text>
+              </g>
+              <g class="graph-node" style="cursor:pointer">
+                <circle cx="600" cy="150" r="26" fill="#7c3aed" opacity="0.8"/>
+                <text x="600" y="147" text-anchor="middle" fill="white" font-size="10">保险市场</text>
+              </g>
+              <g class="graph-node" style="cursor:pointer">
+                <circle cx="200" cy="350" r="26" fill="#d97706" opacity="0.8"/>
+                <text x="200" y="347" text-anchor="middle" fill="white" font-size="10">证券交易</text>
+              </g>
+              <g class="graph-node" style="cursor:pointer">
+                <circle cx="600" cy="350" r="26" fill="#dc2626" opacity="0.8"/>
+                <text x="600" y="347" text-anchor="middle" fill="white" font-size="10">监管政策</text>
+              </g>
+              <g class="graph-node" style="cursor:pointer">
+                <circle cx="100" cy="100" r="20" fill="#475569" opacity="0.7"/>
+                <text x="100" y="103" text-anchor="middle" fill="white" font-size="9">风控模型</text>
+              </g>
+              <g class="graph-node" style="cursor:pointer">
+                <circle cx="700" cy="100" r="20" fill="#475569" opacity="0.7"/>
+                <text x="700" y="103" text-anchor="middle" fill="white" font-size="9">数字化转型</text>
+              </g>
+              <g class="graph-node" style="cursor:pointer">
+                <circle cx="100" cy="400" r="20" fill="#475569" opacity="0.7"/>
+                <text x="100" y="403" text-anchor="middle" fill="white" font-size="9">信用评级</text>
+              </g>
+              <g class="graph-node" style="cursor:pointer">
+                <circle cx="700" cy="400" r="20" fill="#475569" opacity="0.7"/>
+                <text x="700" y="403" text-anchor="middle" fill="white" font-size="9">合规要求</text>
+              </g>
+            </svg>
+
+            <!-- Floating Toolbar -->
+            <div class="absolute bottom-4 left-4 flex flex-col gap-1.5">
+              <button class="btn-secondary !p-2 w-8 h-8 flex items-center justify-center" title="选择">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/></svg>
+              </button>
+              <button class="btn-secondary !p-2 w-8 h-8 flex items-center justify-center" title="连线">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+              </button>
+              <button class="btn-secondary !p-2 w-8 h-8 flex items-center justify-center" title="节点合并">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="6"/><circle cx="15" cy="15" r="6"/><path d="M12 12l3 3"/></svg>
+              </button>
+              <button class="btn-secondary !p-2 w-8 h-8 flex items-center justify-center" title="编辑实体">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+              </button>
+              <button class="btn-secondary !p-2 w-8 h-8 flex items-center justify-center" title="删除">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- AI Dialog Sidebar -->
+        <div class="w-80 card flex flex-col shrink-0">
+          <div class="p-4 border-b border-slate-700/50">
+            <div class="flex items-center gap-2">
+              <div class="w-8 h-8 rounded-lg bg-primary-500/20 flex items-center justify-center">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 00-3 3v1a3 3 0 006 0V5a3 3 0 00-3-3z"/><path d="M19 10v0a7 7 0 01-14 0v0"/><path d="M12 17v5"/></svg>
+              </div>
+              <div>
+                <h3 class="text-sm font-semibold text-white">AI 图谱助手</h3>
+                <p class="text-[10px] text-slate-500">支持 graph/entity/merge & edit</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Chat Area -->
+          <div class="flex-1 p-4 space-y-3 overflow-y-auto">
+            <!-- AI Message -->
+            <div class="chat-bubble-ai">
+              <p>你好！我可以帮你调整图谱。你可以让我：</p>
+              <ul class="mt-2 text-xs text-slate-400 space-y-1">
+                <li>• 合并相似实体（graph/entity/merge）</li>
+                <li>• 编辑实体属性（graph/entity/edit）</li>
+                <li>• 添加新节点和关系</li>
+                <li>• 查询子图结构</li>
+              </ul>
+            </div>
+
+            <!-- User Message -->
+            <div class="chat-bubble-user ml-auto text-right">
+              <p>合并"银行体系"和"商业银行"</p>
+            </div>
+
+            <!-- AI Reply -->
+            <div class="chat-bubble-ai">
+              <p>好的，正在合并 "银行体系" 和 "商业银行"... <span class="text-accent-500">✓ 完成</span></p>
+              <div class="mt-2 rounded-lg bg-surface-dark p-3 text-xs">
+                <div class="flex justify-between text-slate-400"><span>保留实体</span><span class="text-white">商业银行</span></div>
+                <div class="flex justify-between text-slate-400 mt-1"><span>合并属性</span><span class="text-white">12 项</span></div>
+                <div class="flex justify-between text-slate-400 mt-1"><span>关系整合</span><span class="text-white">28 条</span></div>
+              </div>
+              <p class="mt-2 text-xs text-slate-500">合并为 "商业银行"，保留了所有关系和属性。需要进一步调整吗？</p>
+            </div>
+          </div>
+
+          <!-- Quick Actions -->
+          <div class="px-4 py-2 flex gap-2">
+            <button class="btn-secondary text-xs flex-1">合并实体</button>
+            <button class="btn-secondary text-xs flex-1">编辑节点</button>
+          </div>
+
+          <!-- Input -->
+          <div class="p-4 border-t border-slate-700/50">
+            <div class="flex gap-2">
+              <input type="text" placeholder="描述你的操作…" class="flex-1 text-sm">
+              <button class="btn-primary !px-3">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========== ONTOLOGY MODULE ========== -->
+    <div class="module-content hidden fade-in" data-module-content="ontology">
+      <!-- Header -->
+      <div class="flex items-center justify-between mb-6">
+        <div>
+          <h2 class="text-base font-semibold text-white">本体管理</h2>
+          <p class="text-xs text-slate-500 mt-1">从图谱中提取原子性概念，进行跨领域概念对齐</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button class="btn-secondary text-xs">导出本体</button>
+          <button class="btn-primary text-xs">AI 提取本体</button>
+        </div>
+      </div>
+
+      <!-- Stats -->
+      <div class="grid grid-cols-3 gap-4 mb-6">
+        <div class="card p-4">
+          <div class="text-[10px] text-slate-500 uppercase tracking-wider">原子概念</div>
+          <div class="text-2xl font-bold text-white mt-1">56</div>
+          <div class="text-xs text-slate-500 mt-1">已分类</div>
+        </div>
+        <div class="card p-4">
+          <div class="text-[10px] text-slate-500 uppercase tracking-wider">概念对齐</div>
+          <div class="text-2xl font-bold text-white mt-1">12</div>
+          <div class="text-xs text-accent-500 mt-1">已建立映射</div>
+        </div>
+        <div class="card p-4">
+          <div class="text-[10px] text-slate-500 uppercase tracking-wider">覆盖度</div>
+          <div class="text-2xl font-bold text-white mt-1">87%</div>
+          <div class="text-xs text-slate-500 mt-1">类目覆盖率</div>
+        </div>
+      </div>
+
+      <!-- Ontology Tree -->
+      <div class="grid grid-cols-3 gap-4">
+        <!-- Class Tree -->
+        <div class="card p-4">
+          <div class="text-sm font-semibold text-white mb-3">概念分类</div>
+          <div class="space-y-1 text-sm">
+            <!-- Root -->
+            <div class="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-primary-500/10 text-primary-400 font-medium cursor-pointer">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+              金融领域
+              <span class="ml-auto badge badge-blue">56</span>
+            </div>
+            <!-- Children -->
+            <div class="pl-6 space-y-0.5">
+              <div class="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-slate-700/50 text-slate-400 cursor-pointer">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1"/></svg>
+                机构实体
+                <span class="ml-auto text-slate-600 text-xs">23</span>
+              </div>
+              <div class="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-slate-700/50 text-slate-400 cursor-pointer">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1"/></svg>
+                金融产品
+                <span class="ml-auto text-slate-600 text-xs">15</span>
+              </div>
+              <div class="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-slate-700/50 text-slate-400 cursor-pointer">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1"/></svg>
+                监管概念
+                <span class="ml-auto text-slate-600 text-xs">10</span>
+              </div>
+              <div class="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-slate-700/50 text-slate-400 cursor-pointer">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1"/></svg>
+                技术方法
+                <span class="ml-auto text-slate-600 text-xs">8</span>
+              </div>
+            </div>
+            <!-- Grandchildren -->
+            <div class="pl-6 space-y-0.5">
+              <div class="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-slate-700/50 text-slate-500 cursor-pointer text-xs">
+                <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1"/></svg>
+                银行类
+              </div>
+              <div class="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-slate-700/50 text-slate-500 cursor-pointer text-xs">
+                <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1"/></svg>
+                保险类
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Concept Alignment -->
+        <div class="card p-4">
+          <div class="text-sm font-semibold text-white mb-3">概念对齐</div>
+          <div class="space-y-3">
+            <div class="rounded-lg bg-surface-dark p-3">
+              <div class="flex items-center gap-2 mb-2">
+                <span class="badge badge-blue">A</span>
+                <span class="text-xs text-slate-400">≈</span>
+                <span class="badge badge-green">B</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="text-sm text-white">商业银行</span>
+                <span class="text-xs text-slate-500">↔</span>
+                <span class="text-sm text-white">商业银行体系</span>
+              </div>
+              <div class="mt-2 flex items-center justify-between text-xs">
+                <span class="text-slate-500">相似度</span>
+                <span class="text-accent-500 font-mono">92.4%</span>
+              </div>
+            </div>
+            <div class="rounded-lg bg-surface-dark p-3">
+              <div class="flex items-center gap-2 mb-2">
+                <span class="badge badge-blue">A</span>
+                <span class="text-xs text-slate-400">≈</span>
+                <span class="badge badge-green">B</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="text-sm text-white">监管政策</span>
+                <span class="text-xs text-slate-500">↔</span>
+                <span class="text-sm text-white">合规要求</span>
+              </div>
+              <div class="mt-2 flex items-center justify-between text-xs">
+                <span class="text-slate-500">相似度</span>
+                <span class="text-accent-500 font-mono">88.1%</span>
+              </div>
+            </div>
+            <div class="rounded-lg bg-surface-dark p-3">
+              <div class="flex items-center gap-2 mb-2">
+                <span class="badge badge-blue">A</span>
+                <span class="text-xs text-slate-400">≈</span>
+                <span class="badge badge-green">B</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="text-sm text-white">风控模型</span>
+                <span class="text-xs text-slate-500">↔</span>
+                <span class="text-sm text-white">风险控制</span>
+              </div>
+              <div class="mt-2 flex items-center justify-between text-xs">
+                <span class="text-slate-500">相似度</span>
+                <span class="text-accent-500 font-mono">95.7%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Atomic Concepts -->
+        <div class="card p-4">
+          <div class="text-sm font-semibold text-white mb-3">原子性概念</div>
+          <div class="flex flex-wrap gap-2">
+            <span class="px-3 py-1.5 rounded-lg bg-surface-dark text-xs text-slate-300 border border-slate-700/50">存款利率</span>
+            <span class="px-3 py-1.5 rounded-lg bg-surface-dark text-xs text-slate-300 border border-slate-700/50">手续费</span>
+            <span class="px-3 py-1.5 rounded-lg bg-surface-dark text-xs text-slate-300 border border-slate-700/50">信贷审批</span>
+            <span class="px-3 py-1.5 rounded-lg bg-surface-dark text-xs text-slate-300 border border-slate-700/50">流动性</span>
+            <span class="px-3 py-1.5 rounded-lg bg-surface-dark text-xs text-slate-300 border border-slate-700/50">不良贷款率</span>
+            <span class="px-3 py-1.5 rounded-lg bg-surface-dark text-xs text-slate-300 border border-slate-700/50">拨备覆盖率</span>
+            <span class="px-3 py-1.5 rounded-lg bg-surface-dark text-xs text-slate-300 border border-slate-700/50">净息差</span>
+            <span class="px-3 py-1.5 rounded-lg bg-surface-dark text-xs text-slate-300 border border-slate-700/50">资本充足率</span>
+            <span class="px-3 py-1.5 rounded-lg bg-surface-dark text-xs text-slate-300 border border-slate-700/50">通胀率</span>
+            <span class="px-3 py-1.5 rounded-lg bg-surface-dark text-xs text-slate-300 border border-slate-700/50">准备金</span>
+            <span class="px-3 py-1.5 rounded-lg bg-surface-dark text-xs text-slate-300 border border-slate-700/50">对冲</span>
+            <span class="px-3 py-1.5 rounded-lg bg-surface-dark text-xs text-slate-300 border border-slate-700/50">杠杆率</span>
+          </div>
+          <div class="mt-4 pt-4 border-t border-slate-700/50">
+            <div class="text-xs text-slate-500">新增原子概念</div>
+            <input type="text" placeholder="输入概念名称…" class="w-full mt-2 text-sm">
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========== CASE ANALYSIS MODULE ========== -->
+    <div class="module-content hidden fade-in" data-module-content="case">
+      <!-- Case Info Bar -->
+      <div class="card p-4 mb-4 flex items-center gap-6">
+        <div class="flex items-center gap-3">
+          <div class="w-12 h-12 rounded-xl bg-amber-500/10 flex items-center justify-center">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h2 class="text-base font-semibold text-white">案件 #2024-001 · 金融欺诈案</h2>
+              <span class="badge badge-amber">审理中</span>
+            </div>
+            <p class="text-xs text-slate-500 mt-1">主办律师：张律师 · 立案日期：2024-12-01 · 涉案金额：¥2,340万</p>
+          </div>
+        </div>
+        <div class="ml-auto flex items-center gap-2">
+          <button class="btn-secondary text-xs">案件详情</button>
+          <button class="btn-secondary text-xs">时间线</button>
+        </div>
+      </div>
+
+      <div class="flex gap-6 h-[calc(100vh-10.5rem)]">
+        <!-- Case Chat Area -->
+        <div class="flex-1 card flex flex-col">
+          <div class="p-4 border-b border-slate-700/50">
+            <h3 class="text-sm font-semibold text-white">分析对话</h3>
+            <p class="text-xs text-slate-500">基于本案所有源料、图谱、本体进行 AI 分析</p>
+          </div>
+
+          <!-- Chat Area -->
+          <div class="flex-1 p-6 overflow-y-auto space-y-4">
+            <!-- AI intro -->
+            <div class="chat-bubble-ai">
+              <p class="mb-2">您好，我是本案 AI 分析助手。基于已上传的 <strong class="text-white">12 份源料</strong> 和 <strong class="text-white">328 个实体</strong>，我可以协助：</p>
+              <ul class="text-xs text-slate-400 space-y-1 mt-2">
+                <li>• 梳理案件事实链条与时间线</li>
+                <li>• 分析证据关联性与薄弱点</li>
+                <li>• 检索相关法规、判例与先例</li>
+                <li>• 生成法律文书初稿或质证提纲</li>
+                <li>• 基于图谱定位涉案人员/机构/资金流向</li>
+              </ul>
+            </div>
+
+            <!-- User -->
+            <div class="chat-bubble-user ml-auto text-right">
+              <p>请梳理一下本案的核心事实链条</p>
+            </div>
+
+            <!-- AI reply -->
+            <div class="chat-bubble-ai">
+              <p class="mb-3">根据图谱与源料分析，本案核心事实链条如下：</p>
+
+              <!-- Timeline -->
+              <div class="rounded-lg bg-surface-dark p-4 space-y-3">
+                <div class="text-xs font-medium text-slate-400 mb-2">时间线（由源料自动提取）</div>
+
+                <div class="flex gap-3">
+                  <div class="flex flex-col items-center pt-0.5">
+                    <div class="w-2.5 h-2.5 rounded-full bg-primary-500"></div>
+                    <div class="w-0.5 h-8 bg-slate-700"></div>
+                  </div>
+                  <div class="flex-1 pb-2">
+                    <div class="flex items-center gap-2">
+                      <span class="text-xs text-slate-500">2024-06</span>
+                      <span class="text-sm text-white">涉案账户异常交易被风控系统标记</span>
+                    </div>
+                    <div class="text-xs text-slate-500 mt-0.5">来源：风控日志.xlsx → 报告A</div>
+                  </div>
+                </div>
+
+                <div class="flex gap-3">
+                  <div class="flex flex-col items-center pt-0.5">
+                    <div class="w-2.5 h-2.5 rounded-full bg-primary-500"></div>
+                    <div class="w-0.5 h-8 bg-slate-700"></div>
+                  </div>
+                  <div class="flex-1 pb-2">
+                    <div class="flex items-center gap-2">
+                      <span class="text-xs text-slate-500">2024-08</span>
+                      <span class="text-sm text-white">资金通过三层嵌套结构转出至境外</span>
+                    </div>
+                    <div class="text-xs text-slate-500 mt-0.5">来源：资金流水表.xlsx · 关联实体：3家壳公司</div>
+                  </div>
+                </div>
+
+                <div class="flex gap-3">
+                  <div class="flex flex-col items-center pt-0.5">
+                    <div class="w-2.5 h-2.5 rounded-full bg-amber-400"></div>
+                    <div class="w-0.5 h-8 bg-slate-700"></div>
+                  </div>
+                  <div class="flex-1 pb-2">
+                    <div class="flex items-center gap-2">
+                      <span class="text-xs text-slate-500">2024-10</span>
+                      <span class="text-sm text-white">受害人报案立案</span>
+                    </div>
+                    <div class="text-xs text-slate-500 mt-0.5">来源：报案记录.docx</div>
+                  </div>
+                </div>
+
+                <div class="flex gap-3">
+                  <div class="flex flex-col items-center pt-0.5">
+                    <div class="w-2.5 h-2.5 rounded-full bg-amber-400"></div>
+                  </div>
+                  <div class="flex-1">
+                    <div class="flex items-center gap-2">
+                      <span class="text-xs text-slate-500">2024-12</span>
+                      <span class="text-sm text-white">本案进入审理阶段 <span class="badge badge-amber">当前</span></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Traceability -->
+              <div class="mt-3 rounded-lg border border-accent-500/20 bg-accent-500/5 p-3">
+                <div class="flex items-center gap-2 mb-1.5">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 29l5-3 5 3-5-3-5 3z"/><path d="M10 22l5-3 5 3-5-3-5 3z"/><path d="M10 15l5-3 5 3-5-3-5 3z"/></svg>
+                  <span class="text-xs font-medium text-accent-500">溯源 — 每个节点均有据可查</span>
+                </div>
+                <p class="text-xs text-slate-400">以上时间线共引用 <span class="text-white font-mono">5</span> 份源料、<span class="text-white font-mono">12</span> 个图谱实体，全部标注来源位置。</p>
+              </div>
+
+              <p class="mt-3 text-xs text-slate-500">是否需要我继续分析资金流向图谱，或生成质证提纲？</p>
+            </div>
+          </div>
+
+          <!-- Input -->
+          <div class="p-4 border-t border-slate-700/50">
+            <div class="flex gap-2">
+              <input type="text" placeholder="向案件 AI 提问…" class="flex-1 text-sm">
+              <button class="btn-primary !px-3">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+              </button>
+            </div>
+            <div class="flex gap-2 mt-2">
+              <button class="btn-secondary text-xs flex-1">生成质证提纲</button>
+              <button class="btn-secondary text-xs flex-1">分析资金流向</button>
+              <button class="btn-secondary text-xs flex-1">检索类似判例</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Case Side Panel -->
+        <div class="w-72 space-y-4 shrink-0">
+          <!-- Case Entities -->
+          <div class="card p-4">
+            <div class="text-sm font-semibold text-white mb-3">涉案实体</div>
+            <div class="space-y-2">
+              <div class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2">
+                <span class="badge-dot bg-red-400"></span>
+                <span class="text-xs text-slate-300">被告人 A（法定代表人）</span>
+              </div>
+              <div class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2">
+                <span class="badge-dot bg-slate-400"></span>
+                <span class="text-xs text-slate-300">涉案公司甲</span>
+              </div>
+              <div class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2">
+                <span class="badge-dot bg-slate-400"></span>
+                <span class="text-xs text-slate-300">涉案公司乙（壳公司）</span>
+              </div>
+              <div class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2">
+                <span class="badge-dot bg-amber-400"></span>
+                <span class="text-xs text-slate-300">境外收款账户</span>
+              </div>
+              <div class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2">
+                <span class="badge-dot bg-accent-500"></span>
+                <span class="text-xs text-slate-300">受害人（原告）</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Evidence Status -->
+          <div class="card p-4">
+            <div class="text-sm font-semibold text-white mb-3">证据状态</div>
+            <div class="space-y-2.5 text-xs">
+              <div>
+                <div class="flex justify-between mb-1"><span class="text-slate-400">已上传源料</span><span class="text-white font-mono">12 / 15</span></div>
+                <div class="h-1.5 rounded-full bg-slate-700"><div class="h-full rounded-full bg-primary-500" style="width:80%"></div></div>
+              </div>
+              <div>
+                <div class="flex justify-between mb-1"><span class="text-slate-400">AI 分析中</span><span class="text-white font-mono">7 / 12</span></div>
+                <div class="h-1.5 rounded-full bg-slate-700"><div class="h-full rounded-full bg-accent-500" style="width:58%"></div></div>
+              </div>
+              <div>
+                <div class="flex justify-between mb-1"><span class="text-slate-400">图谱覆盖</span><span class="text-white font-mono">328 实体</span></div>
+                <div class="h-1.5 rounded-full bg-slate-700"><div class="h-full rounded-full bg-purple-500" style="width:87%"></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========== KANBAN MODULE ========== -->
+    <div class="module-content fade-in" data-module-content="kanban">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <h2 class="text-base font-semibold text-white">看板</h2>
+          <p class="text-xs text-slate-500 mt-1">按案件状态分泳道管理，点击案件卡片进入案件详情</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <select class="text-xs rounded-lg px-3 py-1.5 bg-surface-input border border-slate-600">
+            <option>全部案件</option>
+            <option>金融欺诈案</option>
+            <option>合同纠纷案</option>
+            <option>知识产权案</option>
+            <option>劳动争议案</option>
+          </select>
+          <button class="btn-primary text-xs flex items-center gap-1.5">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+            新建案件
+          </button>
+        </div>
+      </div>
+
+      <!-- Kanban Stats -->
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
+        <div class="card p-3 text-center">
+          <div class="text-lg font-bold text-white">6</div>
+          <div class="text-xs text-slate-500 mt-0.5">案件总数</div>
+        </div>
+        <div class="card p-3 text-center">
+          <div class="text-lg font-bold text-amber-400">2</div>
+          <div class="text-xs text-slate-500 mt-0.5">审理中</div>
+        </div>
+        <div class="card p-3 text-center">
+          <div class="text-lg font-bold text-blue-400">1</div>
+          <div class="text-xs text-slate-500 mt-0.5">调查中</div>
+        </div>
+        <div class="card p-3 text-center">
+          <div class="text-lg font-bold text-accent-500">1</div>
+          <div class="text-xs text-slate-500 mt-0.5">已结案</div>
+        </div>
+      </div>
+
+      <!-- Kanban Column Lanes: top row = status headers, each status one column lane -->
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
+
+        <!-- Lane: 待立案 -->
+        <div class="flex flex-col min-h-[120px]">
+          <div class="flex items-center gap-2 mb-3 px-1">
+            <span class="badge-dot bg-slate-500"></span>
+            <span class="text-sm font-medium text-slate-300">待立案</span>
+            <span class="text-xs text-slate-600">2</span>
+          </div>
+          <div class="flex-1 space-y-3">
+            <!-- Case Card 1 -->
+            <div class="card card-hover p-3 cursor-pointer" onclick="openCase('2024-018', '建设工程合同纠纷')">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs text-slate-500">2024-018</span>
+                <span class="badge badge-slate">待补材料</span>
+              </div>
+              <div class="text-sm font-medium text-white mb-1">建设工程合同纠纷</div>
+              <div class="text-xs text-slate-500">涉案 ¥860万 · 张律师</div>
+              <div class="mt-2 flex items-center justify-between text-xs">
+                <span class="text-slate-600">截止 2025-01-15</span>
+                <span class="text-slate-600">上传 4/8</span>
+              </div>
+            </div>
+            <!-- Case Card 2 -->
+            <div class="card card-hover p-3 cursor-pointer" onclick="openCase('2024-019', '劳动争议集体仲裁')">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs text-slate-500">2024-019</span>
+                <span class="badge badge-green">材料齐全</span>
+              </div>
+              <div class="text-sm font-medium text-white mb-1">劳动争议集体仲裁</div>
+              <div class="text-xs text-slate-500">涉案 ¥120万 · 李律师</div>
+              <div class="mt-2 flex items-center justify-between text-xs">
+                <span class="text-slate-600">截止 2025-01-20</span>
+                <span class="text-slate-600">上传 8/8</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Lane: 调查中 -->
+        <div class="flex flex-col min-h-[120px]">
+          <div class="flex items-center gap-2 mb-3 px-1">
+            <span class="badge-dot bg-blue-500"></span>
+            <span class="text-sm font-medium text-blue-300">调查中</span>
+            <span class="text-xs text-slate-600">1</span>
+          </div>
+          <div class="flex-1 space-y-3">
+            <!-- Case Card 3 -->
+            <div class="card card-hover p-3 cursor-pointer" onclick="openCase('2024-020', '商标侵权系列案')">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs text-slate-500">2024-020</span>
+                <span class="badge badge-blue">图谱构建中</span>
+              </div>
+              <div class="text-sm font-medium text-white mb-1">商标侵权系列案</div>
+              <div class="text-xs text-slate-500">涉案 ¥340万 · 王律师</div>
+              <div class="mt-2 flex items-center justify-between text-xs">
+                <span class="text-slate-600">截止 2025-02-01</span>
+                <span class="text-slate-600">AI 分析 62%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Lane: 审理中 -->
+        <div class="flex flex-col min-h-[120px]">
+          <div class="flex items-center gap-2 mb-3 px-1">
+            <span class="badge-dot bg-amber-500"></span>
+            <span class="text-sm font-medium text-amber-300">审理中</span>
+            <span class="text-xs text-slate-600">2</span>
+          </div>
+          <div class="flex-1 space-y-3">
+            <!-- Case Card 4 -->
+            <div class="card card-hover p-3 cursor-pointer" onclick="openCase('2024-001', '金融欺诈案')">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs text-slate-500">2024-001</span>
+                <span class="badge badge-amber">二次开庭</span>
+              </div>
+              <div class="text-sm font-medium text-white mb-1">金融欺诈案</div>
+              <div class="text-xs text-slate-500">涉案 ¥2,340万 · 张律师</div>
+              <div class="mt-2 flex items-center justify-between text-xs">
+                <span class="text-slate-600">截止 2025-01-08</span>
+                <span class="text-slate-600">AI 分析 58%</span>
+              </div>
+            </div>
+            <!-- Case Card 5 -->
+            <div class="card card-hover p-3 cursor-pointer" onclick="openCase('2024-015', '专利无效宣告')">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs text-slate-500">2024-015</span>
+                <span class="badge badge-amber">质证准备</span>
+              </div>
+              <div class="text-sm font-medium text-white mb-1">专利无效宣告</div>
+              <div class="text-xs text-slate-500">涉案 ¥1,200万 · 陈律师</div>
+              <div class="mt-2 flex items-center justify-between text-xs">
+                <span class="text-slate-600">截止 2025-01-10</span>
+                <span class="text-slate-600">AI 分析 74%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Lane: 已结案 -->
+        <div class="flex flex-col min-h-[120px]">
+          <div class="flex items-center gap-2 mb-3 px-1">
+            <span class="badge-dot bg-accent-500"></span>
+            <span class="text-sm font-medium text-accent-400">已结案</span>
+            <span class="text-xs text-slate-600">1</span>
+          </div>
+          <div class="flex-1 space-y-3">
+            <!-- Case Card 6 -->
+            <div class="card p-3 opacity-80 cursor-pointer" onclick="openCase('2024-008', '股权转让纠纷')">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs text-slate-500">2024-008</span>
+                <span class="badge badge-green">已归档</span>
+              </div>
+              <div class="text-sm font-medium text-white mb-1">股权转让纠纷</div>
+              <div class="text-xs text-slate-500">涉案 ¥560万 · 刘律师</div>
+              <div class="mt-2 flex items-center justify-between text-xs">
+                <span class="text-slate-600">结案 2024-12-20</span>
+                <span class="text-slate-600">归档 12 份</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ========== SEARCH MODULE ========== -->
+    <div class="module-content hidden fade-in" data-module-content="search">
+      <!-- Search Bar -->
+      <div class="max-w-3xl mx-auto mb-6">
+        <div class="relative">
+          <svg class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" placeholder="搜索知识库…" class="w-full pl-12 pr-4 py-3 text-base rounded-xl bg-surface-input border border-slate-600 focus:border-primary-500" style="height:48px;">
+          <button class="absolute right-2 top-1/2 -translate-y-1/2 btn-primary text-xs">搜索</button>
+        </div>
+      </div>
+
+      <!-- Search Filters -->
+      <div class="flex items-center gap-3 mb-6 flex-wrap">
+        <div class="flex items-center gap-2">
+          <span class="text-xs text-slate-500">来源：</span>
+          <select class="text-xs rounded-lg px-3 py-1.5 bg-surface-input border border-slate-600">
+            <option>全部</option>
+            <option>RAW</option>
+            <option>Markdown</option>
+            <option>OKF</option>
+          </select>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-xs text-slate-500">源料：</span>
+          <select class="text-xs rounded-lg px-3 py-1.5 bg-surface-input border border-slate-600">
+            <option>全部文件</option>
+            <option>2024年金融行业分析报告.pdf</option>
+            <option>API接口文档.docx</option>
+          </select>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-xs text-slate-500">类型：</span>
+          <select class="text-xs rounded-lg px-3 py-1.5 bg-surface-input border border-slate-600">
+            <option>全部</option>
+            <option>实体</option>
+            <option>关系</option>
+            <option>知识片段</option>
+          </select>
+        </div>
+        <div class="ml-auto flex items-center gap-2">
+          <span class="badge badge-slate">溯源模式</span>
+          <label class="relative inline-flex items-center cursor-pointer">
+            <input type="checkbox" class="sr-only peer" checked>
+            <div class="w-9 h-5 bg-slate-700 rounded-full peer peer-checked:bg-primary-600 transition-colors after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-full"></div>
+          </label>
+        </div>
+      </div>
+
+      <!-- Results with Traceability -->
+      <div class="space-y-4">
+        <!-- Result 1 -->
+        <div class="card p-5">
+          <div class="flex items-start gap-4">
+            <div class="w-10 h-10 rounded-lg bg-primary-500/10 flex items-center justify-center shrink-0">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            </div>
+            <div class="flex-1">
+              <div class="flex items-center gap-2 mb-1">
+                <h3 class="text-sm font-semibold text-white">2024年中国金融行业呈现稳健增长态势</h3>
+                <span class="badge badge-green">高置信度</span>
+              </div>
+              <p class="text-sm text-slate-400 leading-relaxed">银行、保险、证券三大子行业均实现正增长，数字化转型成为核心竞争力。头部机构已通过AI技术实现风控、客服、运营的全流程智能化...</p>
+
+              <!-- Traceability -->
+              <div class="mt-3 pt-3 border-t border-slate-700/50">
+                <div class="flex items-center gap-2 mb-2">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 29l5-3 5 3-5-3-5 3z"/><path d="M10 22l5-3 5 3-5-3-5 3z"/><path d="M10 15l5-3 5 3-5-3-5 3z"/></svg>
+                  <span class="text-xs font-medium text-accent-500">溯源信息</span>
+                </div>
+                <div class="flex items-center gap-2 text-xs text-slate-500">
+                  <span>源文件：<span class="text-slate-300">2024年金融行业分析报告.pdf → 第三章</span></span>
+                  <span class="text-slate-700">|</span>
+                  <span>引用片段：<span class="text-slate-300 font-mono">chunk-23</span></span>
+                  <span class="text-slate-700">|</span>
+                  <span>相关性：<span class="text-accent-500">0.94</span></span>
+                </div>
+              </div>
+
+              <!-- Metadata -->
+              <div class="mt-2 flex items-center gap-3 text-xs text-slate-600">
+                <span>📄 2024年金融行业分析报告.pdf</span>
+                <span>⏱ 检索耗时 120ms</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Result 2 -->
+        <div class="card p-5">
+          <div class="flex items-start gap-4">
+            <div class="w-10 h-10 rounded-lg bg-accent-500/10 flex items-center justify-center shrink-0">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>
+            </div>
+            <div class="flex-1">
+              <div class="flex items-center gap-2 mb-1">
+                <h3 class="text-sm font-semibold text-white">API接口文档包含12个核心端点</h3>
+                <span class="badge badge-amber">中置信度</span>
+              </div>
+              <p class="text-sm text-slate-400 leading-relaxed">文档详细列出了用户认证、数据查询、交易处理等模块的API定义，支持RESTful和GraphQL两种调用方式...</p>
+
+              <!-- Traceability -->
+              <div class="mt-3 pt-3 border-t border-slate-700/50">
+                <div class="flex items-center gap-2 mb-2">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 29l5-3 5 3-5-3-5 3z"/><path d="M10 22l5-3 5 3-5-3-5 3z"/><path d="M10 15l5-3 5 3-5-3-5 3z"/></svg>
+                  <span class="text-xs font-medium text-accent-500">溯源信息</span>
+                </div>
+                <div class="flex items-center gap-2 text-xs text-slate-500">
+                  <span>源文件：<span class="text-slate-300">API接口文档.docx → 第2节</span></span>
+                  <span class="text-slate-700">|</span>
+                  <span>引用片段：<span class="text-slate-300 font-mono">chunk-07</span></span>
+                  <span class="text-slate-700">|</span>
+                  <span>相关性：<span class="text-accent-500">0.87</span></span>
+                </div>
+              </div>
+
+              <div class="mt-2 flex items-center gap-3 text-xs text-slate-600">
+                <span>📄 API接口文档.docx</span>
+                <span>⏱ 检索耗时 95ms</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Result 3 -->
+        <div class="card p-5">
+          <div class="flex items-start gap-4">
+            <div class="w-10 h-10 rounded-lg bg-purple-500/10 flex items-center justify-center shrink-0">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#c084fc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a3 3 0 013-3h6"/><path d="M18 9v6a3 3 0 01-3 3h-6"/></svg>
+            </div>
+            <div class="flex-1">
+              <div class="flex items-center gap-2 mb-1">
+                <h3 class="text-sm font-semibold text-white">数据模型说明包含28个核心表结构</h3>
+                <span class="badge badge-green">高置信度</span>
+              </div>
+              <p class="text-sm text-slate-400 leading-relaxed">文档定义了金融数据仓库的ER模型，涵盖客户、交易、风控三大域共28张核心表，支持OLAP分析...</p>
+
+              <!-- Traceability -->
+              <div class="mt-3 pt-3 border-t border-slate-700/50">
+                <div class="flex items-center gap-2 mb-2">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 29l5-3 5 3-5-3-5 3z"/><path d="M10 22l5-3 5 3-5-3-5 3z"/><path d="M10 15l5-3 5 3-5-3-5 3z"/></svg>
+                  <span class="text-xs font-medium text-accent-500">溯源信息</span>
+                </div>
+                <div class="flex items-center gap-2 text-xs text-slate-500">
+                  <span>源文件：<span class="text-slate-300">数据模型说明.xlsx → Sheet1</span></span>
+                  <span class="text-slate-700">|</span>
+                  <span>引用碎片：<span class="text-slate-300 font-mono">chunk-31</span></span>
+                  <span class="text-slate-700">|</span>
+                  <span>相关性：<span class="text-accent-500">0.91</span></span>
+                </div>
+              </div>
+
+              <div class="mt-2 flex items-center gap-3 text-xs text-slate-600">
+                <span>📄 数据模型说明.xlsx</span>
+                <span>⏱ 检索耗时 110ms</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- No hallucination badge -->
+        <div class="card p-4 flex items-center gap-3 bg-surface-dark">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          <div>
+            <div class="text-xs font-medium text-accent-500">溯源验证通过 — 所有结果均附带来源引用</div>
+            <div class="text-xs text-slate-500 mt-0.5">共 3 条结果，均已标注原始文件和引用片段位置</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========== SETTINGS MODULE ========== -->
+    <div class="module-content hidden fade-in" data-module-content="config">
+      <div class="max-w-4xl mx-auto">
+        <div class="flex items-center justify-between mb-6">
+          <h2 class="text-base font-semibold text-white">设置</h2>
+          <div class="flex items-center gap-2">
+            <button class="btn-secondary text-xs">恢复默认</button>
+            <button class="btn-primary text-xs">保存设置</button>
+          </div>
+        </div>
+
+        <!-- Settings Tabs -->
+        <div class="flex items-center gap-1 border-b border-slate-700/50 mb-6">
+          <button class="tab-btn active px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-400" data-setting-tab="llm">
+            <span class="flex items-center gap-2">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+              LLM 配置
+            </span>
+          </button>
+          <button class="tab-btn px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-400" data-setting-tab="members">
+            <span class="flex items-center gap-2">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
+              人员管理
+            </span>
+          </button>
+          <button class="tab-btn px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-400" data-setting-tab="permissions">
+            <span class="flex items-center gap-2">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              权限配置
+            </span>
+          </button>
+          <button class="tab-btn px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-400" data-setting-tab="cases">
+            <span class="flex items-center gap-2">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+              案件管理
+            </span>
+          </button>
+        </div>
+
+        <!-- LLM Config Tab -->
+        <div class="setting-tab-content" data-setting-tab-content="llm">
+          <div class="space-y-6">
+            <!-- Embedding Config -->
+            <div class="card p-6">
+              <div class="flex items-center gap-3 mb-5">
+                <div class="w-10 h-10 rounded-lg bg-primary-500/10 flex items-center justify-center">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+                </div>
+                <div>
+                  <h3 class="text-sm font-semibold text-white">Embedding 模型</h3>
+                  <p class="text-xs text-slate-500">用于向量化文档和查询，支持多种提供商</p>
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-4">
+                <div>
+                  <label class="text-xs text-slate-500 block mb-1">提供商</label>
+                  <select class="w-full text-sm">
+                    <option>OpenAI</option>
+                    <option>Azure OpenAI</option>
+                    <option>本地模型 (Ollama)</option>
+                    <option>自定义</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="text-xs text-slate-500 block mb-1">模型名称</label>
+                  <select class="w-full text-sm">
+                    <option>text-embedding-ada-002</option>
+                    <option>text-embedding-3-small</option>
+                    <option>text-embedding-3-large</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="text-xs text-slate-500 block mb-1">API Key</label>
+                  <input type="password" placeholder="sk-..." class="w-full text-sm font-mono">
+                </div>
+                <div>
+                  <label class="text-xs text-slate-500 block mb-1">API Base URL</label>
+                  <input type="text" placeholder="https://api.openai.com/v1" class="w-full text-sm">
+                </div>
+                <div>
+                  <label class="text-xs text-slate-500 block mb-1">向量维度</label>
+                  <input type="number" placeholder="1536" class="w-full text-sm">
+                </div>
+                <div>
+                  <label class="text-xs text-slate-500 block mb-1">Batch Size</label>
+                  <input type="number" placeholder="32" class="w-full text-sm">
+                </div>
+              </div>
+            </div>
+
+            <!-- LLM Config -->
+            <div class="card p-6">
+              <div class="flex items-center gap-3 mb-5">
+                <div class="w-10 h-10 rounded-lg bg-accent-500/10 flex items-center justify-center">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 00-3 3v1a3 3 0 006 0V5a3 3 0 00-3-3z"/><path d="M19 10v0a7 7 0 01-14 0v0"/><path d="M12 17v5"/></svg>
+                </div>
+                <div>
+                  <h3 class="text-sm font-semibold text-white">LLM 对话模型</h3>
+                  <p class="text-xs text-slate-500">用于图谱生成、OKF 转换和 AI 对话</p>
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-4">
+                <div>
+                  <label class="text-xs text-slate-500 block mb-1">提供商</label>
+                  <select class="w-full text-sm">
+                    <option>OpenAI</option>
+                    <option>Azure OpenAI</option>
+                    <option>Anthropic</option>
+                    <option>本地模型 (Ollama)</option>
+                    <option>自定义网关</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="text-xs text-slate-500 block mb-1">模型名称</label>
+                  <select class="w-full text-sm">
+                    <option selected>gpt-4o</option>
+                    <option>gpt-4o-mini</option>
+                    <option>gpt-4-turbo</option>
+                    <option>claude-3-5-sonnet</option>
+                    <option>claude-3-opus</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="text-xs text-slate-500 block mb-1">API Key</label>
+                  <input type="password" placeholder="sk-..." class="w-full text-sm font-mono">
+                </div>
+                <div>
+                  <label class="text-xs text-slate-500 block mb-1">API Base URL</label>
+                  <input type="text" placeholder="https://api.openai.com/v1" class="w-full text-sm">
+                </div>
+                <div>
+                  <label class="text-xs text-slate-500 block mb-1">Temperature</label>
+                  <input type="number" step="0.1" min="0" max="2" value="0.7" class="w-full text-sm">
+                </div>
+                <div>
+                  <label class="text-xs text-slate-500 block mb-1">Max Tokens</label>
+                  <input type="number" placeholder="4096" class="w-full text-sm">
+                </div>
+              </div>
+            </div>
+
+            <!-- Advanced Settings -->
+            <div class="card p-6">
+              <div class="flex items-center gap-3 mb-5">
+                <div class="w-10 h-10 rounded-lg bg-purple-500/10 flex items-center justify-center">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#c084fc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+                </div>
+                <div>
+                  <h3 class="text-sm font-semibold text-white">高级设置</h3>
+                  <p class="text-xs text-slate-500">检索参数、图谱构建策略等</p>
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-4">
+                <div>
+                  <label class="text-xs text-slate-500 block mb-1">Top-K 检索数量</label>
+                  <input type="number" value="60" class="w-full text-sm">
+                </div>
+                <div>
+                  <label class="text-xs text-slate-500 block mb-1">Chunk Size</label>
+                  <input type="number" value="1200" class="w-full text-sm">
+                </div>
+                <div>
+                  <label class="text-xs text-slate-500 block mb-1">Chunk Overlap</label>
+                  <input type="number" value="100" class="w-full text-sm">
+                </div>
+                <div>
+                  <label class="text-xs text-slate-500 block mb-1">图谱最大深度</label>
+                  <input type="number" value="3" class="w-full text-sm">
+                </div>
+                <div>
+                  <label class="text-xs text-slate-500 block mb-1">向量检索后端</label>
+                  <select class="w-full text-sm">
+                    <option>Chroma</option>
+                    <option>NanoVectorDB</option>
+                    <option>Milvus</option>
+                    <option>Qdrant</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="text-xs text-slate-500 block mb-1">图存储后端</label>
+                  <select class="w-full text-sm">
+                    <option>Neo4j</option>
+                    <option>NetworkX</option>
+                    <option>Memgraph</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Connection Test -->
+            <div class="card p-6">
+              <h3 class="text-sm font-semibold text-white mb-4">连接测试</h3>
+              <div class="grid grid-cols-2 gap-4">
+                <div class="rounded-lg bg-surface-dark p-4">
+                  <div class="flex items-center justify-between mb-2">
+                    <span class="text-sm text-white">Embedding 连接</span>
+                    <span class="badge badge-green">✓ 已连接</span>
+                  </div>
+                  <div class="text-xs text-slate-500">延迟 45ms · 1536 维向量</div>
+                  <button class="btn-secondary text-xs mt-3">重新测试</button>
+                </div>
+                <div class="rounded-lg bg-surface-dark p-4">
+                  <div class="flex items-center justify-between mb-2">
+                    <span class="text-sm text-white">LLM 连接</span>
+                    <span class="badge badge-green">✓ 已连接</span>
+                  </div>
+                  <div class="text-xs text-slate-500">延迟 230ms · gpt-4o</div>
+                  <button class="btn-secondary text-xs mt-3">重新测试</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Members Tab -->
+        <div class="setting-tab-content hidden" data-setting-tab-content="members">
+          <div class="flex items-center justify-between mb-4">
+            <div class="text-sm text-slate-400">管理平台用户和律师团队</div>
+            <button class="btn-primary text-xs flex items-center gap-1.5">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+              添加成员
+            </button>
+          </div>
+          <div class="space-y-3">
+            <div class="card p-4 flex items-center gap-4">
+              <div class="w-10 h-10 rounded-full bg-primary-500/20 flex items-center justify-center shrink-0">
+                <span class="text-sm font-medium text-primary-400">张</span>
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-medium text-white">张律师</span>
+                  <span class="badge badge-blue">主办律师</span>
+                </div>
+                <div class="text-xs text-slate-500 mt-0.5">zhang@lawfirm.com · 3 个案件</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="badge badge-green">在线</span>
+                <button class="btn-secondary !p-2" title="编辑"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
+              </div>
+            </div>
+            <div class="card p-4 flex items-center gap-4">
+              <div class="w-10 h-10 rounded-full bg-accent-500/20 flex items-center justify-center shrink-0">
+                <span class="text-sm font-medium text-accent-400">李</span>
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-medium text-white">李律师</span>
+                  <span class="badge badge-slate">协办律师</span>
+                </div>
+                <div class="text-xs text-slate-500 mt-0.5">li@lawfirm.com · 1 个案件</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="badge badge-slate">离线</span>
+                <button class="btn-secondary !p-2" title="编辑"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
+              </div>
+            </div>
+            <div class="card p-4 flex items-center gap-4">
+              <div class="w-10 h-10 rounded-full bg-purple-500/20 flex items-center justify-center shrink-0">
+                <span class="text-sm font-medium text-purple-400">王</span>
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-medium text-white">王律师</span>
+                  <span class="badge badge-slate">协办律师</span>
+                </div>
+                <div class="text-xs text-slate-500 mt-0.5">wang@lawfirm.com · 1 个案件</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="badge badge-green">在线</span>
+                <button class="btn-secondary !p-2" title="编辑"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
+              </div>
+            </div>
+            <div class="card p-4 flex items-center gap-4">
+              <div class="w-10 h-10 rounded-full bg-amber-500/20 flex items-center justify-center shrink-0">
+                <span class="text-sm font-medium text-amber-400">陈</span>
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-medium text-white">陈律师</span>
+                  <span class="badge badge-slate">协办律师</span>
+                </div>
+                <div class="text-xs text-slate-500 mt-0.5">chen@lawfirm.com · 1 个案件</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="badge badge-slate">离线</span>
+                <button class="btn-secondary !p-2" title="编辑"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Permissions Tab -->
+        <div class="setting-tab-content hidden" data-setting-tab-content="permissions">
+          <div class="text-sm text-slate-400 mb-4">配置不同角色的权限范围</div>
+          <div class="space-y-4">
+            <!-- Role: 管理员 -->
+            <div class="card p-5">
+              <div class="flex items-center justify-between mb-4">
+                <div class="flex items-center gap-3">
+                  <div class="w-10 h-10 rounded-lg bg-primary-500/10 flex items-center justify-center">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                  </div>
+                  <div>
+                    <h3 class="text-sm font-semibold text-white">管理员</h3>
+                    <p class="text-xs text-slate-500">拥有平台全部权限</p>
+                  </div>
+                </div>
+                <span class="badge badge-blue">2 人</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <label class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2"><input type="checkbox" checked class="rounded border-slate-600 bg-slate-700">源料管理</label>
+                <label class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2"><input type="checkbox" checked class="rounded border-slate-600 bg-slate-700">图谱</label>
+                <label class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2"><input type="checkbox" checked class="rounded border-slate-600 bg-slate-700">分析</label>
+                <label class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2"><input type="checkbox" checked class="rounded border-slate-600 bg-slate-700">智能检索</label>
+                <label class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2"><input type="checkbox" checked class="rounded border-slate-600 bg-slate-700">看板管理</label>
+                <label class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2"><input type="checkbox" checked class="rounded border-slate-600 bg-slate-700">设置</label>
+              </div>
+            </div>
+            <!-- Role: 主办律师 -->
+            <div class="card p-5">
+              <div class="flex items-center justify-between mb-4">
+                <div class="flex items-center gap-3">
+                  <div class="w-10 h-10 rounded-lg bg-accent-500/10 flex items-center justify-center">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
+                  </div>
+                  <div>
+                    <h3 class="text-sm font-semibold text-white">主办律师</h3>
+                    <p class="text-xs text-slate-500">可管理所辖案件的全部内容</p>
+                  </div>
+                </div>
+                <span class="badge badge-green">4 人</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <label class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2"><input type="checkbox" checked class="rounded border-slate-600 bg-slate-700">源料管理</label>
+                <label class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2"><input type="checkbox" checked class="rounded border-slate-600 bg-slate-700">图谱</label>
+                <label class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2"><input type="checkbox" checked class="rounded border-slate-600 bg-slate-700">分析</label>
+                <label class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2"><input type="checkbox" checked class="rounded border-slate-600 bg-slate-700">智能检索</label>
+                <label class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2"><input type="checkbox" checked class="rounded border-slate-600 bg-slate-700">看板管理</label>
+                <label class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2"><input type="checkbox" class="rounded border-slate-600 bg-slate-700">设置</label>
+              </div>
+            </div>
+            <!-- Role: 协办律师 -->
+            <div class="card p-5">
+              <div class="flex items-center justify-between mb-4">
+                <div class="flex items-center gap-3">
+                  <div class="w-10 h-10 rounded-lg bg-purple-500/10 flex items-center justify-center">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#c084fc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6"/><path d="M23 11h-6"/></svg>
+                  </div>
+                  <div>
+                    <h3 class="text-sm font-semibold text-white">协办律师</h3>
+                    <p class="text-xs text-slate-500">可查看和编辑被分配案件的资料</p>
+                  </div>
+                </div>
+                <span class="badge badge-purple">3 人</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <label class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2"><input type="checkbox" class="rounded border-slate-600 bg-slate-700">源料管理</label>
+                <label class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2"><input type="checkbox" class="rounded border-slate-600 bg-slate-700">图谱</label>
+                <label class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2"><input type="checkbox" checked class="rounded border-slate-600 bg-slate-700">分析</label>
+                <label class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2"><input type="checkbox" checked class="rounded border-slate-600 bg-slate-700">智能检索</label>
+                <label class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2"><input type="checkbox" class="rounded border-slate-600 bg-slate-700">看板管理</label>
+                <label class="flex items-center gap-2 rounded-lg bg-surface-dark px-3 py-2"><input type="checkbox" class="rounded border-slate-600 bg-slate-700">设置</label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Cases Tab -->
+        <div class="setting-tab-content hidden" data-setting-tab-content="cases">
+          <div class="flex items-center justify-between mb-4">
+            <div class="text-sm text-slate-400">管理平台上的案件信息</div>
+            <button class="btn-primary text-xs flex items-center gap-1.5">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+              新建案件
+            </button>
+          </div>
+          <div class="space-y-3">
+            <div class="card p-4 flex items-center gap-4">
+              <div class="w-10 h-10 rounded-lg bg-amber-500/10 flex items-center justify-center shrink-0">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-medium text-white">案件 #2024-001 · 金融欺诈案</span>
+                  <span class="badge badge-amber">审理中</span>
+                </div>
+                <div class="text-xs text-slate-500 mt-0.5">主办：张律师 · 立案：2024-12-01 · 涉案 ¥2,340万</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button class="btn-secondary text-xs">查看</button>
+                <button class="btn-secondary !p-2" title="编辑"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
+              </div>
+            </div>
+            <div class="card p-4 flex items-center gap-4">
+              <div class="w-10 h-10 rounded-lg bg-amber-500/10 flex items-center justify-center shrink-0">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-medium text-white">案件 #2024-015 · 专利无效宣告</span>
+                  <span class="badge badge-amber">审理中</span>
+                </div>
+                <div class="text-xs text-slate-500 mt-0.5">主办：陈律师 · 立案：2024-11-15 · 涉案 ¥1,200万</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button class="btn-secondary text-xs">查看</button>
+                <button class="btn-secondary !p-2" title="编辑"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
+              </div>
+            </div>
+            <div class="card p-4 flex items-center gap-4">
+              <div class="w-10 h-10 rounded-lg bg-blue-500/10 flex items-center justify-center shrink-0">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-medium text-white">案件 #2024-020 · 商标侵权系列案</span>
+                  <span class="badge badge-blue">调查中</span>
+                </div>
+                <div class="text-xs text-slate-500 mt-0.5">主办：王律师 · 立案：2024-12-10 · 涉案 ¥340万</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button class="btn-secondary text-xs">查看</button>
+                <button class="btn-secondary !p-2" title="编辑"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
+              </div>
+            </div>
+            <div class="card p-4 flex items-center gap-4">
+              <div class="w-10 h-10 rounded-lg bg-accent-500/10 flex items-center justify-center shrink-0">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-medium text-white">案件 #2024-008 · 股权转让纠纷</span>
+                  <span class="badge badge-green">已结案</span>
+                </div>
+                <div class="text-xs text-slate-500 mt-0.5">主办：刘律师 · 结案：2024-12-20 · 涉案 ¥560万</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button class="btn-secondary text-xs">查看</button>
+                <button class="btn-secondary !p-2" title="编辑"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<script>
+// Module Navigation
+document.querySelectorAll('.sidebar-item').forEach(item => {
+  item.addEventListener('click', () => {
+    document.querySelectorAll('.sidebar-item').forEach(i => i.classList.remove('active'));
+    item.classList.add('active');
+
+    const module = item.dataset.module;
+    document.querySelectorAll('.module-content').forEach(m => m.classList.add('hidden'));
+    document.querySelector(`[data-module-content="${module}"]`).classList.remove('hidden');
+
+    const titles = { source: '源料管理', graph: '图谱', ontology: '本体管理', case: '分析', kanban: '看板', search: '智能检索', config: '设置' };
+    document.getElementById('page-title').textContent = titles[module] || '首页';
+    updateTopbarActions(module);
+  });
+});
+
+// Open a case from the kanban — enter the case detail page
+function openCase(caseId, caseName) {
+  document.querySelectorAll('.sidebar-item').forEach(i => i.classList.remove('active'));
+  document.querySelector('[data-module="case"]').classList.add('active');
+
+  document.querySelectorAll('.module-content').forEach(m => m.classList.add('hidden'));
+  document.querySelector('[data-module-content="case"]').classList.remove('hidden');
+
+  document.getElementById('page-title').textContent = caseName || '分析';
+  document.getElementById('back-btn').classList.remove('hidden');
+  updateTopbarActions('case');
+}
+
+// Back to the kanban from a case detail page
+document.getElementById('back-btn').addEventListener('click', () => {
+  document.querySelectorAll('.sidebar-item').forEach(i => i.classList.remove('active'));
+  document.querySelector('[data-module="kanban"]').classList.add('active');
+
+  document.querySelectorAll('.module-content').forEach(m => m.classList.add('hidden'));
+  document.querySelector('[data-module-content="kanban"]').classList.remove('hidden');
+
+  document.getElementById('page-title').textContent = '看板';
+  document.getElementById('back-btn').classList.add('hidden');
+  updateTopbarActions('kanban');
+});
+
+// Initial topbar actions for the default module (kanban)
+updateTopbarActions('kanban');
+
+// Top bar actions per module
+function updateTopbarActions(module) {
+  const actions = document.getElementById('topbar-actions');
+  const buttons = {
+    graph: '<button class="btn-primary text-xs flex items-center gap-1.5"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>添加实体</button>',
+    case: '<button class="btn-primary text-xs flex items-center gap-1.5"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>上传证据</button>',
+    search: '',
+  };
+  actions.innerHTML = buttons[module] || '';
+}
+
+// Tab Navigation (Source module)
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+
+    const tab = btn.dataset.tab;
+    document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
+    document.querySelector(`[data-tab-content="${tab}"]`).classList.remove('hidden');
+  });
+});
+
+// Tab Navigation (Settings module)
+document.querySelectorAll('[data-setting-tab]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-setting-tab]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+
+    const tab = btn.dataset.settingTab;
+    document.querySelectorAll('.setting-tab-content').forEach(c => c.classList.add('hidden'));
+    document.querySelector(`[data-setting-tab-content="${tab}"]`).classList.remove('hidden');
+  });
+});
+</script>
+</body>
+</html>

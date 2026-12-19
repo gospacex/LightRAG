@@ -566,7 +566,8 @@
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "Analysis",
-      "settings": "Settings"
+      "settings": "Settings",
+      "search": "Search"
     },
     "currentCase": "Current case",
     "shell": {
@@ -579,7 +580,8 @@
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "案件分析",
-      "settings": "Settings"
+      "settings": "Settings",
+      "search": "Search"
     },
     "subtitle": {
       "board": "Every case, placed in the lane its material status puts it in",
@@ -587,7 +589,8 @@
       "graph": "Entities and relations — visual, editable",
       "ontology": "The case's concept system and entity types",
       "analysis": "就案件知识库提问，附事件链与证据溯源过滤",
-      "settings": "LLM, cases and access configuration"
+      "settings": "LLM, cases and access configuration",
+      "search": "Search case material and the knowledge graph"
     },
     "module": {
       "comingSoon": "This module lands in a later wave"
@@ -621,7 +624,11 @@
       "clearConfirmTitle": "مسح جميع المواد؟",
       "clearConfirmDesc": "سيؤدي هذا إلى مسح جميع المواد من {case}. لا يمكن التراجع عن هذا.",
       "cancel": "إلغاء",
-      "confirmClear": "مسح جميع المواد"
+      "confirmClear": "مسح جميع المواد",
+      "statTotal": "Total cases",
+      "allCases": "All cases",
+      "uploadedProgress": "Uploaded {{count}}/{{total}}",
+      "deadline": "Due"
     },
     "documents": {
       "loadFailed": "Failed to load the materials",
@@ -793,6 +800,17 @@
         "markdown": "ماركداون",
         "okf": "OKF"
       }
+    },
+    "search": {
+      "all": "All",
+      "chunk": "Chunk",
+      "docId": "Document ID",
+      "docIdPlaceholder": "Enter document ID",
+      "elementType": "Element type",
+      "entity": "Entity",
+      "relation": "Relation",
+      "source": "Source",
+      "traceability": "Traceability"
     }
   }
 }

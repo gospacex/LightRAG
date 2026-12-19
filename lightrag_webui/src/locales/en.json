@@ -566,7 +566,8 @@
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "Analysis",
-      "settings": "Settings"
+      "settings": "Settings",
+      "search": "Search"
     },
     "currentCase": "Current case",
     "shell": {
@@ -574,20 +575,22 @@
       "nav": "Board navigation"
     },
     "title": {
-      "board": "Case board",
+      "board": "Board",
       "source": "Evidence",
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "Case Analysis",
-      "settings": "Settings"
+      "settings": "Settings",
+      "search": "Search"
     },
     "subtitle": {
-      "board": "Every case, placed in the lane its material status puts it in",
+      "board": "Cases grouped by status; click a card to open the case detail",
       "source": "The current case's evidence library and processing state",
       "graph": "Entities and relations — visual, editable",
       "ontology": "The case's concept system and entity types",
       "analysis": "Ask the case knowledge base, with the event-timeline rail and evidence provenance filters",
-      "settings": "LLM, cases and access configuration"
+      "settings": "LLM, cases and access configuration",
+      "search": "Search case material and the knowledge graph"
     },
     "module": {
       "comingSoon": "This module lands in a later wave"
@@ -621,7 +624,11 @@
       "clearConfirmTitle": "Clear all materials?",
       "clearConfirmDesc": "This removes all materials from {case}. This cannot be undone.",
       "cancel": "Cancel",
-      "confirmClear": "Clear all materials"
+      "confirmClear": "Clear all materials",
+      "statTotal": "Total cases",
+      "allCases": "All cases",
+      "uploadedProgress": "Uploaded {{count}}/{{total}}",
+      "deadline": "Due"
     },
     "documents": {
       "loadFailed": "Failed to load the materials",
@@ -793,6 +800,17 @@
         "markdown": "Markdown",
         "okf": "OKF"
       }
+    },
+    "search": {
+      "all": "All",
+      "chunk": "Chunk",
+      "docId": "Document ID",
+      "docIdPlaceholder": "Enter document ID",
+      "elementType": "Element type",
+      "entity": "Entity",
+      "relation": "Relation",
+      "source": "Source",
+      "traceability": "Traceability"
     }
   }
 }

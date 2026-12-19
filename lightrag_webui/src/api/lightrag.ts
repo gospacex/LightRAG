@@ -193,6 +193,10 @@ export type Message = {
 
 export type QueryRequest = {
   query: string
+  /** Restrict retrieval to these document ids (backend /query filter). */
+  doc_ids?: string[]
+  /** Include chunk content in the returned context. */
+  include_chunk_content?: boolean
   /** Specifies the retrieval mode. */
   mode: QueryMode
   /** If True, only returns the retrieved context without generating a response. */

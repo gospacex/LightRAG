@@ -25,6 +25,7 @@ const SourcePage = lazy(() => import('@/features/workspace/pages/SourcePage'))
 const GraphPage = lazy(() => import('@/features/workspace/pages/GraphPage'))
 const OntologyPage = lazy(() => import('@/features/workspace/pages/OntologyPage'))
 const AnalysisPage = lazy(() => import('@/features/workspace/pages/AnalysisPage'))
+const SearchPage = lazy(() => import('@/features/workspace/pages/SearchPage'))
 const SettingsPage = lazy(() => import('@/features/workspace/pages/SettingsPage'))
 
 /**
@@ -82,6 +83,7 @@ const WorkspaceAppContent = () => {
             deep links landing inside this entry's module. */}
         <Route path="analysis" element={<AnalysisPage />} />
         <Route path="analysis/:case" element={<AnalysisPage />} />
+        <Route path="search" element={<SearchPage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>
       {/* Unknown hash → this entry's own default page. */}

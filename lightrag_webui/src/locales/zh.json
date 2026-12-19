@@ -566,7 +566,8 @@
       "graph": "图谱",
       "ontology": "本体",
       "analysis": "分析",
-      "settings": "设置"
+      "settings": "设置",
+      "search": "检索"
     },
     "currentCase": "当前案件",
     "shell": {
@@ -574,20 +575,22 @@
       "nav": "导航"
     },
     "title": {
-      "board": "案件看板",
+      "board": "看板",
       "source": "证据",
       "graph": "图谱",
       "ontology": "本体",
       "analysis": "案件分析",
-      "settings": "设置"
+      "settings": "设置",
+      "search": "检索"
     },
     "subtitle": {
-      "board": "按案件状态聚合的待办总览",
+      "board": "按案件状态分泳道管理，点击案件卡片进入案件详情",
       "source": "当前案件的证据库与处理状态",
       "graph": "实体与关系的可视化与编辑",
       "ontology": "概念体系与实体类型管理",
       "analysis": "就案件知识库提问，附事件链与证据溯源过滤",
-      "settings": "LLM、案件与成员配置"
+      "settings": "LLM、案件与成员配置",
+      "search": "检索案件材料与知识图谱"
     },
     "module": {
       "comingSoon": "该模块在后续波次中实现"
@@ -621,7 +624,11 @@
       "clearConfirmTitle": "清空所有材料？",
       "clearConfirmDesc": "此操作将删除 {case} 中的所有材料，不可撤销。",
       "cancel": "取消",
-      "confirmClear": "清空所有材料"
+      "confirmClear": "清空所有材料",
+      "statTotal": "案件总数",
+      "allCases": "全部案件",
+      "uploadedProgress": "上传 {{count}}/{{total}}",
+      "deadline": "截止"
     },
     "documents": {
       "loadFailed": "加载材料失败",
@@ -793,6 +800,17 @@
         "markdown": "Markdown",
         "okf": "OKF"
       }
+    },
+    "search": {
+      "all": "全部",
+      "chunk": "文本块",
+      "docId": "文档 ID",
+      "docIdPlaceholder": "输入文档 ID",
+      "elementType": "元素类型",
+      "entity": "实体",
+      "relation": "关系",
+      "source": "来源",
+      "traceability": "溯源"
     }
   }
 }
