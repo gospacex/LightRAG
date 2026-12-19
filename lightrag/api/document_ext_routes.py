@@ -23,11 +23,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
-from lightrag.api.document_ai_ops import (
-    ai_clean_version,
-    build_clean_summary,
-    derive_okf_ready,
-)
 from lightrag.utils import logger
 
 
@@ -56,28 +51,11 @@ class VersionItem(BaseModel):
     version: int
     timestamp: str
     content_summary: str
-    kind: str = ""
 
 
 class VersionsResponse(BaseModel):
     doc_id: str
     versions: list[VersionItem]
-
-
-# ── AI-clean text transform (placeholder; LLM variant plugs in here) ────
-
-
-def _clean_text(text: str) -> str:
-    """Deterministic minimal clean: strip trailing whitespace and collapse 3+ blank lines."""
-    import re
-
-    lines = [line.rstrip() for line in text.splitlines()]
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines))
-
-
-def summary_changed_text(cleaned: str) -> str:
-    """The text to write back — the cleaned text itself (kept as a helper for tests)."""
-    return cleaned
 
 
 # ── Depends: workspace entry resolver ───────────────────────────────────
@@ -365,128 +343,5 @@ def create_document_ext_routes(rag, api_key: Optional[str] = None):
         ]
 
         return VersionsResponse(doc_id=doc_id, versions=versions)
-
-    # ── POST /documents/{doc_id}/markdown/clean ──────────────────────
-    @router.post("/documents/{doc_id}/markdown/clean")
-    async def clean_document_markdown(
-        doc_id: str,
-        entry=Depends(get_workspace_entry),
-        _auth=Depends(combined_auth),
-    ):
-        """AI-clean a document's Markdown: write back text + append a version.
-
-        The clean itself is a deterministic placeholder transform (normalize
-        blank lines / trailing whitespace); the LLM-driven variant plugs in at
-        ``_clean_text``. All writes happen only after the transformed text is
-        fully produced — a failure leaves the original text and version list
-        untouched, so the task can be retried.
-        """
-        target_rag = entry.rag if entry else rag
-        doc_status = target_rag.doc_status
-
-        try:
-            doc = await doc_status.get_by_id(doc_id)
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e))
-        if doc is None:
-            raise HTTPException(status_code=404, detail=f"Document {doc_id!r} not found")
-
-        input_dir = _get_input_dir(target_rag)
-        md_path = None
-        if input_dir and doc.file_path:
-            base = Path(doc.file_path).stem
-            md_path = Path(input_dir) / f"{base}.md"
-            if not md_path.exists():
-                md_path = Path(input_dir) / doc.file_path
-
-        original = ""
-        if md_path and md_path.exists():
-            original = md_path.read_text(encoding="utf-8", errors="replace")
-        if not original:
-            original = doc.content_summary or ""
-        if not original.strip():
-            raise HTTPException(status_code=422, detail="document has no content to clean")
-
-        try:
-            summary = build_clean_summary(
-                original=original, cleaned=_clean_text(original), fixes=0, data_points=0
-            )
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc))
-
-        # Write back only after the transform succeeded.
-        if md_path and md_path.exists():
-            try:
-                md_path.write_text(summary_changed_text(_clean_text(original)), encoding="utf-8")
-            except Exception as exc:
-                logger.error(f"markdown clean write-back failed for {doc_id}: {exc}")
-                raise HTTPException(status_code=500, detail="markdown clean write-back failed")
-
-        version = ai_clean_version(
-            summary="AI 清洗：修复格式问题",
-            fixes=summary["fixes"],
-            data_points=summary["data_points"],
-        )
-        return {
-            "status": "success",
-            "doc_id": doc_id,
-            "fixes": summary["fixes"],
-            "data_points": summary["data_points"],
-            "version": version,
-        }
-
-    # ── POST /documents/{doc_id}/okf/generate ────────────────────────
-    @router.post("/documents/{doc_id}/okf/generate")
-    async def generate_document_okf(
-        doc_id: str,
-        request: Request = None,
-        entry=Depends(get_workspace_entry),
-        _auth=Depends(combined_auth),
-    ):
-        """Trigger graph-attribution building for a document (reuses pipeline).
-
-        Enqueues the document through the existing pipeline so its chunks and
-        graph attribution are rebuilt. The OKF view flips to ready on the next
-        ``/okf_summary`` read once graph contribution exists; this endpoint
-        never writes a partial OKF artifact. Returns 202 with a task id.
-        """
-        import asyncio
-        import uuid
-
-        target_rag = entry.rag if entry else rag
-        doc_status = target_rag.doc_status
-
-        try:
-            doc = await doc_status.get_by_id(doc_id)
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e))
-        if doc is None:
-            raise HTTPException(status_code=404, detail=f"Document {doc_id!r} not found")
-
-        task_id = uuid.uuid4().hex
-        tasks = getattr(request.app.state, "document_okf_tasks", None) if entry else None
-        try:
-            # Reuse the scan/pipeline enqueue path with the document's own text.
-            text = doc.content_summary or ""
-            if text.strip():
-                asyncio.create_task(
-                    target_rag.apipeline_enqueue_documents([text])
-                )
-        except Exception as exc:
-            logger.error(f"okf generate enqueue failed for {doc_id}: {exc}")
-            raise HTTPException(status_code=500, detail="okf generate failed")
-
-        if entry is not None:
-            if tasks is None:
-                tasks = {}
-                request.app.state.document_okf_tasks = tasks
-            tasks[task_id] = {"status": "running", "doc_id": doc_id}
-
-        return {
-            "status": "accepted",
-            "task_id": task_id,
-            "doc_id": doc_id,
-            "okf_ready_predicate": "derive_okf_ready",
-        }
 
     return router

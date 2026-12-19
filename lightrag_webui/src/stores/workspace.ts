@@ -56,7 +56,7 @@ export interface WorkspaceState {
  * (validate_workspace_name) still only admits [A-Za-z0-9_]; until python-3's
  * item 17 relaxes it, a Chinese name passes this client check but 400s at
  * the server — flagged, not silently broken. */
-export const WORKSPACE_NAME_PATTERN = /^[\p{L}\p{N}_-]+$/u
+export const WORKSPACE_NAME_PATTERN = /^[\p{L}\p{N}_]+$/u
 
 /** Why a name is rejected, translated by the UI. */
 export type WorkspaceNameError = 'empty' | 'invalid'
@@ -84,8 +84,12 @@ export const useWorkspaceStore = createSelectors(
         workspacesLoaded: false,
 
         setWorkspace: (workspace: string) => {
+          // An explicit empty string is a real selection: it means the
+          // server's default case. Whitespace-only input is ignored instead
+          // (never a deliberate selection), so the original guard semantics
+          // hold for everything except the empty string.
           const trimmed = workspace.trim()
-          if (!trimmed || trimmed === get().workspace) return
+          if (trimmed !== workspace || trimmed === get().workspace) return
           set({ workspace: trimmed })
           // The views key on this epoch: documents/graph remount and refetch
           // (admin shell), retrieval drops its live session (see App.tsx and

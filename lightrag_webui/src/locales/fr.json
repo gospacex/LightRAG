@@ -562,51 +562,49 @@
   "board": {
     "nav": {
       "board": "Board",
-      "source": "Source",
+      "source": "Evidence",
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "Analysis",
-      "search": "Search",
-      "settings": "Settings"
+      "settings": "Settings",
+      "search": "Search"
     },
     "currentCase": "Current case",
     "shell": {
       "signedIn": "Signed in",
-      "nav": "Board navigation"
+      "nav": "Board navigation",
+      "switchCase": "Switch case",
+      "defaultCase": "Default case"
     },
     "title": {
       "board": "Case board",
-      "source": "Source materials",
+      "source": "证据",
       "graph": "Graph",
       "ontology": "Ontology",
-      "analysis": "Case analysis",
-      "search": "Search",
-      "settings": "Settings"
+      "analysis": "案件分析",
+      "settings": "Settings",
+      "search": "Search"
     },
     "subtitle": {
       "board": "Every case, placed in the lane its material status puts it in",
-      "source": "A case's material list and processing status",
+      "source": "当前案件的证据库与处理状态",
       "graph": "Entities and relations — visual, editable",
       "ontology": "The case's concept system and entity types",
-      "analysis": "One case's materials, data and Q&A",
-      "search": "Ask the case's knowledge base",
-      "settings": "LLM, cases and access configuration"
+      "analysis": "就案件知识库提问，附事件链与证据溯源过滤",
+      "settings": "LLM, cases and access configuration",
+      "search": "Search case material and the knowledge graph"
     },
     "module": {
       "comingSoon": "This module lands in a later wave"
     },
     "moduleDesc": {
-      "source": "A case's source materials: preview, download or delete each material, with RAW / markdown / OKF data tabs showing the original, converted and generated forms.",
+      "source": "证据：上传材料、查看转换统计，每份材料的 RAW / markdown / OKF 衍生视图。",
       "graph": "The case's graph: entity and relation visualization. Edit entity properties, merge nodes and create relations — every change writes into the current case.",
       "ontology": "The case's concept system: a concept tree aggregated by entity type, atomic concepts and similar-concept alignment.",
-      "analysis": "Case analysis: a case's material cards, data tabs (raw / markdown / okf) and the ask-the-case chat.",
+      "analysis": "案件分析：向案件知识库提问的对话，附事件链提取与证据溯源过滤（证据来源 / 块类型）。",
       "settings": "Settings: LLM configuration and case (workspace) management; members and permissions are read-only views until the backend models them."
     },
     "kanban": {
-      "statTotal": "Total cases",
-      "allCases": "All cases",
-      "uploadedProgress": "Uploaded {{count}}/{{total}}",
-      "deadline": "Due",
       "lanePending": "Pending",
       "laneInvestigating": "Investigating",
       "laneTrial": "Under review",
@@ -628,7 +626,12 @@
       "clearConfirmTitle": "Effacer tous les documents ?",
       "clearConfirmDesc": "Cette opération supprime tous les documents de {case}. Elle est irréversible.",
       "cancel": "Annuler",
-      "confirmClear": "Effacer tous les documents"
+      "confirmClear": "Effacer tous les documents",
+      "statTotal": "Total cases",
+      "allCases": "All cases",
+      "uploadedProgress": "Uploaded {{count}}/{{total}}",
+      "deadline": "Due",
+      "moveTo": "Move to"
     },
     "documents": {
       "loadFailed": "Failed to load the materials",
@@ -650,21 +653,10 @@
       "preview": "Preview",
       "download": "Download",
       "delete": "Delete",
-      "deleteConfirm": "Delete this material? Its graph contributions are removed with it."
-    },
-    "analysis": {
-      "tabs": {
-        "raw": "RAW",
-        "markdown": "Markdown",
-        "okf": "OKF"
-      },
-      "download": "Download",
-      "loadFailed": "Failed to load the material content",
-      "selectCase": "Select the current case on the left first.",
-      "selectMaterial": "Select a material to read its content.",
-      "okfPlaceholder": "OKF export lands with the W5 backend endpoints; the tab contract is in place.",
-      "chatPlaceholder": "Ask the case's knowledge base — this chat panel lands in W5.",
-      "okfPending": "OKF export is pending the backend endpoints; the tab contract is in place."
+      "deleteConfirm": "Delete this material? Its graph contributions are removed with it.",
+      "prevPage": "Précédent",
+      "nextPage": "Suivant",
+      "page": "{{page}} / {{total}}"
     },
     "graph": {
       "createRelation": {
@@ -702,46 +694,168 @@
       "retry": "Retry",
       "empty": "No entity types yet. Upload materials to start building this case's concept system.",
       "nodeCount": "{{count}} nodes",
-      "readOnly": "Read-only — browsing and inspection; edits happen on the graph page."
+      "readOnly": "Read-only — browsing and inspection; edits happen on the graph page.",
+      "classTree": "概念分类树",
+      "sourceExtracted": "AI 归纳",
+      "sourceAggregated": "标签聚合",
+      "entitiesWithClass": "{{count}} 个实体带类型标签",
+      "totalEntities": "共 {{count}} 个实体",
+      "loading": "分类树加载中…",
+      "pollFailed": "归纳任务轮询失败——可重试。",
+      "extracting": "归纳中…",
+      "extract": "AI 归纳分类树",
+      "export": "导出本体",
+      "alignments": "概念对齐",
+      "conceptA": "概念 A",
+      "conceptB": "概念 B",
+      "addAlignment": "建立对齐",
+      "createFailed": "建立对齐失败（可能已存在）。",
+      "created": "对齐已建立。",
+      "emptyAlignments": "还没有对齐——案件图谱建立后，用 AI 归纳或手动建立概念映射。",
+      "concepts": "原子概念",
+      "conceptNamePlaceholder": "新概念名",
+      "add": "添加",
+      "addFailed": "添加失败（可能重名）。",
+      "added": "概念已添加。",
+      "emptyConcepts": "还没有原子概念——AI 归纳或手动添加。",
+      "graphTitle": "案件图谱（只读浏览）"
     },
     "settings": {
       "tabs": {
         "llm": "LLM",
-        "cases": "Cases",
         "members": "Members",
         "permissions": "Permissions"
       },
       "llm": {
         "loadFailed": "Failed to load the LLM configuration",
         "retry": "Retry",
-        "description": "The model configuration this server is running. Read from health — the WebUI never writes it.",
-        "llmBinding": "LLM binding",
-        "llmHost": "LLM host",
-        "llmModel": "LLM model",
-        "embeddingBinding": "Embedding binding",
-        "embeddingModel": "Embedding model",
-        "kvStorage": "KV storage",
-        "graphStorage": "Graph storage",
-        "vectorStorage": "Vector storage",
-        "customized": "Whether the UI is customized",
-        "brandTitle": "Brand title",
-        "brandDescription": "Brand description",
-        "logoUrl": "Brand logo URL",
-        "locale": "Effective locale",
-        "requestedLocale": "Requested locale",
-        "direction": "Text direction"
-      },
-      "cases": {
-        "create": "Create case",
-        "nameRequired": "Enter a case name first",
-        "nameInvalid": "Case names allow only letters, digits and underscores",
-        "namePlaceholder": "Case name",
-        "empty": "No cases yet. Create the first one above.",
-        "documents": "{{count}} materials",
-        "refreshList": "Refresh list"
+        "configDescription": "部署配置（只读）：字段与 .env 键对齐，值为当前 .env 生效值。",
+        "default": "默认",
+        "edit": "Edit",
+        "cancel": "Cancel",
+        "save": "Save",
+        "saving": "Saving…",
+        "saved": "Saved to .env; restart the server to apply. The connectivity test probes the running instance.",
+        "saveFailed": "Save failed; the original .env is unchanged.",
+        "editDescription": "Edit .env keys; a restart applies saved values. The connectivity test probes the running instance."
       },
       "readOnly": "Read-only",
-      "readOnlyDescription": "The backend does not model per-case members or permissions yet, so this page only reports what exists."
+      "readOnlyDescription": "The backend does not model per-case members or permissions yet, so this page only reports what exists.",
+      "groups": {
+        "embedding": "向量化配置",
+        "llm": "大模型配置",
+        "advanced": "高级检索与存储"
+      },
+      "test": {
+        "run": "连接测试",
+        "testing": "测试中…",
+        "connected": "已连接",
+        "notConnected": "未连接",
+        "model": "模型",
+        "latency": "延迟",
+        "dimensions": "维度",
+        "failed": "连接测试请求失败。",
+        "llm": "大模型",
+        "embedding": "向量化"
+      }
+    },
+    "source": {
+      "tabs": {
+        "raw": "原始",
+        "markdown": "Markdown",
+        "okf": "OKF",
+        "cleaning": "AI 清洗"
+      },
+      "statTotal": "材料总数",
+      "statMarkdown": "已转 Markdown",
+      "statOkf": "OKF 就绪",
+      "statStorage": "文档占用",
+      "statStorageUnit": "—",
+      "upload": "上传证据",
+      "uploading": "上传中…",
+      "uploaded": "已上传 {{count}} 份",
+      "uploadDescription": "拖入或选择材料文件；批量上传将逐份提交。",
+      "edit": "编辑",
+      "done": "完成",
+      "editHint": "编辑内容暂不可保存——PUT 端点待后端（python-3）落地。",
+      "loadFailed": "加载材料内容失败",
+      "okfFailed": "加载 OKF 摘要失败",
+      "okfReady": "OKF 就绪",
+      "entities": "实体 {{count}}",
+      "relations": "关系 {{count}}",
+      "chunks": "知识块 {{count}}",
+      "confidence": "置信度",
+      "cleaningFailed": "加载转换统计失败",
+      "cleaningDescription": "本案共 {{total}} 份材料，其中 {{converted}} 份已转为 Markdown。",
+      "currentDocument": "当前材料：{{status}}，{{chunks}} 个知识块。",
+      "loading": "Chargement…",
+      "yes": "Oui",
+      "no": "Non",
+      "stages": {
+        "raw": "Source evidence",
+        "cleaning": "Cleaning",
+        "okf": "OKF"
+      },
+      "stageHint": {
+        "raw": "Original evidence files - read-only, cannot be edited",
+        "cleaning": "Converted to Markdown - click an .md file to edit (data cleaning)",
+        "okf": "OKF artifacts converted from Markdown - read-only"
+      },
+      "empty": {
+        "raw": "No original evidence files. Upload evidence to start.",
+        "cleaning": "No Markdown files yet. Files appear here after conversion.",
+        "okf": "No OKF artifacts yet. Files appear here after OKF conversion."
+      },
+      "listTitle": "Evidence files",
+      "columnName": "File",
+      "columnStatus": "Status",
+      "columnUpdated": "Updated",
+      "columnSize": "Length",
+      "columnAction": "Action",
+      "readOnly": "Read-only",
+      "editMarkdown": "Edit .md",
+      "viewOkf": "View OKF",
+      "mdEditorTitle": "Edit Markdown (data cleaning)",
+      "editingHint": "Changes are written back to this case's Markdown content on save.",
+      "save": "Save",
+      "cancel": "Cancel",
+      "saved": "Cleaning changes saved",
+      "saveFailed": "Failed to save changes",
+      "conflict": "Content changed elsewhere; reload before editing again",
+      "unsaved": "Unsaved changes",
+      "okfSummaryTitle": "OKF summary",
+      "okfLoading": "Loading OKF summary…",
+      "discard": "Discard changes"
+    },
+    "analysis": {
+      "selectCase": "Select the current case on the left first.",
+      "timeline": "事件链",
+      "extracting": "提取中…",
+      "extractTimeline": "提取事件链",
+      "timelineFailed": "事件链提取失败——",
+      "timelineEmpty": "点击「提取事件链」生成本案时间线。",
+      "caseLabel": "案件",
+      "provenance": "Provenance des preuves",
+      "chunkTypes": "块类型",
+      "prompt": "分析提示词",
+      "promptPlaceholder": "可选：作为案件分析的角色提示词附加到每次提问……",
+      "provenanceFilters": {
+        "all": "Tous",
+        "raw": "Brut",
+        "markdown": "Markdown",
+        "okf": "OKF"
+      }
+    },
+    "search": {
+      "all": "All",
+      "chunk": "Chunk",
+      "docId": "Document ID",
+      "docIdPlaceholder": "Enter document ID",
+      "elementType": "Element type",
+      "entity": "Entity",
+      "relation": "Relation",
+      "source": "Source",
+      "traceability": "Traceability"
     }
   }
 }

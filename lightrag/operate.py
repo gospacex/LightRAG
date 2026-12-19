@@ -30,6 +30,7 @@ from lightrag.utils import (
     normalize_entity_name,
     compose_unicode,
     remove_arabic_tatweel,
+    remove_invisible_format_characters,
     remove_exposed_outer_quotes,
     remove_spaces_next_to_chinese,
     remove_quotes_next_to_hangul,
@@ -289,8 +290,9 @@ def _finalize_extracted_identifier(
     ``identifier`` must come from ``normalize_entity_name(...,
     final_space_pass=False)``. The passes (the second space pass, the
     interpunct rule, the Hangul quote rule, the second outer quote pass, the
-    tatweel rule and, last, NFC) run after the cap, never before it: each can make
-    a name shorter (the interpunct rule in bytes), so cutting its output can
+    tatweel rule, NFC and, last, the invisible character rule) run after the
+    cap, never before it: each can make a name shorter (the interpunct rule in
+    bytes), so cutting its output can
     give two spellings different keys where the cut of the previous rules gave
     them one, which breaks the merge-only rule of
     :func:`normalize_extracted_info`.
@@ -308,12 +310,15 @@ def _finalize_extracted_identifier(
         )
     )
     # NFC can lengthen a few characters (U+0958 becomes two code points), so
-    # the composed key is cut again. Both steps take only the previous key.
-    return _truncate_entity_identifier(
-        compose_unicode(finalized),
-        DEFAULT_ENTITY_NAME_MAX_LENGTH,
-        chunk_key,
-        identifier_role,
+    # the composed key is cut again. The invisible character rule only
+    # shortens, so it runs on that cut. Each step takes only the previous key.
+    return remove_invisible_format_characters(
+        _truncate_entity_identifier(
+            compose_unicode(finalized),
+            DEFAULT_ENTITY_NAME_MAX_LENGTH,
+            chunk_key,
+            identifier_role,
+        )
     )
 
 
@@ -943,7 +948,7 @@ def _handle_single_relationship_extraction(
         edge_keywords = sanitize_and_normalize_extracted_text(
             record_attributes[3], remove_inner_quotes=True
         )
-        edge_keywords = edge_keywords.replace("，", ",")
+        edge_keywords = edge_keywords.replace("，", ",").replace("،", ",")
 
         # Process relationship description with same cleaning pipeline
         edge_description = sanitize_and_normalize_extracted_text(
@@ -1255,7 +1260,7 @@ async def _process_json_extraction_result(
                 _json_extraction_field_text(rel_data.get("keywords"), ", "),
                 remove_inner_quotes=True,
             )
-            edge_keywords = edge_keywords.replace("，", ",")
+            edge_keywords = edge_keywords.replace("，", ",").replace("،", ",")
 
             edge_description = sanitize_and_normalize_extracted_text(
                 _json_extraction_field_text(rel_data.get("description"), "\n"),
@@ -5881,10 +5886,11 @@ def _normalize_keyword_list(raw_values: Any, field_name: str) -> list[str]:
     """Normalize keyword payloads into a clean list of strings.
 
     When the field is a plain string (e.g. LLM returned CSV), split on
-    newlines, commas and semicolons, including fullwidth forms and the
-    ideographic comma (full and halfwidth). List-shaped payloads are preserved
-    per-item so multi-word phrases that legitimately contain commas are not
-    broken apart.
+    newlines, commas and semicolons, including fullwidth forms, the
+    ideographic comma (full and halfwidth) and the Arabic comma and
+    semicolon (U+060C, U+061B), which Arabic, Persian and Urdu write.
+    List-shaped payloads are preserved per-item so multi-word phrases that
+    legitimately contain commas are not broken apart.
     """
 
     if raw_values is None:
@@ -5893,7 +5899,7 @@ def _normalize_keyword_list(raw_values: Any, field_name: str) -> list[str]:
     if isinstance(raw_values, str):
         raw_values = [
             part.strip()
-            for part in re.split(r"[\n,;，；、､]+", raw_values)
+            for part in re.split(r"[\n,;，；、､،؛]+", raw_values)
             if part and part.strip()
         ]
 
@@ -6243,6 +6249,16 @@ def normalize_query_doc_ids(doc_ids: Any) -> tuple[str, ...] | None:
 
 _DOC_IDS_MODES = ("naive", "local", "global", "hybrid", "mix")
 
+# Document statuses a source_filter admits in addition to PROCESSED. Only
+# ``raw`` needs one: a raw-scoped query still only searches the documents in
+# its id set, and those documents hold no chunks, so finding nothing is the
+# correct answer rather than a validation failure.
+_SOURCE_FILTER_DOC_STATUSES = {
+    "raw": {DocStatus.PENDING.value},
+    "markdown": set(),
+    "okf": set(),
+}
+
 
 async def validate_query_doc_ids(
     query_param: QueryParam,
@@ -6253,9 +6269,11 @@ async def validate_query_doc_ids(
 
     Raises :class:`QueryDocFilterError` when the mode does not retrieve
     (``bypass``), the chunk vector storage cannot filter by document,
-    or an id does not name a PROCESSED document. Reads ``doc_status`` only when
-    ``doc_ids`` is set, strictly: a failed read raises its own error and is
-    never reported as an unknown id. Returns ``None`` when ``doc_ids`` is unset.
+    or an id does not name PROCESSED (or, when ``query_param.source_filter``
+    is set, a document of the stage that filter selects). Reads ``doc_status``
+    only when ``doc_ids`` is set, strictly: a failed read raises its own error
+    and is never reported as an unknown id. Returns ``None`` when ``doc_ids``
+    is unset.
     """
     wanted = normalize_query_doc_ids(query_param.doc_ids)
     if wanted is None:
@@ -6268,6 +6286,13 @@ async def validate_query_doc_ids(
     reason = chunks_vdb.doc_filter_unavailable()
     if reason is not None:
         raise QueryDocFilterError(f"doc_ids cannot be used: {reason}")
+    # A source_filter narrows doc_ids to one processing stage, so the stage's
+    # own documents are admissible: ``raw`` names documents still unconverted,
+    # which the plain doc_ids contract would refuse as "not processed" even
+    # though a raw-scoped retrieval legitimately returns no chunks from them.
+    admitted = {DocStatus.PROCESSED.value}
+    if query_param.source_filter is not None:
+        admitted |= _SOURCE_FILTER_DOC_STATUSES.get(query_param.source_filter, set())
     # Strict: a failed read raises instead of passing for an unknown id.
     records = await doc_status.get_docs_by_ids(list(wanted), strict=True)
     unknown, unready = [], []
@@ -6277,7 +6302,7 @@ async def validate_query_doc_ids(
             unknown.append(doc_id)
             continue
         status = getattr(record.status, "value", record.status)
-        if status != DocStatus.PROCESSED.value:
+        if status not in admitted:
             unready.append(f"{doc_id} ({status})")
     if unknown or unready:
         parts = []

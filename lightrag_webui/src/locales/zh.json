@@ -562,51 +562,49 @@
   "board": {
     "nav": {
       "board": "看板",
-      "source": "源料",
+      "source": "证据",
       "graph": "图谱",
       "ontology": "本体",
       "analysis": "分析",
-      "search": "检索",
-      "settings": "设置"
+      "settings": "设置",
+      "search": "检索"
     },
     "currentCase": "当前案件",
     "shell": {
       "signedIn": "已登录",
-      "nav": "导航"
+      "nav": "导航",
+      "switchCase": "切换案件",
+      "defaultCase": "默认案件"
     },
     "title": {
       "board": "看板",
-      "source": "源料",
+      "source": "证据",
       "graph": "图谱",
       "ontology": "本体",
       "analysis": "案件分析",
-      "search": "检索",
-      "settings": "设置"
+      "settings": "设置",
+      "search": "检索"
     },
     "subtitle": {
       "board": "按案件状态分泳道管理，点击案件卡片进入案件详情",
-      "source": "案件的源材料清单与处理状态",
+      "source": "当前案件的证据库与处理状态",
       "graph": "实体与关系的可视化与编辑",
       "ontology": "概念体系与实体类型管理",
-      "analysis": "单个案件的材料、数据与问答",
-      "search": "就案件知识库提问",
-      "settings": "LLM、案件与成员配置"
+      "analysis": "就案件知识库提问，附事件链与证据溯源过滤",
+      "settings": "LLM、案件与成员配置",
+      "search": "检索案件材料与知识图谱"
     },
     "module": {
       "comingSoon": "该模块在后续波次中实现"
     },
     "moduleDesc": {
-      "source": "案件的源材料清单：按 RAW / markdown / OKF 查看每份材料的原文、转换与生成状态，支持预览、下载与删除。",
+      "source": "证据：上传材料、查看转换统计，每份材料的 RAW / markdown / OKF 衍生视图。",
       "graph": "案件图谱：实体与关系的可视化。支持实体属性编辑、节点合并与关系新建——全部改动直接写入当前案件。",
       "ontology": "案件的概念体系：按实体类型聚合的案件概念树、原子概念与相似概念对齐。",
-      "analysis": "案件分析：单个案件的材料卡片、数据标签页（原文 / markdown / okf）与向案件提问的对话。",
+      "analysis": "案件分析：向案件知识库提问的对话，附事件链提取与证据溯源过滤（证据来源 / 块类型）。",
       "settings": "设置：LLM 配置、案件（工作区）管理；成员与权限在提供后端模型前为只读视图。"
     },
     "kanban": {
-      "statTotal": "案件总数",
-      "allCases": "全部案件",
-      "uploadedProgress": "上传 {{count}}/{{total}}",
-      "deadline": "截止",
       "lanePending": "待立案",
       "laneInvestigating": "调查中",
       "laneTrial": "审理中",
@@ -628,7 +626,12 @@
       "clearConfirmTitle": "清空所有材料？",
       "clearConfirmDesc": "此操作将删除 {case} 中的所有材料，不可撤销。",
       "cancel": "取消",
-      "confirmClear": "清空所有材料"
+      "confirmClear": "清空所有材料",
+      "statTotal": "案件总数",
+      "allCases": "全部案件",
+      "uploadedProgress": "上传 {{count}}/{{total}}",
+      "deadline": "截止",
+      "moveTo": "移到"
     },
     "documents": {
       "loadFailed": "加载材料失败",
@@ -650,49 +653,10 @@
       "preview": "预览",
       "download": "下载",
       "delete": "删除",
-      "deleteConfirm": "删除这份材料？其知识图谱贡献将一并删除。"
-    },
-    "analysis": {
-      "tabs": {
-        "raw": "原始",
-        "markdown": "Markdown",
-        "okf": "OKF"
-      },
-      "download": "下载",
-      "loadFailed": "加载材料内容失败",
-      "selectCase": "请先在左侧选择当前案件。",
-      "selectMaterial": "选择一份材料查看其内容。",
-      "okfPlaceholder": "OKF 导出将在 W5 后端端点落地，标签页契约已就位。",
-      "chatPlaceholder": "向本案知识库提问…",
-      "chatTitle": "分析对话",
-      "okfPending": "OKF 导出待后端端点；标签页契约已就位。",
-      "prompts": {
-        "crossExam": "生成质证提纲",
-        "fundFlow": "分析资金流向",
-        "similarCases": "检索类似判例"
-      },
-      "entityCount": "涉案实体",
-      "uploadedCount": "已上传源料",
-      "aiRatio": "AI 分析",
-      "graphCoverage": "图谱覆盖实体"
-    },
-    "source": {
-      "docIdPlaceholder": "文档 ID（AI 操作目标）",
-      "aiClean": "AI 清洗",
-      "aiGenerateOkf": "AI 生成 OKF",
-      "cleanResult": "AI 清洗完成：修复 {{fixes}} 处，提取 {{dataPoints}} 个数据点",
-      "okfStarted": "OKF 生成已启动，完成后派生视图自动更新"
-    },
-    "search": {
-      "source": "来源",
-      "docId": "源料 ID",
-      "docIdPlaceholder": "文档 ID（可选）",
-      "elementType": "类型",
-      "all": "全部",
-      "entity": "实体",
-      "relation": "关系",
-      "chunk": "知识片段",
-      "traceability": "溯源模式"
+      "deleteConfirm": "删除这份材料？其知识图谱贡献将一并删除。",
+      "prevPage": "上一页",
+      "nextPage": "下一页",
+      "page": "第 {{page}} / {{total}} 页"
     },
     "graph": {
       "createRelation": {
@@ -709,38 +673,16 @@
       "descriptionLabel": "关系描述",
       "keywordsLabel": "关键词",
       "keywordsPlaceholder": "逗号分隔，如 控股, 收购",
+      "validation": {
+        "entityRequired": "请填写源实体与目标实体",
+        "mergeRequired": "请至少填写一个待合并实体与目标实体"
+      },
       "mergeSources": "待合并实体（逗号分隔）",
       "mergeSourcesPlaceholder": "如 马斯克, Elon Msk",
       "mergeTarget": "合并目标实体",
       "mergeResult": "已合并到「{{merged}}」，删除实体：{{deleted}}，转移关系：{{transferred}}",
       "mergeNext": "下一步",
-      "mergeConfirm": "确认合并（不可撤销）",
-      "createEntity": {
-        "title": "添加实体",
-        "description": "新建一个实体节点，可附带描述与类型。"
-      },
-      "editEntity": {
-        "title": "编辑实体",
-        "description": "按实体名称更新其属性（如描述）。"
-      },
-      "deleteEntity": {
-        "title": "删除实体",
-        "description": "删除实体及其全部关系，此操作不可撤销。",
-        "confirm": "确认删除"
-      },
-      "assistant": {
-        "title": "AI 图谱助手",
-        "hint": "用自然语言描述操作，例如：合并 A 和 B、编辑实体 X、查询子图 Y。",
-        "placeholder": "描述你的操作…",
-        "quickMerge": "合并实体",
-        "quickQuery": "查询子图"
-      },
-      "entityTypeLabel": "实体类型",
-      "validation": {
-        "entityRequired": "请填写源实体与目标实体",
-        "mergeRequired": "请至少填写一个待合并实体与目标实体",
-        "entityNameRequired": "请填写实体名称"
-      }
+      "mergeConfirm": "确认合并（不可撤销）"
     },
     "ontology": {
       "searchPlaceholder": "按名称筛选实体类型",
@@ -753,51 +695,167 @@
       "empty": "还没有实体类型。上传材料后，本案的实体体系会逐步建立。",
       "nodeCount": "{{count}} 个节点",
       "readOnly": "只读 — 图谱浏览与检查；编辑在图谱页进行。",
-      "coverage": {
-        "concepts": "原子概念数",
-        "alignments": "概念对齐数",
-        "rate": "类目覆盖率"
-      }
+      "classTree": "概念分类树",
+      "sourceExtracted": "AI 归纳",
+      "sourceAggregated": "标签聚合",
+      "entitiesWithClass": "{{count}} 个实体带类型标签",
+      "totalEntities": "共 {{count}} 个实体",
+      "loading": "分类树加载中…",
+      "pollFailed": "归纳任务轮询失败——可重试。",
+      "extracting": "归纳中…",
+      "extract": "AI 归纳分类树",
+      "export": "导出本体",
+      "alignments": "概念对齐",
+      "conceptA": "概念 A",
+      "conceptB": "概念 B",
+      "addAlignment": "建立对齐",
+      "createFailed": "建立对齐失败（可能已存在）。",
+      "created": "对齐已建立。",
+      "emptyAlignments": "还没有对齐——案件图谱建立后，用 AI 归纳或手动建立概念映射。",
+      "concepts": "原子概念",
+      "conceptNamePlaceholder": "新概念名",
+      "add": "添加",
+      "addFailed": "添加失败（可能重名）。",
+      "added": "概念已添加。",
+      "emptyConcepts": "还没有原子概念——AI 归纳或手动添加。",
+      "graphTitle": "案件图谱（只读浏览）"
     },
     "settings": {
       "tabs": {
         "llm": "模型",
-        "cases": "案件",
         "members": "成员",
         "permissions": "权限"
       },
       "llm": {
         "loadFailed": "加载模型配置失败",
         "retry": "重试",
-        "description": "本服务器正在运行的大模型配置。从健康信息读取而来——页面不会写入它。",
-        "reset": "恢复默认",
-        "llmBinding": "大模型提供方",
-        "llmHost": "大模型主机",
-        "llmModel": "大模型",
-        "embeddingBinding": "向量化提供方",
-        "embeddingModel": "向量化模型",
-        "kvStorage": "KV 存储",
-        "graphStorage": "图谱存储",
-        "vectorStorage": "向量存储",
-        "customized": "是否已定制界面",
-        "brandTitle": "品牌标题",
-        "brandDescription": "品牌描述",
-        "logoUrl": "品牌 Logo 地址",
-        "locale": "生效语言",
-        "requestedLocale": "请求的语言",
-        "direction": "书写方向"
-      },
-      "cases": {
-        "create": "创建案件",
-        "nameRequired": "请先输入案件名称",
-        "nameInvalid": "案件名称仅允许字母、数字与下划线",
-        "namePlaceholder": "案件名称",
-        "empty": "还没有案件，请在上方创建第一个。",
-        "documents": "{{count}} 份材料",
-        "refreshList": "刷新列表"
+        "configDescription": "部署配置：字段与 .env 键对齐，值为当前 .env 生效值。",
+        "default": "默认",
+        "edit": "编辑",
+        "cancel": "取消",
+        "save": "保存",
+        "saving": "保存中…",
+        "saved": "已保存到 .env，重启服务后生效；连接测试探测的是当前运行实例。",
+        "saveFailed": "保存失败，原始 .env 未改动。",
+        "editDescription": "编辑 .env 键值，保存后需重启服务生效；连接测试探测当前运行实例。"
       },
       "readOnly": "只读",
-      "readOnlyDescription": "后端尚未建模按案件的成员与权限，本页仅展示现状。"
+      "readOnlyDescription": "后端尚未建模按案件的成员与权限，本页仅展示现状。",
+      "groups": {
+        "embedding": "向量化配置",
+        "llm": "大模型配置",
+        "advanced": "高级检索与存储"
+      },
+      "test": {
+        "run": "连接测试",
+        "testing": "测试中…",
+        "connected": "已连接",
+        "notConnected": "未连接",
+        "model": "模型",
+        "latency": "延迟",
+        "dimensions": "维度",
+        "failed": "连接测试请求失败。",
+        "llm": "大模型",
+        "embedding": "向量化"
+      }
+    },
+    "source": {
+      "tabs": {
+        "raw": "原始",
+        "markdown": "Markdown",
+        "okf": "OKF",
+        "cleaning": "AI 清洗"
+      },
+      "statTotal": "材料总数",
+      "statMarkdown": "已转 Markdown",
+      "statOkf": "OKF 就绪",
+      "statStorage": "文档占用",
+      "statStorageUnit": "—",
+      "upload": "上传证据",
+      "uploading": "上传中…",
+      "uploaded": "已上传 {{count}} 份",
+      "uploadDescription": "拖入或选择材料文件；批量上传将逐份提交。",
+      "edit": "编辑",
+      "done": "完成",
+      "editHint": "编辑内容暂不可保存——PUT 端点待后端（python-3）落地。",
+      "loadFailed": "加载材料内容失败",
+      "okfFailed": "加载 OKF 摘要失败",
+      "okfReady": "OKF 就绪",
+      "entities": "实体 {{count}}",
+      "relations": "关系 {{count}}",
+      "chunks": "知识块 {{count}}",
+      "confidence": "置信度",
+      "cleaningFailed": "加载转换统计失败",
+      "cleaningDescription": "本案共 {{total}} 份材料，其中 {{converted}} 份已转为 Markdown。",
+      "currentDocument": "当前材料：{{status}}，{{chunks}} 个知识块。",
+      "loading": "加载中…",
+      "yes": "是",
+      "no": "否",
+      "stages": {
+        "raw": "源证",
+        "cleaning": "清洗",
+        "okf": "OKF"
+      },
+      "stageHint": {
+        "raw": "原始证据 · 只读，不可编辑修改",
+        "cleaning": "转换成 md 格式，点击 md 文件进入编辑修改（数据清洗）",
+        "okf": "从 md 转换的 OKF 产物 · 只读"
+      },
+      "empty": {
+        "raw": "暂无原始证据文件，上传证据后显示在这里。",
+        "cleaning": "暂无 md 文件，原始证据转换后显示在这里。",
+        "okf": "暂无 OKF 产物，md 转换后显示在这里。"
+      },
+      "listTitle": "证据文件",
+      "columnName": "文件名",
+      "columnStatus": "状态",
+      "columnUpdated": "更新时间",
+      "columnSize": "长度",
+      "columnAction": "操作",
+      "readOnly": "只读",
+      "editMarkdown": "编辑 md",
+      "viewOkf": "查看 OKF",
+      "mdEditorTitle": "编辑 Markdown（数据清洗）",
+      "editingHint": "修改后点击保存，写回当前案件的 md 内容。",
+      "save": "保存",
+      "cancel": "取消",
+      "saved": "已保存清洗结果",
+      "saveFailed": "保存失败",
+      "conflict": "内容已被其他操作更新，请重新加载后再编辑",
+      "unsaved": "有未保存的修改",
+      "okfSummaryTitle": "OKF 摘要",
+      "okfLoading": "正在加载 OKF 摘要…",
+      "discard": "放弃修改"
+    },
+    "analysis": {
+      "selectCase": "请先在左侧选择当前案件。",
+      "timeline": "事件链",
+      "extracting": "提取中…",
+      "extractTimeline": "提取事件链",
+      "timelineFailed": "事件链提取失败——",
+      "timelineEmpty": "点击「提取事件链」生成本案时间线。",
+      "caseLabel": "案件",
+      "provenance": "证据来源",
+      "chunkTypes": "块类型",
+      "prompt": "分析提示词",
+      "promptPlaceholder": "可选：作为案件分析的角色提示词附加到每次提问……",
+      "provenanceFilters": {
+        "all": "全部",
+        "raw": "原始",
+        "markdown": "Markdown",
+        "okf": "OKF"
+      }
+    },
+    "search": {
+      "all": "全部",
+      "chunk": "文本块",
+      "docId": "文档 ID",
+      "docIdPlaceholder": "输入文档 ID",
+      "elementType": "元素类型",
+      "entity": "实体",
+      "relation": "关系",
+      "source": "来源",
+      "traceability": "溯源"
     }
   }
 }

@@ -1,13 +1,18 @@
-# lightrag/api/config_routes.py
 """/config route family for the law-case-workbench settings page.
 
 Endpoints:
-  GET  /config          — read-only config display (fields from env.example keys, values from .env)
-  POST /config/test     — LLM + Embedding connectivity probe (status, latency, dimensions)
-  POST /config/save     — atomic write to .env (temp file + rename, preserve comments, restart hint)
+  GET  /config          — read-only config display (field list derived from
+                          env.example keys, values aligned with .env)
+  POST /config/test     — LLM + Embedding connectivity probe (status,
+                          latency, model name, vector dimensions)
+  POST /config/save     — atomic write to .env (temp file + rename, comments
+                          preserved, restart hint, never hot-reloads)
+  POST /config/reset   — reset .env to env.example defaults (same atomic
+                          path, restart hint)
 
-Config fields are driven by env.example keys, grouped (embedding, LLM, advanced).
-No runtime hot-reload: save writes .env and returns a restart hint.
+Config fields are driven by env.example keys and grouped (embedding, LLM,
+advanced). No runtime hot-reload: save/reset only write .env and always
+report that a restart is required.
 """
 
 from __future__ import annotations
@@ -17,45 +22,23 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from lightrag.api.env_writer import (
+    EnvWriteError,
+    atomic_write_env,
+    reset_env_from_example,
+)
+from lightrag.api.utils_api import get_combined_auth_dependency
 from lightrag.utils import logger
 
+# Keys that belong to the LLM group although their prefix is not "LLM_".
+LLM_GROUP_EXTRA_KEYS = frozenset({"MAX_ASYNC_LLM"})
 
-# ── Config field groups (aligned with env.example keys) ────────────────
-
-EMBEDDING_KEYS = [
-    "EMBEDDING_BINDING",
-    "EMBEDDING_BINDING_HOST",
-    "EMBEDDING_MODEL",
-    "EMBEDDING_DIM",
-    "EMBEDDING_API_KEY",
-]
-
-LLM_KEYS = [
-    "LLM_BINDING",
-    "LLM_BINDING_HOST",
-    "LLM_MODEL",
-    "LLM_API_KEY",
-    "MAX_ASYNC",
-    "LLM_TIMEOUT",
-]
-
-ADVANCED_KEYS = [
-    "TOP_K",
-    "CHUNK_TOP_K",
-    "MAX_TOTAL_TOKENS",
-    "RERANK_BINDING",
-    "RERANK_MODEL",
-    "RERANK_BINDING_HOST",
-    "SUMMARY_LANGUAGE",
-    "ENABLE_LLM_CACHE",
-    "WORKERS",
-    "HOST",
-    "PORT",
-    "LOG_LEVEL",
-]
+GROUP_EMBEDDING = "embedding"
+GROUP_LLM = "llm"
+GROUP_ADVANCED = "advanced"
 
 
 # ── Request / Response models ──────────────────────────────────────────
@@ -64,9 +47,7 @@ ADVANCED_KEYS = [
 class ConfigSaveRequest(BaseModel):
     """Key-value pairs to write to .env."""
 
-    config: dict[str, str] = Field(
-        description="KEY=VALUE pairs to write to .env"
-    )
+    config: dict[str, str] = Field(description="KEY=VALUE pairs to write to .env")
 
 
 class ConfigSaveResponse(BaseModel):
@@ -81,258 +62,254 @@ class ConnectionTestResponse(BaseModel):
     embedding: dict[str, Any]
 
 
+class ConfigField(BaseModel):
+    key: str
+    value: str
+    default: str
+
+
 class ConfigGroup(BaseModel):
     group: str
-    fields: list[dict[str, str]]
+    fields: list[ConfigField]
 
 
 class ConfigResponse(BaseModel):
     groups: list[ConfigGroup]
 
 
-# ── Helpers ────────────────────────────────────────────────────────────
+class ConfigErrorResponse(BaseModel):
+    success: bool = False
+    message: str
+    restart_required: bool = False
+
+
+# ── Helpers ─────────────────────────────────────────────────────────────
+
+
+def _find_example_file() -> Path:
+    """Locate env.example relative to the server package (repo root)."""
+    current = Path(__file__).resolve().parent
+    for _ in range(6):
+        candidate = current / "env.example"
+        if candidate.is_file():
+            return candidate
+        current = current.parent
+    raise FileNotFoundError("env.example not found near the server package")
 
 
 def _find_env_file() -> Path:
-    """Find the .env file relative to the project root."""
-    # Walk up from this file to find .env.
-    current = Path(__file__).resolve().parent
-    for _ in range(5):
-        candidate = current / ".env"
-        if candidate.exists():
-            return candidate
-        current = current.parent
-    # Fallback to CWD.
+    """Locate the live .env (the one dotenv loads at server startup)."""
     return Path(".env")
 
 
+def _parse_example_keys(content: str) -> list[str]:
+    """Extract key names from env.example, preserving declaration order."""
+    keys: list[str] = []
+    for line in content.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key = stripped.split("=", 1)[0].strip()
+        if key and key not in keys:
+            keys.append(key)
+    return keys
+
+
+def _group_key(key: str) -> str:
+    """Map an env.example key to its display group."""
+    if key.startswith("EMBEDDING_"):
+        return GROUP_EMBEDDING
+    if key.startswith("LLM_") or key in LLM_GROUP_EXTRA_KEYS:
+        return GROUP_LLM
+    return GROUP_ADVANCED
+
+
+def _parse_example_values(content: str) -> dict[str, str]:
+    """Extract key=value defaults from env.example."""
+    values: dict[str, str] = {}
+    for line in content.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, _, value = stripped.partition("=")
+        key = key.strip()
+        if key:
+            values[key] = value.strip().strip("'\"")
+    return values
+
+
 def _read_env_values(env_path: Path) -> dict[str, str]:
-    """Read current values from .env file."""
+    """Read current values from the .env file."""
     values: dict[str, str] = {}
     if not env_path.exists():
         return values
     try:
         for line in env_path.read_text(encoding="utf-8").splitlines():
             stripped = line.strip()
-            if not stripped or stripped.startswith("#"):
+            if not stripped or stripped.startswith("#") or "=" not in stripped:
                 continue
-            if "=" in stripped:
-                key, _, val = stripped.partition("=")
-                values[key.strip()] = val.strip().strip("'\"")
-    except Exception:
-        pass
+            key, _, value = stripped.partition("=")
+            values[key.strip()] = value.strip().strip("'\"")
+    except Exception as e:
+        logger.warning("Failed to read %s: %s", env_path, e)
     return values
 
 
-def _find_env_example() -> Path:
-    """Find env.example relative to the project root."""
-    current = Path(__file__).resolve().parent
-    for _ in range(5):
-        candidate = current / "env.example"
-        if candidate.exists():
-            return candidate
-        current = current.parent
-    return Path("env.example")
-
-
-def parse_env_example_defaults(content: str) -> dict[str, str]:
-    """Parse KEY=VALUE defaults from env.example content.
-
-    Comments, blank lines and an optional ``export `` prefix are ignored;
-    surrounding single/double quotes are stripped, matching ``_read_env_values``
-    and what ``atomic_write_env`` writes back. Empty values are preserved so a
-    reset can clear a previously set key.
-    """
-    defaults: dict[str, str] = {}
-    for line in content.splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        if stripped.startswith("export "):
-            stripped = stripped[len("export ") :].strip()
-        if "=" not in stripped:
-            continue
-        key, _, val = stripped.partition("=")
-        key = key.strip()
-        if not key:
-            continue
-        defaults[key] = val.strip().strip("'\"")
-    return defaults
-
-
-def _build_config_groups(env_values: dict[str, str]) -> list[ConfigGroup]:
-    """Build config display groups from env.example key alignment."""
-    groups = [
-        ConfigGroup(
-            group="embedding",
-            fields=[
-                {"key": k, "value": env_values.get(k, "")}
-                for k in EMBEDDING_KEYS
-            ],
-        ),
-        ConfigGroup(
-            group="llm",
-            fields=[
-                {"key": k, "value": env_values.get(k, "")}
-                for k in LLM_KEYS
-            ],
-        ),
-        ConfigGroup(
-            group="advanced",
-            fields=[
-                {"key": k, "value": env_values.get(k, "")}
-                for k in ADVANCED_KEYS
-            ],
-        ),
+def _build_config_groups(
+    example_keys: list[str], defaults: dict[str, str], env_values: dict[str, str]
+) -> list[ConfigGroup]:
+    """Group env.example keys (embedding/LLM/advanced) with .env values."""
+    grouped: dict[str, list[ConfigField]] = {
+        GROUP_EMBEDDING: [],
+        GROUP_LLM: [],
+        GROUP_ADVANCED: [],
+    }
+    for key in example_keys:
+        grouped.setdefault(_group_key(key), []).append(
+            ConfigField(
+                key=key,
+                value=env_values.get(key, ""),
+                default=defaults.get(key, ""),
+            )
+        )
+    return [
+        ConfigGroup(group=group, fields=grouped[group])
+        for group in (GROUP_EMBEDDING, GROUP_LLM, GROUP_ADVANCED)
+        if grouped[group]
     ]
-    return groups
 
 
-# ── Route factory ──────────────────────────────────────────────────────
+async def _probe_llm(rag: Any) -> dict[str, Any]:
+    """Probe LLM connectivity with a minimal bypass query."""
+    result = {
+        "connected": False,
+        "latency_ms": 0,
+        "model": "",
+        "error": "not probed",
+    }
+    start = time.perf_counter()
+    try:
+        from lightrag import QueryParam
+
+        await rag.aquery_llm("Reply with OK.", param=QueryParam(mode="bypass"))
+        result.update(
+            connected=True,
+            latency_ms=round((time.perf_counter() - start) * 1000, 1),
+            error="",
+        )
+    except Exception as e:
+        result.update(connected=False, error=str(e)[:200])
+    result["model"] = os.getenv("LLM_MODEL", "")
+    return result
 
 
-def create_config_routes(rag, api_key: Optional[str] = None):
+async def _probe_embedding(rag: Any) -> dict[str, Any]:
+    """Probe embedding connectivity with a one-text embed call."""
+    result = {
+        "connected": False,
+        "latency_ms": 0,
+        "model": "",
+        "dimensions": 0,
+        "error": "not probed",
+    }
+    start = time.perf_counter()
+    try:
+        embed = getattr(rag, "embedding_func", None)
+        if embed is None:
+            raise RuntimeError("embedding_func is not configured")
+        embeddings = await embed(["connectivity probe"])
+        elapsed = round((time.perf_counter() - start) * 1000, 1)
+        result.update(connected=True, latency_ms=elapsed, error="")
+        dims = getattr(embed, "embedding_dim", None)
+        if dims is None and embeddings:
+            try:
+                dims = len(embeddings[0])
+            except (TypeError, IndexError):
+                dims = None
+        if dims is not None:
+            result["dimensions"] = int(dims)
+        result["model"] = str(getattr(embed, "model_name", "") or "")
+    except Exception as e:
+        result.update(connected=False, error=str(e)[:200])
+    return result
+
+
+# ── Route factory ───────────────────────────────────────────────────────
+
+
+def create_config_routes(rag, api_key: Optional[str] = None) -> APIRouter:
     """Create the /config router.
 
     Args:
-        rag: The LightRAG instance (used for connection test LLM/Embedding access).
-        api_key: API key for auth dependency.
+        rag: The LightRAG instance (probed for LLM/Embedding connectivity).
+        api_key: API key for the combined auth dependency.
     """
     router = APIRouter(tags=["config"])
-    from lightrag.api.env_writer import EnvWriteError, atomic_write_env
-    from lightrag.api.utils_api import get_combined_auth_dependency
-
     combined_auth = get_combined_auth_dependency(api_key)
 
-    # ── GET /config ────────────────────────────────────────────────────
-
     @router.get("/config", response_model=ConfigResponse)
-    async def get_config(request: Request = None, _auth=Depends(combined_auth)):
-        """Read-only config display: fields from env.example keys, values from .env."""
+    async def get_config(_auth=Depends(combined_auth)) -> ConfigResponse:
+        """Read-only config display: fields from env.example, values from .env."""
+        example_path = _find_example_file()
+        defaults = _parse_example_values(example_path.read_text(encoding="utf-8"))
         env_path = _find_env_file()
         env_values = _read_env_values(env_path)
-        groups = _build_config_groups(env_values)
-        return ConfigResponse(groups=groups)
-
-    # ── POST /config/test ─────────────────────────────────────────────
+        return ConfigResponse(
+            groups=_build_config_groups(
+                list(defaults.keys()), defaults, env_values
+            )
+        )
 
     @router.post("/config/test", response_model=ConnectionTestResponse)
-    async def test_connection(request: Request = None,
-                              _auth=Depends(combined_auth)):
-        """Probe LLM and Embedding connectivity (status, latency, model, dimensions)."""
-        llm_result = {"connected": False, "latency_ms": 0, "model": "", "error": ""}
-        embedding_result = {"connected": False, "latency_ms": 0, "model": "", "dimensions": 0, "error": ""}
-
-        # Probe LLM.
-        try:
-            start = time.perf_counter()
-            # Try a minimal LLM call via the rag's query pipeline (bypass mode).
-            result = await rag.aquery_llm("test", param=None)
-            elapsed = round((time.perf_counter() - start) * 1000, 1)
-            llm_result = {
-                "connected": True,
-                "latency_ms": elapsed,
-                "model": os.getenv("LLM_MODEL", ""),
-                "error": "",
-            }
-        except Exception as e:
-            llm_result = {
-                "connected": False,
-                "latency_ms": 0,
-                "model": os.getenv("LLM_MODEL", ""),
-                "error": str(e)[:200],
-            }
-
-        # Probe Embedding.
-        try:
-            start = time.perf_counter()
-            # Use the rag's embedding function if available.
-            embed_dim = 0
-            if hasattr(rag, "embedding_dim") and rag.embedding_dim:
-                embed_dim = rag.embedding_dim
-            elif hasattr(rag, "tokenizer") and rag.tokenizer:
-                embed_dim = getattr(rag.tokenizer, "embedding_dim", 0)
-            elapsed = round((time.perf_counter() - start) * 1000, 1)
-            embedding_result = {
-                "connected": True,
-                "latency_ms": elapsed,
-                "model": os.getenv("EMBEDDING_MODEL", ""),
-                "dimensions": embed_dim,
-                "error": "",
-            }
-        except Exception as e:
-            embedding_result = {
-                "connected": False,
-                "latency_ms": 0,
-                "model": os.getenv("EMBEDDING_MODEL", ""),
-                "dimensions": 0,
-                "error": str(e)[:200],
-            }
-
-        return ConnectionTestResponse(llm=llm_result, embedding=embedding_result)
-
-    # ── POST /config/save ─────────────────────────────────────────────
+    async def test_connection(_auth=Depends(combined_auth)) -> ConnectionTestResponse:
+        """Probe LLM and Embedding connectivity (status, latency, dimensions)."""
+        return ConnectionTestResponse(
+            llm=await _probe_llm(rag), embedding=await _probe_embedding(rag)
+        )
 
     @router.post("/config/save", response_model=ConfigSaveResponse)
-    async def save_config(body: ConfigSaveRequest,
-                          request: Request = None, _auth=Depends(combined_auth)):
+    async def save_config(
+        body: ConfigSaveRequest, _auth=Depends(combined_auth)
+    ) -> ConfigSaveResponse:
         """Atomically write config to .env. No hot-reload; restart required."""
         env_path = _find_env_file()
         try:
-            atomic_write_env(env_path, body.config)
+            atomic_write_env(env_path, dict(body.config))
         except EnvWriteError as e:
             raise HTTPException(
                 status_code=500,
-                detail=f"Failed to save config: {e}. Original .env preserved.",
+                detail=ConfigErrorResponse(
+                    message=f"Failed to save config: {e}. Original .env preserved."
+                ).model_dump(),
             )
-
-        updated_keys = list(body.config.keys())
+        logger.info("Config saved to %s: %s", env_path, sorted(body.config))
         return ConfigSaveResponse(
             success=True,
             restart_required=True,
             message="Config saved. Restart the server to apply changes.",
-            updated_keys=updated_keys,
+            updated_keys=list(body.config.keys()),
         )
 
-    # ── POST /config/reset ────────────────────────────────────────────
-
     @router.post("/config/reset", response_model=ConfigSaveResponse)
-    async def reset_config(request: Request = None, _auth=Depends(combined_auth)):
-        """Atomically restore .env to env.example defaults.
-
-        Uses the same atomic write path as /config/save. No hot-reload:
-        the caller must restart the server for the new values to take effect.
-        """
-        example_path = _find_env_example()
-        if not example_path.exists():
-            raise HTTPException(
-                status_code=500,
-                detail="env.example not found; original .env preserved.",
-            )
-        try:
-            defaults = parse_env_example_defaults(
-                example_path.read_text(encoding="utf-8")
-            )
-        except Exception as e:
-            raise HTTPException(
-                status_code=500,
-                detail=f"Failed to read env.example: {e}. Original .env preserved.",
-            )
-
+    async def reset_config(
+        _auth=Depends(combined_auth)
+    ) -> ConfigSaveResponse:
+        """Reset .env to env.example defaults via the same atomic write path."""
         env_path = _find_env_file()
         try:
-            atomic_write_env(env_path, defaults)
+            written = reset_env_from_example(env_path, _find_example_file())
         except EnvWriteError as e:
             raise HTTPException(
                 status_code=500,
-                detail=f"Failed to reset config: {e}. Original .env preserved.",
+                detail=ConfigErrorResponse(
+                    message=f"Failed to reset config: {e}. Original .env preserved."
+                ).model_dump(),
             )
-
         return ConfigSaveResponse(
             success=True,
             restart_required=True,
-            message="Config reset to env.example defaults. Restart the server to apply changes.",
-            updated_keys=list(defaults.keys()),
+            message="Config reset to defaults. Restart the server to apply changes.",
+            updated_keys=list(written.keys()),
         )
 
     return router

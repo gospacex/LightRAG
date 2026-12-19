@@ -100,6 +100,9 @@ beforeAll(async () => {
     // assertions below never look at it, so an empty list keeps the mount
     // off the network.
     getWorkspaces: mock(async () => []),
+    // The shell probes /cases for the archived-case filter of the top-bar
+    // switcher; an empty registry means no case is excluded.
+    getCases: mock(async () => ({ cases: [] })),
     checkHealth: mock(async () => ({
       status: 'healthy',
       core_version: '1.0.0',
@@ -194,12 +197,21 @@ describe('workspace shell layout (view/index.html)', () => {
     expect(screen.queryAllByRole('complementary')).toHaveLength(1)
   })
 
-  test('the sidebar keeps the case selector, seven module links and a status line', async () => {
+  test('the sidebar shows the current case name, six module links and a status line', async () => {
+    act(() => {
+      useWorkspaceStore.setState({ workspace: 'case-2024-001' })
+    })
     await renderShell()
 
     const side = sidebar()
     expect(within(side).getByText('Current case')).toBeVisible()
-    expect(within(within(side).getByRole('navigation')).queryAllByRole('link')).toHaveLength(7)
+    // The sidebar is display-only now: no "+" / create-case control here.
+    expect(within(side).getByText('case-2024-001')).toBeVisible()
+    expect(within(side).queryByRole('button', { name: 'Workspace' })).toBeNull()
+    expect(within(side).queryByRole('button', { name: 'Create workspace' })).toBeNull()
+    // 分析 (the former 检索 module) replaces the removed case-chat module;
+    // the board, source, graph, ontology, analysis and settings entries remain.
+    expect(within(within(side).getByRole('navigation')).queryAllByRole('link')).toHaveLength(6)
     expect(within(side).getByText('v1.0.0')).toBeVisible()
   })
 

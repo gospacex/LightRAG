@@ -1,9 +1,9 @@
-# lightrag/api/env_writer.py
-"""Atomic .env writer for the law-case-workbench config save endpoint.
+"""Atomic `.env` writer for the law-case-workbench settings page.
 
-Writes key=value pairs to the .env file atomically (temp file + rename),
-preserving comments and blank lines from the original file. On failure,
-the original file is left intact.
+Writes key=value updates to the `.env` file atomically (temp file + rename).
+Lines whose keys are not updated are preserved byte-for-byte, so comments,
+blank lines and the original layout survive a save. On failure the original
+file is left intact and :class:`EnvWriteError` is raised.
 """
 
 from __future__ import annotations
@@ -11,72 +11,49 @@ from __future__ import annotations
 import os
 import tempfile
 from pathlib import Path
-from typing import Any
 
 from lightrag.utils import logger
 
 
 class EnvWriteError(Exception):
-    """Raised when atomic .env write fails. Original file is preserved."""
+    """Raised when an atomic .env write fails. Original file is preserved."""
 
 
-def _parse_env_lines(content: str) -> list[tuple[str, str | None]]:
-    """Parse .env content into (key, value) pairs, preserving line structure.
-
-    Returns a list of (key, value) tuples where value is None for comment
-    and blank lines (to be preserved verbatim).
-    """
-    lines: list[tuple[str, str | None]] = []
+def _iter_kv_pairs(content: str) -> list[tuple[str, str]]:
+    """Extract (key, value) pairs from env-style content, ignoring comments."""
+    pairs: list[tuple[str, str]] = []
     for line in content.splitlines():
         stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            lines.append(("", None))  # preserve verbatim
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
             continue
-        if "=" in stripped:
-            key, _, value = stripped.partition("=")
-            lines.append((key.strip(), value.strip().strip("'\"")))
-        else:
-            lines.append(("", None))  # malformed line, preserve verbatim
-    return lines
+        key, _, value = stripped.partition("=")
+        pairs.append((key.strip(), value.strip().strip("'\"")))
+    return pairs
 
 
 def _build_env_content(existing: str, updates: dict[str, str]) -> str:
-    """Build new .env content: apply updates to existing, preserving structure.
+    """Apply updates to existing .env content, preserving every other line.
 
-    Lines with matching keys are updated; new keys are appended; comments
-    and blank lines are preserved.
+    Lines matching an updated key have only their value replaced; all other
+    lines (comments, blanks, unrelated keys) are kept verbatim. Keys that do
+    not exist in the file yet are appended at the end.
     """
-    lines = _parse_env_lines(existing)
-    updated_keys: set[str] = set()
-    new_lines: list[str] = []
+    kept_lines: list[str] = []
+    pending_new = dict(updates)
 
-    for key, value in lines:
-        if key and key in updates:
-            # Preserve original quote style if possible.
-            new_val = updates[key]
-            new_lines.append(f"{key}={new_val}")
-            updated_keys.add(key)
-        elif key:
-            # Restore original value (with original quoting stripped).
-            new_lines.append(f"{key}={value if value is not None else ''}")
+    for line in existing.splitlines():
+        stripped = line.strip()
+        is_kv = bool(stripped) and not stripped.startswith("#") and "=" in stripped
+        key = stripped.split("=", 1)[0].strip() if is_kv else ""
+        if key and key in pending_new:
+            kept_lines.append(f"{key}={pending_new.pop(key)}")
         else:
-            # Comment or blank line — preserve verbatim.
-            new_lines.append(line if (line := _find_original_line(existing, len(new_lines))) else "")
+            kept_lines.append(line)
 
-    # Append new keys not in the original file.
-    for key, value in updates.items():
-        if key not in updated_keys:
-            new_lines.append(f"{key}={value}")
+    for key, value in pending_new.items():
+        kept_lines.append(f"{key}={value}")
 
-    return "\n".join(new_lines) + "\n"
-
-
-def _find_original_line(original: str, target_index: int) -> str:
-    """Find the original line at target_index (for preserving comments/blanks)."""
-    lines = original.splitlines()
-    if target_index < len(lines):
-        return lines[target_index]
-    return ""
+    return "\n".join(kept_lines) + ("\n" if kept_lines else "")
 
 
 def atomic_write_env(env_path: str | Path, updates: dict[str, str]) -> None:
@@ -100,8 +77,7 @@ def atomic_write_env(env_path: str | Path, updates: dict[str, str]) -> None:
 
     new_content = _build_env_content(original, updates)
 
-    # Atomic write: temp file in same directory, then rename.
-    tmp_path = None
+    tmp_path: str | None = None
     try:
         fd, tmp_path = tempfile.mkstemp(
             dir=str(env_path.parent),
@@ -115,10 +91,38 @@ def atomic_write_env(env_path: str | Path, updates: dict[str, str]) -> None:
 
         os.replace(tmp_path, env_path)
     except Exception as e:
-        # Clean up temp file on failure.
         if tmp_path and os.path.exists(tmp_path):
             try:
                 os.unlink(tmp_path)
             except OSError:
                 pass
         raise EnvWriteError(f"Atomic write failed: {e}") from e
+
+
+def reset_env_from_example(
+    env_path: str | Path, example_path: str | Path
+) -> dict[str, str]:
+    """Reset .env to the defaults declared in the env.example file.
+
+    Uses the same atomic write path as :func:`atomic_write_env`, so comments
+    and the original layout of the .env file survive, and a failure leaves
+    the original file intact.
+
+    Returns:
+        The key=value pairs that were written.
+
+    Raises:
+        EnvWriteError: If the example file is unreadable or the write fails.
+    """
+    example_path = Path(example_path)
+    try:
+        pairs = _iter_kv_pairs(example_path.read_text(encoding="utf-8"))
+    except Exception as e:
+        raise EnvWriteError(f"Failed to read env.example: {e}") from e
+
+    if not pairs:
+        raise EnvWriteError(f"No key=value defaults found in env.example: {example_path}")
+
+    atomic_write_env(env_path, dict(pairs))
+    logger.info("Reset .env to %d defaults from %s", len(pairs), example_path)
+    return dict(pairs)

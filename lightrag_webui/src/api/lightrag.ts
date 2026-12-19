@@ -193,6 +193,10 @@ export type Message = {
 
 export type QueryRequest = {
   query: string
+  /** Restrict retrieval to these document ids (backend /query filter). */
+  doc_ids?: string[]
+  /** Include chunk content in the returned context. */
+  include_chunk_content?: boolean
   /** Specifies the retrieval mode. */
   mode: QueryMode
   /** If True, only returns the retrieved context without generating a response. */
@@ -237,14 +241,17 @@ export type QueryRequest = {
   enable_rerank?: boolean
   /** If True, emits retrieval progress events and a final response-time metadata line (streaming only). Default: false. */
   include_progress?: boolean
-  /** Filter retrieval scope by document processing stage: raw, markdown, okf. */
+  /**
+   * Restrict retrieved chunks to one evidence source (the case-analysis page's
+   * provenance filter): 'raw' (original material), 'markdown' (converted
+   * text) or 'okf' (derived knowledge). Needs a retrieval mode; the server
+   * rejects it with 'bypass'.
+   */
   source_filter?: 'raw' | 'markdown' | 'okf'
-  /** Filter retrieval target element types: entity, relation, chunk. */
-  chunk_type?: ('entity' | 'relation' | 'chunk')[]
-  /** Restrict retrieval to these document IDs (source-material filter). */
-  doc_ids?: string[]
-  /** Include chunk-level traceability content in references. */
-  include_chunk_content?: boolean
+  /** Restrict retrieved chunks to these types (the case-analysis page's
+   * provenance filter): 'entity', 'relation' or 'chunk'; multiple values are
+   * allowed. Absent, every type is retrieved. */
+  chunk_type?: string[]
 }
 
 export type QueryResponse = {
@@ -278,6 +285,18 @@ export type DocActionResponse = {
   status: 'success' | 'partial_success' | 'failure'
   message: string
   track_id?: string
+}
+
+export type RelationCreateResponse = {
+  status: string
+  message: string
+  data: Record<string, any>
+}
+
+export type EntityMergeResponse = {
+  merged_entity?: string
+  deleted_entities?: string[]
+  relationships_transferred?: number
 }
 
 export type ScanResponse = {
@@ -640,7 +659,18 @@ export type CreateWorkspaceResponse = {
 /** List workspaces; refreshes the switcher's cache. */
 export const getWorkspaces = async (): Promise<WorkspacesResponse> => {
   const response = await axiosInstance.get('/workspaces')
-  return response.data
+  const data = response.data
+  // Backends with a per-workspace instance registry answer with plain names
+  // (list[str]); older ones answer with { workspace, documents, ... } objects.
+  // Normalize at the API boundary so every consumer keeps the WorkspaceInfo
+  // contract. Real document counts come from /documents/paginated instead.
+  const workspaces: WorkspaceInfo[] = (data.workspaces ?? []).map(
+    (entry: string | WorkspaceInfo) =>
+      typeof entry === 'string'
+        ? { workspace: entry, documents: 0, pipeline_busy: false }
+        : entry
+  )
+  return { workspaces, default: data.default || '' }
 }
 
 /**
@@ -653,9 +683,9 @@ export const createWorkspace = async (workspace: string): Promise<CreateWorkspac
 }
 
 /**
- * Document status counts for ONE workspace. POST /documents/paginated with a
- * one-row page: `status_counts` is the whole reply the board needs, so the
- * request payload is the smallest one that carries it.
+ * Document status counts for ONE workspace. POST /documents/paginated with
+ * the smallest legal page: `status_counts` covers ALL documents, so it is the
+ * whole reply the board needs regardless of the page size.
  *
  * The workspace comes from the CALLER, not the store: the board aggregates
  * counts for every case at once, while the request interceptor can only
@@ -671,7 +701,10 @@ export const getDocumentStatusCounts = async (
   const token = localStorage.getItem('LIGHTRAG-API-TOKEN')
   const response = await axiosInstance.post(
     '/documents/paginated',
-    { page: 1, page_size: 1, sort_field: 'created_at', sort_direction: 'desc' },
+    // The backend's DocumentsPaginatedRequest requires page_size >= 10.
+    // status_counts covers ALL documents, so the smallest legal page still
+    // returns the full per-status distribution the kanban board needs.
+    { page: 1, page_size: 10, sort_field: 'created_at', sort_direction: 'desc' },
     {
       headers: {
         'X-Skip-Interceptor': 'true',
@@ -684,13 +717,12 @@ export const getDocumentStatusCounts = async (
 }
 
 /**
- * Document-status actions scoped to a specific workspace, for the kanban
- * board's drag-and-drop: the board shows every case at once, so the action
- * must target the card's workspace, not the store's selected one. Same
- * bypass pattern as getDocumentStatusCounts — set the workspace header
- * directly and skip the store-driven interceptor.
+ * Workspace-scoped board actions (same escape-hatch pattern as
+ * getDocumentStatusCounts): the kanban drag targets ONE dragged case, not the
+ * store-selected one, so each request skips the interceptor's entry-wide
+ * workspace and sets the dragged case itself.
  */
-const workspaceActionHeaders = (workspace: string): Record<string, string> => {
+const workspaceHeaders = (workspace: string): Record<string, string> => {
   const token = localStorage.getItem('LIGHTRAG-API-TOKEN')
   return {
     'X-Skip-Interceptor': 'true',
@@ -699,35 +731,305 @@ const workspaceActionHeaders = (workspace: string): Record<string, string> => {
   }
 }
 
-/** Scan a specific workspace's input directory (start processing). */
 export const scanNewDocumentsForWorkspace = async (
   workspace: string
 ): Promise<ScanResponse> => {
-  const response = await axiosInstance.post('/documents/scan', {}, {
-    headers: workspaceActionHeaders(workspace)
-  })
+  const response = await axiosInstance.post('/documents/scan', {}, { headers: workspaceHeaders(workspace) })
   return response.data
 }
 
-/** Reprocess failed documents in a specific workspace. */
 export const reprocessFailedForWorkspace = async (
   workspace: string
 ): Promise<ReprocessFailedResponse> => {
-  const response = await axiosInstance.post('/documents/reprocess_failed', {}, {
-    headers: workspaceActionHeaders(workspace)
+  const response = await axiosInstance.post('/documents/reprocess_failed', {}, { headers: workspaceHeaders(workspace) })
+  return response.data
+}
+
+export const clearDocumentsForWorkspace = async (
+  workspace: string
+): Promise<DocActionResponse> => {
+  const response = await axiosInstance.delete('/documents', { headers: workspaceHeaders(workspace) })
+  return response.data
+}
+
+// ── Law-case-workbench: /config family (settings page) ──────────────────
+
+export type ConfigField = {
+  key: string
+  value: string
+  default: string
+}
+
+export type ConfigGroup = {
+  group: 'embedding' | 'llm' | 'advanced'
+  fields: ConfigField[]
+}
+
+export type ConfigResponse = {
+  groups: ConfigGroup[]
+}
+
+export type ConnectionTestResult = {
+  connected: boolean
+  latency_ms: number
+  model: string
+  error: string
+  /** Embedding probe only. */
+  dimensions?: number
+}
+
+export type ConnectionTestResponse = {
+  llm: ConnectionTestResult
+  embedding: ConnectionTestResult
+}
+
+/** Read-only config display: fields driven by env.example, values from .env. */
+export const getConfig = async (): Promise<ConfigResponse> => {
+  const response = await axiosInstance.get('/config')
+  return response.data
+}
+
+/** LLM + Embedding connectivity probe (status, latency, model, dimensions). */
+export const testConnection = async (): Promise<ConnectionTestResponse> => {
+  const response = await axiosInstance.post('/config/test')
+  return response.data
+}
+
+export type ConfigSaveResponse = {
+  success: boolean
+  restart_required: boolean
+  message: string
+  updated_keys: string[]
+}
+
+/** Atomically write KEY=VALUE pairs to .env. No hot-reload: restart required. */
+export const saveConfig = async (
+  config: Record<string, string>
+): Promise<ConfigSaveResponse> => {
+  const response = await axiosInstance.post('/config/save', { config })
+  return response.data
+}
+
+// ── Law-case-workbench: /ontology family (ontology page) ─────────────────
+
+export type OntologyClassNode = {
+  label: string
+  count: number
+  children: OntologyClassNode[]
+}
+
+export type OntologyClassesResponse = {
+  class_tree: OntologyClassNode[]
+  /** 'extracted' once an AI extraction has completed, else 'aggregated'. */
+  source: 'extracted' | 'aggregated'
+  entities_with_class?: number | null
+  total_entities?: number
+}
+
+export type OntologyAlignment = {
+  id: string
+  concept_a: string
+  concept_b: string
+  similarity: number
+  similarity_method: string
+  created_at: number
+}
+
+export type OntologyAlignmentsResponse = {
+  alignments: OntologyAlignment[]
+  total: number
+}
+
+export type OntologyExtractionResponse = {
+  status: string
+  message: string
+  data: { task_id: string; status: string }
+}
+
+export type OntologyConceptsResponse = {
+  concepts: string[]
+  total: number
+}
+
+export const getOntologyClasses = async (): Promise<OntologyClassesResponse> => {
+  const response = await axiosInstance.get('/ontology/classes')
+  return response.data
+}
+
+export const getOntologyAlignments = async (
+  limit = 100
+): Promise<OntologyAlignmentsResponse> => {
+  const response = await axiosInstance.get(`/ontology/alignments?limit=${limit}`)
+  return response.data
+}
+
+export const createOntologyAlignment = async (
+  conceptA: string,
+  conceptB: string
+): Promise<{ status: string; message: string; data: OntologyAlignment }> => {
+  const response = await axiosInstance.post('/ontology/alignments', {
+    concept_a: conceptA,
+    concept_b: conceptB
   })
   return response.data
 }
 
-/** Clear all documents in a specific workspace (destructive). */
-export const clearDocumentsForWorkspace = async (
-  workspace: string,
-  clearLlmCache: boolean = false
-): Promise<DocActionResponse> => {
-  const response = await axiosInstance.delete('/documents', {
-    params: { clear_llm_cache: clearLlmCache },
-    headers: workspaceActionHeaders(workspace)
-  })
+export const triggerOntologyExtraction = async (
+  force = false
+): Promise<OntologyExtractionResponse> => {
+  const response = await axiosInstance.post(`/ontology/extract${force ? '?force=true' : ''}`)
+  return response.data
+}
+
+/** The ontology export artifact as a blob (browser-side download). */
+export const exportOntology = async (): Promise<Blob> => {
+  const response = await axiosInstance.get('/ontology/export', { responseType: 'blob' })
+  return response.data
+}
+
+export const getOntologyConcepts = async (
+  limit = 100
+): Promise<OntologyConceptsResponse> => {
+  const response = await axiosInstance.get(`/ontology/concepts?limit=${limit}`)
+  return response.data
+}
+
+export const addOntologyConcept = async (
+  name: string
+): Promise<{ status: string; message: string; data: { name: string } }> => {
+  const response = await axiosInstance.post('/ontology/concepts', { name })
+  return response.data
+}
+
+// ── Law-case-workbench: case operations ──────────────────────────────────
+
+export type TimelineEntry = {
+  time: string
+  event: string
+  source: string
+}
+
+export type CaseTimelineResponse = {
+  case_id: string
+  timeline: TimelineEntry[]
+}
+
+/**
+ * Run the LLM timeline extraction for one case. Synchronous on the server:
+ * the whole extraction succeeds or answers 500 having stored nothing, so a
+ * failure is always retryable — the next call re-runs from scratch.
+ */
+export const extractCaseTimeline = async (
+  caseId: string
+): Promise<CaseTimelineResponse> => {
+  const response = await axiosInstance.post(`/cases/${encodeURIComponent(caseId)}/timeline`)
+  return response.data
+}
+
+/** A registered case's record (GET /cases). The case id IS the workspace
+ *  name: the backend's `CaseRecord.to_dict()` uses `workspace`, not
+ *  `case_id`, and carries the human-set `status` (one of 待立案/调查中/
+ *  审理中/已结案) plus mirror statistics. */
+export type CaseRecord = {
+  workspace: string
+  title: string
+  case_number: string
+  status: string
+  deadline: string
+  lead_lawyer: string
+  amount: string
+  created_at: string
+  updated_at: string
+  uploaded_count: number
+  ai_analysis_ratio: number
+}
+
+export type CasesResponse = { cases: CaseRecord[] }
+
+export const getCases = async (): Promise<CasesResponse> => {
+  const response = await axiosInstance.get('/cases')
+  return response.data
+}
+
+export type CaseCreatePayload = {
+  case_id: string
+  title: string
+  status?: string
+}
+
+/** Register a case at a status (POST /cases, 201). */
+export const createCase = async (
+  caseId: string,
+  title: string,
+  status?: string
+): Promise<CaseRecord> => {
+  const payload: CaseCreatePayload = { case_id: caseId, title }
+  if (status) payload.status = status
+  const response = await axiosInstance.post('/cases', payload)
+  return response.data
+}
+
+/** Edit a registered case's human-set status (PUT /cases/{case_id}). */
+export const updateCaseStatus = async (
+  caseId: string,
+  status: string
+): Promise<CaseRecord> => {
+  const response = await axiosInstance.put(`/cases/${encodeURIComponent(caseId)}`, { status })
+  return response.data
+}
+
+/**
+ * Persist a kanban lane move as the case's status. Idempotent: a workspace
+ * that is not a registered case yet is created directly at the target
+ * status, so a drag never needs a separate "create case" step.
+ *
+ * The server-default case (empty workspace name) has no /cases record —
+ * the registry refuses the default workspace on purpose — so its lane is
+ * client-side only (see features/workspace/caseLaneOverrides.ts).
+ */
+export const persistCaseLane = async (caseId: string, status: string): Promise<void> => {
+  if (!caseId) return
+  try {
+    await updateCaseStatus(caseId, status)
+  } catch (error) {
+    // The response interceptor wraps AxiosError into HttpRequestError (with
+    // `status`), except for /auth-status which rethrows the AxiosError.
+    const httpStatus = axios.isAxiosError(error)
+      ? error.response?.status
+      : (error as HttpRequestError).status
+    if (httpStatus === 404) {
+      await createCase(caseId, caseId, status)
+    } else {
+      throw error
+    }
+  }
+}
+
+// ── Law-case-workbench: document extensions (source page) ────────────────
+
+export type DocumentStats = {
+  total: number
+  markdown_converted: number
+  okf_ready: number
+  storage_usage: { documents: number; media: number }
+}
+
+export type OkfSummary = {
+  doc_id: string
+  okf_ready: boolean
+  entity_count: number
+  relation_count: number
+  knowledge_chunk_count: number
+  confidence: number
+}
+
+export const getDocumentStats = async (): Promise<DocumentStats> => {
+  const response = await axiosInstance.get('/documents/stats')
+  return response.data
+}
+
+export const getOkfSummary = async (docId: string): Promise<OkfSummary> => {
+  const response = await axiosInstance.get(`/documents/${encodeURIComponent(docId)}/okf_summary`)
   return response.data
 }
 
@@ -1310,6 +1612,45 @@ export const updateRelation = async (
 }
 
 /**
+ * Creates a relation between two existing entities in the knowledge graph
+ * @param sourceEntity The source entity name (must already exist)
+ * @param targetEntity The target entity name (must already exist)
+ * @param relationData Relation attributes such as description and keywords
+ * @returns Promise with the relation creation result
+ */
+export const createRelation = async (
+  sourceEntity: string,
+  targetEntity: string,
+  relationData: Record<string, any>
+): Promise<RelationCreateResponse> => {
+  const response = await axiosInstance.post('/graph/relation/create', {
+    source_entity: sourceEntity,
+    target_entity: targetEntity,
+    relation_data: relationData
+  })
+  return response.data
+}
+
+/**
+ * Merges multiple duplicate entities into a single target entity, transferring
+ * all of their relationships. The merge is irreversible: the source entities
+ * are deleted and their edges are rewired to the target.
+ * @param sourceEntities Entity names to merge and delete
+ * @param targetEntity The entity that receives all relationships
+ * @returns Promise with the merge operation details
+ */
+export const mergeEntities = async (
+  sourceEntities: string[],
+  targetEntity: string
+): Promise<EntityMergeResponse> => {
+  const response = await axiosInstance.post('/graph/entities/merge', {
+    entities_to_change: sourceEntities,
+    entity_to_change_into: targetEntity
+  })
+  return response.data.data
+}
+
+/**
  * Checks if an entity name already exists in the knowledge graph
  * @param entityName The entity name to check
  * @returns Promise with boolean indicating if the entity exists
@@ -1470,6 +1811,61 @@ export const getDocumentContent = async (docId: string, format: string): Promise
   )
   const data = response.data
   return typeof data === 'string' ? data : JSON.stringify(data, null, 2)
+}
+
+/** GET /documents/{id}/content?format=markdown — the stored text body plus
+ *  the optimistic-concurrency token PUT expects. Unlike getDocumentContent,
+ *  the JSON envelope is NOT stringified: the editor needs the raw text. */
+export type DocumentMarkdown = {
+  content: string
+  format: 'markdown'
+  doc_id: string
+  updated_at: string | null
+}
+
+export const getDocumentMarkdown = async (docId: string): Promise<DocumentMarkdown> => {
+  const response = await axiosInstance.get(
+    `/documents/${encodeURIComponent(docId)}/content`,
+    { params: { format: 'markdown' } }
+  )
+  const data = response.data
+  // Guard the contract: a text/plain reply or a malformed envelope must not
+  // become the editor's initial value (that would silently wipe the body).
+  if (!data || typeof data !== 'object' || typeof data.content !== 'string') {
+    throw new Error('Unexpected markdown content response')
+  }
+  return {
+    content: data.content,
+    format: 'markdown',
+    doc_id: data.doc_id ?? docId,
+    updated_at: typeof data.updated_at === 'string' ? data.updated_at : null
+  }
+}
+
+/** PUT /documents/{id}/content — overwrite the stored text body (the md
+ *  editing / data-cleaning write). `updatedAt` is the token returned by
+ *  getDocumentMarkdown; a stale one is refused by the server with 409. */
+export const saveDocumentContent = async (
+  docId: string,
+  content: string,
+  updatedAt?: string | null
+): Promise<DocumentMarkdown> => {
+  const body: { content: string; updated_at?: string } = { content }
+  if (updatedAt) body.updated_at = updatedAt
+  const response = await axiosInstance.put(
+    `/documents/${encodeURIComponent(docId)}/content`,
+    body
+  )
+  const data = response.data
+  if (!data || typeof data !== 'object' || typeof data.content !== 'string') {
+    throw new Error('Unexpected markdown save response')
+  }
+  return {
+    content: data.content,
+    format: 'markdown',
+    doc_id: data.doc_id ?? docId,
+    updated_at: typeof data.updated_at === 'string' ? data.updated_at : null
+  }
 }
 
 /**

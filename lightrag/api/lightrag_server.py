@@ -10,10 +10,10 @@ from fastapi.openapi.docs import (
     get_swagger_ui_html,
     get_swagger_ui_oauth2_redirect_html,
 )
+from urllib.parse import unquote
 import asyncio
 import json
 import os
-import re
 import logging
 import logging.config
 import sys
@@ -74,9 +74,12 @@ from lightrag.parser.routing import (
 from lightrag.parser.external.mineru.cache import MinerUParserOptions
 from lightrag.api.routers.query_routes import create_query_routes
 from lightrag.api.routers.graph_routes import create_graph_routes
+from lightrag.api.ontology_routes import create_ontology_routes
 from lightrag.api.routers.ollama_api import OllamaAPI
 from lightrag.api.routers.openai_api import OpenAIAPI
+from lightrag.api.routers.settings_routes import create_settings_routes
 from lightrag.api.routers.ui_customization_routes import create_ui_customization_routes
+from lightrag.api.routers.workspace_routes import create_workspace_routes
 from lightrag.api.ui_customization import (
     WEBUI_CHROME_LOCALES,
     locales_without_chrome_translation,
@@ -106,9 +109,16 @@ from lightrag.utils_pipeline import describe_doc_status_capabilities
 from fastapi.security import OAuth2PasswordRequestForm
 from lightrag.api.auth import auth_handler
 from lightrag.api.login_rate_limit import LoginRateLimiter
+from lightrag.api.case_registry import CaseRegistry
+from lightrag.api.case_routes import create_case_routes
+from lightrag.api.member_routes import MemberStore, create_member_routes
+from lightrag.api.config_routes import create_config_routes
 from lightrag.api.workspace_registry import (
+    InvalidWorkspaceError,
     WorkspaceEntry,
     WorkspaceRegistry,
+    validate_workspace_name,
+    workspace_rejection,
 )
 
 # use the .env that is inside the current folder
@@ -1757,6 +1767,29 @@ def create_app(args):
             )
             app.state.registry = registry
 
+            # The case registry (law-case-workbench) is process-level like the
+            # workspace registry: constructed HERE, per worker, never in
+            # create_app. It links the case lifecycle to the workspace
+            # lifecycle through the registry above — case creation preheats
+            # the workspace, case deletion unregisters it (pipeline-busy
+            # refusal included). The default workspace cannot be a case.
+            case_registry = CaseRegistry(
+                workspace_registry=registry,
+                default_workspace=args.workspace,
+                # Keep cases (and their kanban lane / status) across restarts.
+                # Single-worker only: the snapshot has no cross-process lock.
+                snapshot_path=os.path.join(args.working_dir, "case_registry.json"),
+            )
+            app.state.case_registry = case_registry
+
+            # The member store (law-case-workbench /users and /permissions) is
+            # process-level like the case registry: constructed HERE, per
+            # worker, never in create_app. It seeds one 管理员 member so an
+            # empty deployment still has an account; the single-worker
+            # constraint is the same documented one as the case registry.
+            member_store = MemberStore()
+            app.state.member_store = member_store
+
             # Preheat the default workspace — the initialize + migrate this
             # server ran on its single rag before the registry existed.
             # initialize_storages() auto-initializes pipeline_status for the
@@ -1768,6 +1801,13 @@ def create_app(args):
 
             # Data migration regardless of storage implementation
             await entry.rag.check_and_migrate_data()
+
+            # Reload the case snapshot once the default workspace's storages
+            # are up: restored cases preheat their own workspace instances,
+            # so the kanban board shows the same lanes as before the restart.
+            # A corrupt snapshot fails loud here rather than silently showing
+            # an empty board.
+            await case_registry.restore()
 
             # Admission control needs a doc_status backend that can count
             # strictly (LR2 §9.1). Probe once here so an unsupported backend
@@ -2010,19 +2050,21 @@ def create_app(args):
         Returns:
             Workspace identifier (may be empty string for global namespace)
         """
-        # Check custom header first
+        # Check custom header first. The header names the workspace the
+        # request targets, so it faces the workspace-name rule (Unicode
+        # word characters) and is refused fail-closed when it breaks it --
+        # never silently rewritten, which could probe another workspace's
+        # pipeline status. Header values are ASCII on the wire, so a name
+        # in another script arrives percent-encoded and is decoded first.
         workspace = request.headers.get("LIGHTRAG-WORKSPACE", "").strip()
 
         if not workspace:
             workspace = None
         else:
-            sanitized = re.sub(r"[^a-zA-Z0-9_]", "_", workspace)
-            if sanitized != workspace:
-                logger.warning(
-                    f"Workspace header '{workspace}' contains invalid characters. "
-                    f"Sanitized to '{sanitized}'."
-                )
-                workspace = sanitized
+            try:
+                workspace = validate_workspace_name(unquote(workspace))
+            except InvalidWorkspaceError as exc:
+                raise workspace_rejection(exc) from exc
 
         return workspace
 
@@ -2835,9 +2877,37 @@ def create_app(args):
     # Add routes
     # root_path is set on the app for reverse proxy support;
     # routes stay at their natural paths and are prefixed by the proxy or uvicorn --root-path
+    #
+    # Document/query/graph routers are wired in resolver form: each factory
+    # closes over the default workspace's rag (fallback for a request naming
+    # no workspace) but resolves per request through the registry the server's
+    # lifespan mounts on app.state — the workspace comes from the
+    # LIGHTRAG-WORKSPACE header, resolved fail-closed, lazily created when
+    # legal-but-never-seen. The registry is per-worker state built in lifespan
+    # (after these calls), which is why the factories read it from app.state
+    # rather than taking it as an argument here.
     app.include_router(create_document_routes(rag, doc_manager, api_key))
     app.include_router(create_query_routes(rag, api_key, args.top_k))
     app.include_router(create_graph_routes(rag, api_key))
+    # Workspace management surface (POST/GET/DELETE /workspaces): idempotent
+    # preheat, live listing, remove (404 unknown / 409 busy).
+    app.include_router(create_workspace_routes(api_key))
+    # Per-workspace UI settings (isolated by the LIGHTRAG-WORKSPACE header);
+    # the empty workspace and the default workspace share settings.json.
+    app.include_router(create_settings_routes(rag, api_key))
+    # Law-case-workbench: the /cases family reads its registry from
+    # app.state.case_registry (constructed in lifespan, like the workspace
+    # registry); no rag is injected — each case resolves its own workspace.
+    app.include_router(create_case_routes(api_key))
+    # Law-case-workbench members and the permission matrix: process-level
+    # store (per worker, constructed in the lifespan), so not workspace
+    # isolated; the single-worker deployment constraint is documented.
+    app.include_router(create_member_routes(api_key))
+    app.include_router(create_ontology_routes(rag, api_key))
+    # Law-case-workbench: settings page — read-only display (env.example
+    # driven), connectivity probe, atomic .env save/reset (no hot-reload;
+    # the response carries a restart hint).
+    app.include_router(create_config_routes(rag, api_key))
     # Public read-only customization surface — registered unconditionally:
     # without a bundle it answers 200 {"customized": false, ...}.
     app.include_router(

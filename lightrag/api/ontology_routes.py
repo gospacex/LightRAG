@@ -1,451 +1,513 @@
-# lightrag/api/ontology_routes.py
-"""/ontology route family for the law-case-workbench ontology page.
-
-Endpoints:
-  GET  /ontology/classes      — class tree (entity class label aggregation + counts)
-  GET  /ontology/alignments   — alignment list (A≈B, similarity score)
-  POST /ontology/alignments   — create new alignment (similarity computed at creation)
-  POST /ontology/extract      — AI extraction async task (LLM归纳分类树+原子概念)
-  GET  /ontology/export       — downloadable ontology file (class tree + alignments + concepts)
-  GET  /ontology/concepts     — atomic concept list
-  POST /ontology/concepts     — add concept (409 on duplicate name)
-
-Process-level in-memory store for alignments and concepts. Class tree is
-derived from the graph's entity class labels on each GET /ontology/classes.
 """
+Ontology domain routes for the LightRAG API.
 
-from __future__ import annotations
+Manages the ontology of a workspace: a concept class tree derived from entity
+``class`` labels, cross-domain concept alignments maintained manually, atomic
+concepts, and an AI extraction task that induces a new class tree from the
+current graph entities.
+
+Single-worker constraint: alignments, atomic concepts and extraction results
+live in a process-level store keyed by workspace (mirroring the case registry
+and member store of the law-case-workbench change). Multi-worker deployments
+see divergent ontology data per worker — documented in the change proposal,
+deployment docs must pin a single worker.
+"""
 
 import asyncio
 import json
+import re
+import time
+import traceback
 import uuid
+from dataclasses import dataclass, field
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, Field, field_validator
 
 from lightrag.utils import logger
+from lightrag.api.utils_api import get_combined_auth_dependency, internal_server_error
+
+_MAX_ENTITY_PROMPT_CHARS = 12000
 
 
-# ── In-memory store ────────────────────────────────────────────────────
+def _require_nonempty(value: str, what: str) -> str:
+    """Strip and reject blank names with a caller-usable message."""
+    stripped = value.strip() if isinstance(value, str) else ""
+    if not stripped:
+        raise ValueError(f"{what} cannot be empty")
+    return stripped
 
 
+@dataclass
 class OntologyStore:
-    """Process-level store for alignments and atomic concepts."""
+    """Process-level ontology state for one workspace."""
 
-    def __init__(self) -> None:
-        self._alignments: list[dict[str, Any]] = []
-        self._concepts: list[str] = []
-        self._lock = asyncio.Lock()
-
-    async def add_alignment(self, concept_a: str, concept_b: str,
-                            similarity: float) -> dict[str, Any]:
-        async with self._lock:
-            record = {
-                "id": uuid.uuid4().hex[:12],
-                "concept_a": concept_a,
-                "concept_b": concept_b,
-                "similarity": round(similarity, 4),
-            }
-            self._alignments.append(record)
-            return record
-
-    async def list_alignments(self) -> list[dict[str, Any]]:
-        return list(self._alignments)
-
-    async def add_concept(self, name: str) -> str:
-        async with self._lock:
-            if name in self._concepts:
-                raise ValueError(f"Concept {name!r} already exists")
-            self._concepts.append(name)
-            return name
-
-    async def list_concepts(self) -> list[str]:
-        return list(self._concepts)
-
-    async def add_class_labels(self, labels: dict[str, int]) -> None:
-        """Merge AI-extracted class labels into the store (for extract task)."""
-        async with self._lock:
-            self._class_labels = labels
-
-    async def get_class_labels(self) -> dict[str, int]:
-        async with self._lock:
-            return getattr(self, "_class_labels", {})
+    alignments: list[dict] = field(default_factory=list)
+    concepts: list[str] = field(default_factory=list)
+    extracted_tree: list[dict] | None = None
+    tasks: dict[str, dict] = field(default_factory=dict)
 
 
-# ── Request / Response models ──────────────────────────────────────────
+_STORES: dict[str, OntologyStore] = {}
 
 
-class AlignmentCreateRequest(BaseModel):
-    concept_a: str = Field(description="First concept name")
-    concept_b: str = Field(description="Second concept name")
-
-
-class AlignmentResponse(BaseModel):
-    id: str
-    concept_a: str
-    concept_b: str
-    similarity: float
-
-
-class ClassNode(BaseModel):
-    label: str
-    count: int
-    children: list["ClassNode"] = Field(default_factory=list)
-
-
-class ConceptCreateRequest(BaseModel):
-    name: str = Field(description="Atomic concept name (unique)")
-
-
-class ExtractResponse(BaseModel):
-    task_id: str
-    status: str  # "pending" | "running" | "done" | "failed"
-
-
-# ── Helpers ────────────────────────────────────────────────────────────
-
-
-def _get_store(request: Request) -> OntologyStore:
-    store = getattr(request.app.state, "ontology_store", None)
+def _store_for(rag) -> OntologyStore:
+    """Return (creating) the ontology store for the rag's workspace."""
+    workspace = getattr(rag, "workspace", "") or ""
+    store = _STORES.get(workspace)
     if store is None:
-        raise HTTPException(status_code=503, detail="Ontology store not initialized")
+        store = OntologyStore()
+        _STORES[workspace] = store
     return store
 
 
-async def _resolve_entry(request: Request):
-    """Resolve the workspace entry from the request header + registry."""
-    from lightrag.api.workspace_registry import resolve_workspace
-
-    default = getattr(request.app.state, "default_workspace", "default")
-    header = request.headers.get("LIGHTRAG-WORKSPACE")
-    workspace = resolve_workspace(header, default)
-
-    ws_registry = getattr(request.app.state, "registry", None)
-    if ws_registry is None:
-        raise HTTPException(status_code=503, detail="Workspace registry not available")
-    return await ws_registry.get_or_create(workspace)
+def _reset_stores_for_tests() -> None:
+    """Drop every workspace's store (tests only)."""
+    _STORES.clear()
 
 
-def _compute_similarity(a: str, b: str) -> float:
-    """Compute a simple similarity score between two concept names.
+class OntologyAlignments(BaseModel):
+    """Request body for POST /ontology/alignments (manual mapping)."""
 
-    Uses character overlap as a lightweight proxy for vector similarity.
+    concept_a: str = Field(..., min_length=1, examples=["商业银行"])
+    concept_b: str = Field(..., min_length=1, examples=["商业银行体系"])
+
+    @field_validator("concept_a", "concept_b", mode="after")
+    @classmethod
+    def validate_names(cls, value: str) -> str:
+        return _require_nonempty(value, "Concept name")
+
+
+class ConceptCreateRequest(BaseModel):
+    """Request body for POST /ontology/concepts."""
+
+    name: str = Field(..., min_length=1, examples=["存款利率"])
+
+    @field_validator("name", mode="after")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        return _require_nonempty(value, "Concept name")
+
+
+def _class_of(node_data: dict) -> str | None:
+    """Entity class label from a graph node, or None when unlabeled.
+
+    Only nodes carrying a non-empty ``class`` label participate in the class
+    tree; entities without one are not counted.
     """
-    set_a = set(a.lower())
-    set_b = set(b.lower())
-    if not set_a or not set_b:
-        return 0.0
-    intersection = set_a & set_b
-    union = set_a | set_b
-    return len(intersection) / len(union) if union else 0.0
+    raw = node_data.get("class")
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        return stripped or None
+    return None
 
 
-def _build_class_tree_from_graph(rag) -> list[dict[str, Any]]:
-    """Build class tree from graph entity labels.
+def _build_tree(labels: dict[str, str]) -> list[dict]:
+    """Build the class tree from {entity_name: class label} pairs.
 
-    Entities with a 'class' or 'type' property are aggregated by that label.
+    Labels are hierarchical (``domain/category``); every node along an
+    entity's path counts that entity, so a parent's count is the entities
+    beneath it. Nodes are ordered by count (desc), then label.
     """
-    try:
-        graph = rag.get_graph()
-    except Exception:
-        return []
+    root_node: dict = {"label": "", "count": 0, "children": {}}
 
-    nodes = graph.get("nodes", []) if isinstance(graph, dict) else []
-    label_counts: dict[str, int] = {}
+    def ensure(node: dict, label: str) -> dict:
+        child = node["children"].get(label)
+        if child is None:
+            child = {"label": label, "count": 0, "children": {}}
+            node["children"][label] = child
+        return child
 
-    for node in nodes:
-        if not isinstance(node, dict):
+    for class_label in labels.values():
+        parts = [p.strip() for p in class_label.split("/") if p.strip()]
+        if not parts:
             continue
-        props = node.get("properties", {})
-        label = props.get("class") or props.get("type") or props.get("entity_type")
-        if label and isinstance(label, str):
-            label_counts[label] = label_counts.get(label, 0) + 1
+        node = root_node
+        node["count"] += 1
+        for part in parts:
+            node = ensure(node, part)
+            node["count"] += 1
 
-    # Build tree: root = "本体", children = class labels with counts.
-    return [
-        {
-            "label": "本体",
-            "count": sum(label_counts.values()),
-            "children": [
-                {"label": label, "count": count, "children": []}
-                for label, count in sorted(label_counts.items(), key=lambda x: -x[1])
-            ],
-        }
-    ]
+    def serialize(node: dict) -> list[dict]:
+        return [
+            {
+                "label": label,
+                "count": child["count"],
+                "children": serialize(child),
+            }
+            for label, child in sorted(
+                node["children"].items(), key=lambda kv: (-kv[1]["count"], kv[0])
+            )
+        ]
+
+    return serialize(root_node)
 
 
-def derive_coverage_stats(
-    concepts: list[str],
-    alignments: list[dict[str, Any]],
-    classified_entities: int,
-    total_entities: int,
-) -> dict[str, Any]:
-    """Derive ontology page stat-card values (no independent storage).
+async def _entity_class_labels(rag) -> tuple[dict[str, str], int]:
+    """Read every entity's class label from the graph.
 
-    ``coverage`` is the share of graph entities that have been placed in the
-    class tree. It is derived on every read: with no entities it is 0 (no
-    division by zero), and a stale classified count can never push it above 1.
+    Returns (labels, total_entities); labels only hold entities that carry a
+    class label.
     """
-    total = max(0, int(total_entities))
-    classified = max(0, min(int(classified_entities), total))
-    coverage = round(classified / total, 4) if total > 0 else 0.0
-    return {
-        "atomic_concepts": len(set(concepts)),
-        "alignments": len(alignments),
-        "classified_entities": classified,
-        "total_entities": total,
-        "coverage": coverage,
-    }
+    graph = rag.chunk_entity_relation_graph
+    labels = await graph.get_all_labels()
+    if not labels:
+        return {}, 0
+    nodes = await graph.get_nodes_batch(labels)
+    classed: dict[str, str] = {}
+    for name in labels:
+        cls = _class_of(nodes.get(name, {}))
+        if cls is not None:
+            classed[name] = cls
+    return classed, len(labels)
 
 
-# ── Route factory ──────────────────────────────────────────────────────
+async def _graph_distance(graph, a: str, b: str) -> int | None:
+    """Shortest undirected hop distance between two entities, or None."""
+    if a == b:
+        return 0
+    if not await graph.has_node(a) or not await graph.has_node(b):
+        return None
+    frontier = {a}
+    visited = {a}
+    hops = 0
+    while frontier:
+        hops += 1
+        neighbors: set[str] = set()
+        for node in frontier:
+            edges = await graph.get_node_edges(node) or []
+            for src, tgt in edges:
+                for other in (tgt, src):
+                    if other == node:
+                        continue
+                    neighbors.add(other)
+        neighbors -= visited
+        if b in neighbors:
+            return hops
+        visited |= neighbors
+        frontier = neighbors
+    return None
+
+
+async def _alignment_similarity(rag, a: str, b: str) -> tuple[float, str]:
+    """Similarity at establishment time: graph distance first (1/(1+hops)).
+
+    Vector similarity would need the embedding func; graph distance is
+    available on every backend and enough for a manual mapping. Disconnected
+    or missing entities score 0.0 with method ``unconnected``.
+    """
+    distance = await _graph_distance(rag.chunk_entity_relation_graph, a, b)
+    if distance is None:
+        return 0.0, "unconnected"
+    return round(1 / (1 + distance), 4), f"graph-distance-{distance}"
+
+
+def _parse_llm_json(text: str) -> dict:
+    """Parse the LLM output as JSON, tolerating fenced code blocks."""
+    payload = text.strip()
+    if payload.startswith("```"):
+        payload = payload.split("\n", 1)[1] if "\n" in payload else ""
+        payload = payload.rsplit("```", 1)[0]
+    start, end = payload.find("{"), payload.rfind("}")
+    if start == -1 or end == -1 or end <= start:
+        raise ValueError("LLM output contains no JSON object")
+    return json.loads(payload[start : end + 1])
+
+
+def _validate_extracted_tree(payload: dict) -> tuple[list[dict], list[str]]:
+    """Validate the extraction output's shape; raise when incomplete.
+
+    The tree and concept list are validated BEFORE anything is stored, so a
+    failed or partial LLM output can never half-apply.
+    """
+    tree = payload.get("class_tree")
+    if not isinstance(tree, list) or not tree:
+        raise ValueError("class_tree must be a non-empty list")
+    atomic = payload.get("atomic_concepts")
+    if not isinstance(atomic, list) or not all(
+        isinstance(c, str) and c.strip() for c in atomic
+    ):
+        raise ValueError("atomic_concepts must be a non-empty list of names")
+
+    def walk(node: Any) -> int:
+        if not isinstance(node, dict) or "label" not in node:
+            raise ValueError("every class_tree node needs a label")
+        children = node.get("children", [])
+        if not isinstance(children, list):
+            raise ValueError("class_tree children must be a list")
+        return 1 + sum(walk(c) for c in children)
+
+    for node in tree:
+        walk(node)
+    return tree, [c.strip() for c in atomic]
+
+
+def _build_extraction_prompt(labels: dict[str, str], nodes: dict[str, dict]) -> str:
+    """Prompt listing the graph's entities (name, class, description)."""
+    lines = []
+    for name in sorted(labels):
+        data = nodes.get(name, {})
+        lines.append(
+            f"- {name}: class={_class_of(data) or 'none'}; "
+            f"description={(data.get('description') or '')[:200]}"
+        )
+    return (
+        "Induce an ontology class tree and atomic concepts from these entities. "
+        "Return strict JSON: "
+        '{"class_tree": [{"label": str, "children": [...]}], '
+        '"atomic_concepts": [str]}.\n\nEntities:\n'
+        + "\n".join(lines)[:_MAX_ENTITY_PROMPT_CHARS]
+    )
+
+
+async def _run_extraction(rag, task_id: str) -> None:
+    """Induce the class tree from current entities; apply on complete output only."""
+    store = _store_for(rag)
+    store.tasks[task_id]["status"] = "running"
+    try:
+        labels, _ = await _entity_class_labels(rag)
+        graph = rag.chunk_entity_relation_graph
+        nodes = {}
+        if labels:
+            nodes = await graph.get_nodes_batch(list(labels))
+        llm = getattr(rag, "llm_model_func", None)
+        if llm is None:
+            raise ValueError("workspace has no LLM configured for ontology extraction")
+        output = await llm(_build_extraction_prompt(labels, nodes))
+        text = (
+            output
+            if isinstance(output, str)
+            else getattr(output, "content", str(output))
+        )
+        tree, concepts = _validate_extracted_tree(_parse_llm_json(text))
+        # Single assignment: the old tree is replaced only once the new one
+        # validates in full. A raise above leaves the store untouched.
+        store.extracted_tree = tree
+        store.concepts = concepts
+        store.tasks[task_id] = {
+            **store.tasks[task_id],
+            "status": "done",
+            "class_count": len(tree),
+        }
+    except Exception as exc:  # noqa: BLE001 - logged and surfaced via task status
+        logger.error(f"Ontology extraction task {task_id} failed: {exc}")
+        logger.error("".join(traceback.format_exc().splitlines(True)[-20:]))
+        store.tasks[task_id] = {
+            **store.tasks[task_id],
+            "status": "failed",
+            "error": str(exc)[:500],
+        }
+
+
+def _start_extraction(rag) -> str:
+    """Create an extraction task id and dispatch it in the background."""
+    task_id = uuid.uuid4().hex[:12]
+    _store_for(rag).tasks[task_id] = {"status": "pending"}
+    asyncio.create_task(_run_extraction(rag, task_id))
+    return task_id
 
 
 def create_ontology_routes(rag, api_key: Optional[str] = None):
-    """Create the /ontology router.
-
-    Args:
-        rag: The default workspace's LightRAG instance (used for graph access).
-        api_key: API key for auth dependency.
-    """
+    """Build the ``/ontology`` router for one LightRAG instance."""
     router = APIRouter(tags=["ontology"])
-    from lightrag.api.utils_api import get_combined_auth_dependency
-
     combined_auth = get_combined_auth_dependency(api_key)
 
-    # ── GET /ontology/classes ──────────────────────────────────────────
-
-    @router.get("/ontology/classes")
-    async def get_classes(request: Request = None, _auth=Depends(combined_auth)):
-        """Return the class tree plus derived coverage stats.
-
-        If AI extraction has run, merged labels from the store are used.
-        Otherwise, derived from the current graph's entity labels. The
-        ``stats`` block is derived on read (no independent storage) and
-        powers the ontology page's stat cards.
+    @router.get("/ontology/classes", dependencies=[Depends(combined_auth)])
+    async def get_class_tree():
         """
-        store = _get_store(request)
-        entry = await _resolve_entry(request)
-        target_rag = entry.rag if entry else rag
+        Return the ontology class tree.
 
-        # Check for AI-extracted labels first.
-        ai_labels = await store.get_class_labels()
-        if ai_labels:
-            children = [
-                {"label": label, "count": count, "children": []}
-                for label, count in sorted(ai_labels.items(), key=lambda x: -x[1])
-            ]
-            classes = [
-                {"label": "本体", "count": sum(ai_labels.values()), "children": children}
-            ]
-        else:
-            # Derive from graph.
-            classes = _build_class_tree_from_graph(target_rag)
-
-        # Coverage is derived from the graph: entities in the class tree over
-        # all graph entities. A missing/unavailable graph yields a zero
-        # denominator, which derive_coverage_stats handles explicitly.
-        total_entities = 0
+        When an AI extraction has completed, its induced tree is authoritative.
+        Otherwise the tree aggregates the ``class`` labels of current graph
+        entities; entities without a class label are not counted.
+        """
         try:
-            graph = target_rag.get_graph()
-            if isinstance(graph, dict):
-                total_entities = len(graph.get("nodes", []))
-        except Exception:
-            logger.debug("Ontology coverage: graph unavailable, defaulting to 0 entities")
-        classified_entities = sum(
-            node.get("count", 0) for node in classes if isinstance(node, dict)
-        )
-        stats = derive_coverage_stats(
-            await store.list_concepts(),
-            await store.list_alignments(),
-            classified_entities,
-            total_entities,
-        )
-        return {"classes": classes, "stats": stats}
-
-    # ── GET /ontology/alignments ───────────────────────────────────────
-
-    @router.get("/ontology/alignments", response_model=list[AlignmentResponse])
-    async def list_alignments(request: Request = None, _auth=Depends(combined_auth)):
-        """Return all concept alignments."""
-        store = _get_store(request)
-        alignments = await store.list_alignments()
-        return [AlignmentResponse(**a) for a in alignments]
-
-    # ── POST /ontology/alignments ──────────────────────────────────────
-
-    @router.post("/ontology/alignments", response_model=AlignmentResponse, status_code=201)
-    async def create_alignment(body: AlignmentCreateRequest,
-                               request: Request = None, _auth=Depends(combined_auth)):
-        """Create a new concept alignment. Similarity computed at creation time."""
-        store = _get_store(request)
-        similarity = _compute_similarity(body.concept_a, body.concept_b)
-        record = await store.add_alignment(
-            body.concept_a, body.concept_b, similarity
-        )
-        return AlignmentResponse(**record)
-
-    # ── POST /ontology/extract ─────────────────────────────────────────
-
-    @router.post("/ontology/extract", response_model=ExtractResponse)
-    async def trigger_extract(request: Request = None, _auth=Depends(combined_auth)):
-        """Trigger AI ontology extraction: LLM归纳分类树+原子概念.
-
-        Async task. Failed tasks leave no half-product (alignments/classes
-        only updated on complete output). Retryable.
-        """
-        store = _get_store(request)
-        entry = await _resolve_entry(request)
-        target_rag = entry.rag if entry else rag
-
-        task_id = uuid.uuid4().hex[:12]
-
-        # Store task metadata.
-        tasks = getattr(request.app.state, "ontology_extract_tasks", None)
-        if tasks is None:
-            tasks = {}
-            request.app.state.ontology_extract_tasks = tasks
-        tasks[task_id] = {"status": "pending"}
-
-        asyncio.create_task(_run_extraction(request, target_rag, store, task_id))
-
-        return ExtractResponse(task_id=task_id, status="pending")
-
-    @router.get("/ontology/extract/{task_id}", response_model=ExtractResponse)
-    async def get_extract_status(task_id: str, request: Request = None,
-                                 _auth=Depends(combined_auth)):
-        """Poll extraction task status."""
-        tasks = getattr(request.app.state, "ontology_extract_tasks", {})
-        task = tasks.get(task_id)
-        if task is None:
-            raise HTTPException(status_code=404, detail="Extraction task not found")
-        return ExtractResponse(task_id=task_id, status=task.get("status", "pending"))
-
-    # ── GET /ontology/export ───────────────────────────────────────────
-
-    @router.get("/ontology/export", response_model=None)
-    async def export_ontology(request: Request = None, _auth=Depends(combined_auth)):
-        """Export ontology as a downloadable JSON file (class tree + alignments + concepts)."""
-        store = _get_store(request)
-        entry = await _resolve_entry(request)
-        target_rag = entry.rag if entry else rag
-
-        tree = _build_class_tree_from_graph(target_rag)
-        ai_labels = await store.get_class_labels()
-        if ai_labels:
-            tree = [
-                {
-                    "label": "本体",
-                    "count": sum(ai_labels.values()),
-                    "children": [
-                        {"label": l, "count": c, "children": []}
-                        for l, c in sorted(ai_labels.items(), key=lambda x: -x[1])
-                    ],
+            store = _store_for(rag)
+            if store.extracted_tree is not None:
+                return {
+                    "class_tree": store.extracted_tree,
+                    "source": "extracted",
+                    "entities_with_class": None,
                 }
-            ]
+            labels, total = await _entity_class_labels(rag)
+            return {
+                "class_tree": _build_tree(labels),
+                "source": "aggregated",
+                "entities_with_class": len(labels),
+                "total_entities": total,
+            }
+        except Exception as e:
+            logger.error(f"Error getting ontology class tree: {e}")
+            raise internal_server_error(e)
 
-        alignments = await store.list_alignments()
-        concepts = await store.list_concepts()
-
-        export_data = {
-            "class_tree": tree,
-            "alignments": alignments,
-            "concepts": concepts,
-        }
-        content = json.dumps(export_data, ensure_ascii=False, indent=2)
-        return PlainTextResponse(
-            content=content,
-            media_type="application/json",
-            headers={"Content-Disposition": "attachment; filename=ontology.json"},
-        )
-
-    # ── GET /ontology/concepts ─────────────────────────────────────────
-
-    @router.get("/ontology/concepts", response_model=list[str])
-    async def list_concepts(request: Request = None, _auth=Depends(combined_auth)):
-        """Return atomic concept list."""
-        store = _get_store(request)
-        return await store.list_concepts()
-
-    # ── POST /ontology/concepts ────────────────────────────────────────
-
-    @router.post("/ontology/concepts", status_code=201)
-    async def create_concept(body: ConceptCreateRequest,
-                             request: Request = None, _auth=Depends(combined_auth)):
-        """Add an atomic concept. 409 on duplicate name."""
-        store = _get_store(request)
+    @router.get("/ontology/alignments", dependencies=[Depends(combined_auth)])
+    async def list_alignments(
+        limit: int = Query(100, ge=1, le=1000, description="Maximum alignments"),
+    ):
+        """
+        List established concept alignments (A ≈ B) with similarity scores.
+        """
         try:
-            name = await store.add_concept(body.name.strip())
-        except ValueError as e:
-            raise HTTPException(status_code=409, detail=str(e))
-        return {"name": name}
+            alignments = _store_for(rag).alignments
+            return {
+                "alignments": alignments[:limit],
+                "total": len(alignments),
+            }
+        except Exception as e:
+            logger.error(f"Error listing ontology alignments: {e}")
+            raise internal_server_error(e)
+
+    @router.post("/ontology/alignments", dependencies=[Depends(combined_auth)])
+    async def create_alignment(request: OntologyAlignments):
+        """
+        Establish a manual concept alignment; similarity is computed and
+        stored at creation time (graph distance: 1/(1+hops)).
+        """
+        try:
+            store = _store_for(rag)
+            pair = tuple(sorted((request.concept_a, request.concept_b)))
+            if any(tuple(sorted((a["concept_a"], a["concept_b"]))) == pair for a in store.alignments):
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"Alignment between '{pair[0]}' and '{pair[1]}' "
+                        "already exists"
+                    ),
+                )
+            similarity, method = await _alignment_similarity(rag, *pair)
+            alignment = {
+                "id": uuid.uuid4().hex[:12],
+                "concept_a": pair[0],
+                "concept_b": pair[1],
+                "similarity": similarity,
+                "similarity_method": method,
+                "created_at": time.time(),
+            }
+            store.alignments.append(alignment)
+            return {
+                "status": "success",
+                "message": (
+                    f"Alignment established between '{pair[0]}' and "
+                    f"'{pair[1]}' (similarity {similarity}, {method})"
+                ),
+                "data": alignment,
+            }
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.error(f"Error creating ontology alignment: {e}")
+            raise internal_server_error(e)
+
+    @router.post("/ontology/extract", dependencies=[Depends(combined_auth)])
+    async def trigger_extraction(
+        force: bool = Query(False, description="Re-run even when a previous task is running"),
+    ):
+        """
+        Trigger the AI ontology extraction task (async).
+
+        The task induces the class tree and atomic concepts from current
+        entities and applies them only on complete, valid output. A failed
+        task leaves the existing tree and alignments untouched and can be
+        triggered again.
+        """
+        try:
+            store = _store_for(rag)
+            running = [
+                tid
+                for tid, task in store.tasks.items()
+                if task.get("status") in ("pending", "running")
+            ]
+            if running and not force:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"Ontology extraction already in progress "
+                        f"({', '.join(running)}); retry with force=true"
+                    ),
+                )
+            task_id = _start_extraction(rag)
+            return {
+                "status": "accepted",
+                "message": "Ontology extraction triggered",
+                "data": {"task_id": task_id, "status": "pending"},
+            }
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.error(f"Error triggering ontology extraction: {e}")
+            raise internal_server_error(e)
+
+    @router.get("/ontology/export", dependencies=[Depends(combined_auth)])
+    async def export_ontology():
+        """
+        Download the ontology as a JSON artifact: class tree + alignments +
+        atomic concepts.
+        """
+        try:
+            store = _store_for(rag)
+            labels, total = await _entity_class_labels(rag)
+            document = {
+                "workspace": getattr(rag, "workspace", "") or "",
+                "class_tree": store.extracted_tree
+                or _build_tree(labels),
+                "tree_source": "extracted" if store.extracted_tree is not None else "aggregated",
+                "entities_with_class": len(labels),
+                "total_entities": total,
+                "alignments": store.alignments,
+                "atomic_concepts": store.concepts,
+                "exported_at": time.time(),
+            }
+            filename = (
+                "ontology-"
+                + re.sub(r"[^A-Za-z0-9_.-]+", "_", document["workspace"] or "default")
+                + ".json"
+            )
+            return Response(
+                content=json.dumps(document, ensure_ascii=False, indent=2),
+                media_type="application/json",
+                headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+            )
+        except Exception as e:
+            logger.error(f"Error exporting ontology: {e}")
+            raise internal_server_error(e)
+
+    @router.get("/ontology/concepts", dependencies=[Depends(combined_auth)])
+    async def list_concepts(
+        limit: int = Query(100, ge=1, le=1000, description="Maximum concepts"),
+    ):
+        """
+        List atomic concept labels.
+        """
+        try:
+            concepts = _store_for(rag).concepts
+            return {"concepts": concepts[:limit], "total": len(concepts)}
+        except Exception as e:
+            logger.error(f"Error listing ontology concepts: {e}")
+            raise internal_server_error(e)
+
+    @router.post("/ontology/concepts", dependencies=[Depends(combined_auth)])
+    async def add_concept(request: ConceptCreateRequest):
+        """
+        Add an atomic concept; a duplicate name returns 409.
+        """
+        try:
+            store = _store_for(rag)
+            if request.name in store.concepts:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Concept '{request.name}' already exists",
+                )
+            store.concepts.append(request.name)
+            return {
+                "status": "success",
+                "message": f"Concept '{request.name}' added",
+                "data": {"name": request.name},
+            }
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.error(f"Error adding ontology concept: {e}")
+            raise internal_server_error(e)
 
     return router
-
-
-# ── Internal: extraction task ─────────────────────────────────────────
-
-
-async def _run_extraction(request, target_rag, store: OntologyStore, task_id: str):
-    """Background task: extract class tree + atomic concepts via LLM."""
-    tasks = request.app.state.ontology_extract_tasks
-    tasks[task_id]["status"] = "running"
-
-    try:
-        # Gather entity names from the graph.
-        try:
-            graph = target_rag.get_graph()
-            nodes = graph.get("nodes", []) if isinstance(graph, dict) else []
-            entity_names = [
-                n.get("id", "") for n in nodes
-                if isinstance(n, dict) and n.get("id")
-            ][:200]
-        except Exception:
-            entity_names = []
-
-        if not entity_names:
-            tasks[task_id]["status"] = "done"
-            return
-
-        # Build a prompt for the LLM to归纳 class labels.
-        prompt = (
-            "Based on the following entity names from a knowledge graph, "
-            "categorize them into class labels and identify atomic concepts. "
-            "Return JSON: "
-            '{"class_labels": {"label": count}, "concepts": ["concept1", ...]}\n\n'
-            f"Entities: {', '.join(entity_names)}"
-        )
-
-        try:
-            result = await target_rag.aquery_llm(prompt, param=None)
-            response = result.get("llm_response", {}).get("content", "")
-        except Exception as e:
-            logger.warning("LLM unavailable for ontology extraction: %s", e)
-            response = "{}"
-
-        parsed = {}
-        try:
-            parsed = json.loads(response.strip())
-        except (json.JSONDecodeError, ValueError):
-            parsed = {}
-
-        class_labels = parsed.get("class_labels", {})
-        concepts = parsed.get("concepts", [])
-
-        # Only update store on complete output (no half-product).
-        if isinstance(class_labels, dict) and isinstance(concepts, list):
-            await store.add_class_labels(class_labels)
-            for concept in concepts:
-                if isinstance(concept, str) and concept.strip():
-                    try:
-                        await store.add_concept(concept.strip())
-                    except ValueError:
-                        pass  # skip duplicates
-
-        tasks[task_id]["status"] = "done"
-
-    except Exception as e:
-        logger.error("Ontology extraction failed: %s", e)
-        tasks[task_id]["status"] = "failed"

@@ -84,3 +84,53 @@ export const buildKanbanBoard = (cards: CaseCardData[]): KanbanBoard => ({
   })),
   totalCases: cards.length
 })
+
+/** A case as the registry reports it: identity plus the human-set status. */
+export interface CaseStatusEntry {
+  workspace: string
+  /** One of the registry's case statuses (待立案/调查中/审理中/已结案). */
+  status: string
+}
+
+/** One lane's bucket when grouping cases by their case status. */
+export interface KanbanLaneBucket {
+  lane: KanbanLane
+  cases: CaseStatusEntry[]
+}
+
+/** The registry's case-status vocabulary mapped onto the kanban lanes. */
+const LANE_BY_CASE_STATUS: Record<string, KanbanLane> = {
+  待立案: 'pending',
+  调查中: 'investigating',
+  审理中: 'trial',
+  已结案: 'closed'
+}
+
+/** The inverse map: the human-set status a lane move must persist on the
+ *  case registry (PUT /cases/{case_id}). Kept next to its inverse so a new
+ *  lane vocabulary can never drift from the status vocabulary. */
+export const CASE_STATUS_BY_LANE: Record<KanbanLane, string> = {
+  pending: '待立案',
+  investigating: '调查中',
+  trial: '审理中',
+  closed: '已结案'
+}
+
+/** Lane for a registered case's status; null when the case has no usable
+ *  status (unregistered, or outside the vocabulary) so the caller can fall
+ *  back to the document-status-derived lane. */
+export const laneFromCaseStatus = (status: string | undefined | null): KanbanLane | null =>
+  status ? (LANE_BY_CASE_STATUS[status] ?? null) : null
+
+/**
+ * Bucket cases by their human-set case status into the four lanes, in
+ * KANBAN_LANES order. A case whose status is missing or outside the
+ * vocabulary lands in pending — the same fail-safe lane laneFromCounts
+ * uses when a case's counts are absent, so a half-loaded list never
+ * silently claims a case is closed.
+ */
+export const groupByLane = (cases: readonly CaseStatusEntry[]): KanbanLaneBucket[] =>
+  KANBAN_LANES.map((lane) => ({
+    lane,
+    cases: cases.filter((c) => (LANE_BY_CASE_STATUS[c.status] ?? 'pending') === lane)
+  }))

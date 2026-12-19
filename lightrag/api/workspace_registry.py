@@ -10,12 +10,18 @@ cap (``max_workspaces``).
 
 Request-facing contract (frozen for the multi-workspace work):
 
-- the ``LIGHTRAG-WORKSPACE`` header names the target workspace; a missing
+- the ``LIGHTRAG-WORKSPACE`` header names the target workspace (percent-encoded
+  when the name is in another script, decoded before validation); a missing
   header falls back to the server's default workspace (``args.workspace``);
 - a name the workspace rules reject is refused with 400, fail-closed
   (``InvalidWorkspaceError`` raised here, mapped by the API layer) — a
   tenant-supplied name is never silently rewritten, because a rewrite could
-  scatter one caller's data across two workspaces;
+  scatter one caller's data across two workspaces. The name rule admits
+  Unicode word characters of any script and hyphens (a Chinese workspace
+  name or a ``case-2024-001`` case name is legal); the storage directory it
+  maps to is derived ASCII-only by
+  ``lightrag.utils.workspace_storage_dirname``, so the data stays on
+  filesystems that cannot hold non-ASCII paths;
 - an unknown workspace on a data endpoint auto-creates (``get_or_create``);
 - DELETE of an unknown workspace is 404 (``WorkspaceNotFoundError``);
 - every response that varies by workspace carries ``Vary:
@@ -40,12 +46,15 @@ adopted, never rebuilt.
 from __future__ import annotations
 
 import asyncio
+import inspect
+import re
 from collections import OrderedDict
 from typing import TYPE_CHECKING, Awaitable, Callable, NamedTuple
+from urllib.parse import unquote
 
 from fastapi import HTTPException
 
-from lightrag.utils import logger, normalize_server_workspace, validate_workspace
+from lightrag.utils import logger, validate_workspace
 
 if TYPE_CHECKING:  # pragma: no cover - typing only; keeps the import light
     from lightrag import LightRAG
@@ -77,18 +86,27 @@ class WorkspaceBusyError(RuntimeError):
 def validate_workspace_name(workspace: str) -> str:
     """Fail-closed validation of a workspace name taken from a request header.
 
-    Reuses the two rules that already exist rather than inventing a third:
+    Reuses the rule that already exists rather than inventing a second one:
     the name must pass ``lightrag.utils.validate_workspace`` (no path
-    separators, no ``.``/``..``, no leading ``$``) and must survive
-    ``normalize_server_workspace`` unchanged (only ``[A-Za-z0-9_]`` — the rule
-    ``env.example`` documents). A name either rule would rewrite or reject is
-    refused here instead of being sanitized.
+    separators, no ``.``/``..``, no leading ``$``, no control or format
+    character) and be made of Unicode word characters -- letters, digits and
+    underscore, of any script, so a Chinese name such as ``工作区`` is as
+    legal as its ASCII cousin -- plus hyphens, which are path-safe (a
+    workspace is a single path component; ``validate_workspace`` already
+    rejects the separators and ``.``/``..`` that could escape it). A name
+    either rule would rewrite or reject is refused here instead of being
+    sanitized.
+
+    A name may differ from the storage directory it maps to (see
+    ``lightrag.utils.workspace_storage_dirname``); the display name never
+    does.
 
     Args:
         workspace: The workspace name to validate.
 
     Returns:
-        The name unchanged when it is legal.
+        The name unchanged when it is legal (the empty name -- the global
+        namespace a server without ``WORKSPACE`` serves -- is legal too).
 
     Raises:
         InvalidWorkspaceError: The name is not a legal workspace name.
@@ -97,10 +115,10 @@ def validate_workspace_name(workspace: str) -> str:
         validate_workspace(workspace)
     except ValueError as exc:
         raise InvalidWorkspaceError(str(exc)) from exc
-    if normalize_server_workspace(workspace) != workspace:
+    if workspace and not re.fullmatch(r"[\w-]+", workspace):
         raise InvalidWorkspaceError(
-            f"Invalid workspace name {workspace!r}: only alphanumeric "
-            "characters and underscores are allowed"
+            f"Invalid workspace name {workspace!r}: only Unicode letters, "
+            "digits, underscores and hyphens are allowed"
         )
     return workspace
 
@@ -110,6 +128,11 @@ def resolve_workspace(header_value: str | None, default: str) -> str:
 
     A missing or blank header falls back to ``default`` (the server's
     ``args.workspace``); a present one must be a legal workspace name.
+
+    Header values are ASCII on the wire, so a workspace name in another
+    script arrives percent-encoded (``工作区`` as
+    ``%E5%B7%A5%E4%BD%9C%E5%8C%BA``); it is decoded here before validation.
+    A name that decodes to something illegal is refused fail-closed.
 
     Args:
         header_value: The ``LIGHTRAG-WORKSPACE`` request header value.
@@ -124,7 +147,12 @@ def resolve_workspace(header_value: str | None, default: str) -> str:
     """
     if header_value is None or not header_value.strip():
         return default
-    return validate_workspace_name(header_value.strip())
+    workspace = unquote(header_value.strip())
+    if not workspace:
+        # A header that decodes to nothing names no workspace; the empty
+        # name is the global namespace, reachable only as the default.
+        raise InvalidWorkspaceError("workspace name must not be empty")
+    return validate_workspace_name(workspace)
 
 
 def workspace_rejection(exc: InvalidWorkspaceError) -> HTTPException:
@@ -174,7 +202,10 @@ class WorkspaceRegistry:
     concurrent requests for one workspace can never build two instances.
 
     Args:
-        rag_factory: Builds a workspace's LightRAG; may await.
+        rag_factory: Builds a workspace's LightRAG; its result may await
+            (an async factory) or be the instance itself (a sync factory —
+            the server's ``create_rag_instance`` is sync), and either shape is
+            served by ``get_or_create``.
         doc_manager_factory: Builds the workspace's DocumentManager; sync.
         max_workspaces: LRU cap on live entries; ``None`` unbounded. A cap of
             less than 1 is treated as unbounded.
@@ -185,7 +216,7 @@ class WorkspaceRegistry:
 
     def __init__(
         self,
-        rag_factory: Callable[[str], Awaitable[LightRAG]],
+        rag_factory: Callable[[str], Awaitable[LightRAG] | LightRAG],
         doc_manager_factory: Callable[[str], DocumentManager],
         max_workspaces: int | None = None,
         initial_entries: dict[str, WorkspaceEntry] | None = None,
@@ -228,7 +259,13 @@ class WorkspaceRegistry:
             if entry is not None:
                 self._entries.move_to_end(workspace)
                 return entry
-            rag = await self._rag_factory(workspace)
+            # An async factory returns a coroutine to await; a sync factory
+            # (the server's ``create_rag_instance``) returns the instance.
+            # Awaiting the instance itself would raise TypeError on the first
+            # request for an uncached workspace — the cross-workspace 500.
+            rag = self._rag_factory(workspace)
+            if inspect.isawaitable(rag):
+                rag = await rag
             doc_manager = self._doc_manager_factory(workspace)
             entry = WorkspaceEntry(rag=rag, doc_manager=doc_manager)
             self._entries[workspace] = entry

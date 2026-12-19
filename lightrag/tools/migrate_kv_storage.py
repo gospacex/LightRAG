@@ -878,11 +878,20 @@ async def _async_main(args: argparse.Namespace) -> int:
         acquire_working_dir_lock,
         release_working_dir_lock,
     )
-    from lightrag.utils import logger, validate_workspace
+    from lightrag.utils import (
+        logger,
+        validate_workspace,
+        workspace_storage_dirname,
+    )
 
     working_dir = os.getenv("WORKING_DIR", DEFAULT_WORKING_DIR)
+    # The claim must name the same directory the storages derive for this
+    # workspace (workspace_storage_dirname), or a Chinese workspace's claim
+    # would sit beside its data instead of on it.
     claim_dir = (
-        os.path.join(working_dir, args.workspace) if args.workspace else working_dir
+        os.path.join(working_dir, workspace_storage_dirname(args.workspace))
+        if args.workspace
+        else working_dir
     )
     claimed = False
     sources: dict[str, Any] = {}
@@ -971,6 +980,8 @@ async def _async_main(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> None:
     from dotenv import load_dotenv
 
+    from lightrag.utils import normalize_server_workspace
+
     load_dotenv(dotenv_path=".env", override=False)
     parser = argparse.ArgumentParser(
         description=(
@@ -991,8 +1002,12 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument(
         "--workspace",
-        default=os.getenv("WORKSPACE", ""),
-        help="Workspace to migrate (default: WORKSPACE env / the default one)",
+        default=None,
+        help=(
+            "Workspace to migrate (default: WORKSPACE env, sanitized as the "
+            "server does / the default one; an explicit --workspace keeps its "
+            "exact spelling)"
+        ),
     )
     parser.add_argument(
         "--force-empty-target",
@@ -1011,6 +1026,18 @@ def main(argv: list[str] | None = None) -> None:
         help="Rows per read page and per write batch (default: 200)",
     )
     args = parser.parse_args(argv)
+    if args.workspace is None:
+        # The server sanitizes WORKSPACE before naming its storage namespace
+        # (my-project -> my_project); read the same fallback it does. An
+        # explicit --workspace is kept verbatim.
+        try:
+            args.workspace = (
+                normalize_server_workspace(os.getenv("WORKSPACE", "")) or ""
+            )
+        except ValueError as exc:
+            mode = "apply" if args.apply else "verify" if args.verify else "dry-run"
+            _emit({"mode": mode, "error": str(exc)})
+            raise SystemExit(MigrationPreconditionError.exit_code) from None
     exit_code = asyncio.run(_async_main(args))
     if exit_code:
         raise SystemExit(exit_code)

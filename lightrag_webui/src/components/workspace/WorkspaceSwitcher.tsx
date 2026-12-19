@@ -27,11 +27,39 @@ interface WorkspaceSwitcherProps {
    * "create case" action reuses this control's popover and create dialog
    * instead of duplicating them). */
   trigger?: ReactNode
+  /** Case-switching only: hide the create-case action. The kanban owns the
+   *  only case-creation entry; the top-bar switcher never creates cases. */
+  switchOnly?: boolean
+  /** Workspace names hidden from the list (archived cases). */
+  excludeWorkspaces?: ReadonlySet<string>
+  /** Called when the popover opens, so the owner can refresh its case list. */
+  onOpen?: () => void
 }
 
 const NAME_MAX_LENGTH = 64
 
-export default function WorkspaceSwitcher({ className, id, trigger }: WorkspaceSwitcherProps) {
+/** Cases a switch-only dropdown offers: archived ones are hidden. Exported
+ *  so the filter itself is pinned by a unit test instead of by Radix Select
+ *  interactions in a DOM shim. */
+// eslint-disable-next-line react-refresh/only-export-components
+export const filterSwitchableWorkspaces = <T extends { workspace: string }>(
+  workspaces: readonly T[],
+  exclude?: ReadonlySet<string>
+): T[] =>
+  exclude ? workspaces.filter((entry) => !exclude.has(entry.workspace)) : [...workspaces]
+
+/** Radix Select forbids an empty string value; the server-default case is
+ *  represented by '' everywhere else, so map it to a sentinel in the list. */
+const DEFAULT_CASE_VALUE = '__default_case__'
+
+export default function WorkspaceSwitcher({
+  className,
+  id,
+  trigger,
+  switchOnly = false,
+  excludeWorkspaces,
+  onOpen
+}: WorkspaceSwitcherProps) {
   const [opened, setOpened] = useState<boolean>(false)
   const [createOpen, setCreateOpen] = useState<boolean>(false)
   const [name, setName] = useState('')
@@ -58,11 +86,16 @@ export default function WorkspaceSwitcher({ className, id, trigger }: WorkspaceS
 
   const handleSwitch = useCallback(
     (value: string) => {
-      setWorkspace(value)
+      setWorkspace(value === DEFAULT_CASE_VALUE ? '' : value)
       setOpened(false)
     },
     [setWorkspace]
   )
+
+  const handleOpenChange = useCallback((open: boolean) => {
+    setOpened(open)
+    if (open) onOpen?.()
+  }, [onOpen])
 
   const openCreate = useCallback(() => {
     setName('')
@@ -111,8 +144,10 @@ export default function WorkspaceSwitcher({ className, id, trigger }: WorkspaceS
         ? t('settings.workspaceInvalidName')
         : ''
 
+  const visibleWorkspaces = filterSwitchableWorkspaces(workspaces, excludeWorkspaces)
+
   return (
-    <Popover open={opened} onOpenChange={setOpened}>
+    <Popover open={opened} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         {trigger ?? (
           <Button
@@ -139,26 +174,33 @@ export default function WorkspaceSwitcher({ className, id, trigger }: WorkspaceS
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium">{t('header.workspace')}</span>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={openCreate}
-              disabled={submitting}
-              aria-label={t('header.createWorkspace')}
-            >
-              <PlusIcon className="h-4 w-4" aria-hidden="true" />
-              {t('header.createWorkspace')}
-            </Button>
+            {!switchOnly && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={openCreate}
+                disabled={submitting}
+                aria-label={t('header.createWorkspace')}
+              >
+                <PlusIcon className="h-4 w-4" aria-hidden="true" />
+                {t('header.createWorkspace')}
+              </Button>
+            )}
           </div>
 
-          <Select value={workspace || t('header.workspaceDefault')} onValueChange={handleSwitch}>
+          <Select value={workspace || DEFAULT_CASE_VALUE} onValueChange={handleSwitch}>
             <SelectTrigger>
-              <SelectValue />
+              {/* Explicit children keep the label visible when the selected
+                  case is excluded from the list (e.g. an archived case). */}
+              <SelectValue>{workspace || t('header.workspaceDefault')}</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              {workspaces.map((entry) => (
-                <SelectItem key={entry.workspace} value={entry.workspace}>
-                  {entry.workspace}
+              {visibleWorkspaces.map((entry) => (
+                <SelectItem
+                  key={entry.workspace || DEFAULT_CASE_VALUE}
+                  value={entry.workspace || DEFAULT_CASE_VALUE}
+                >
+                  {entry.workspace || t('header.workspaceDefault')}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -166,47 +208,50 @@ export default function WorkspaceSwitcher({ className, id, trigger }: WorkspaceS
         </div>
       </PopoverContent>
 
-      {/* 创建表单：在 Popover 之外渲染 Dialog，避免弹层层级问题 */}
-      <Dialog open={createOpen} onOpenChange={(open) => { if (!submitting) setCreateOpen(open) }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t('header.createWorkspace')}</DialogTitle>
-            <DialogDescription>{t('settings.workspaceDescription')}</DialogDescription>
-          </DialogHeader>
+      {/* 创建表单：在 Popover 之外渲染 Dialog，避免弹层层级问题。
+          switchOnly 的下拉框只用于切换案件，连创建表单都不挂载。 */}
+      {!switchOnly && (
+        <Dialog open={createOpen} onOpenChange={(open) => { if (!submitting) setCreateOpen(open) }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{t('header.createWorkspace')}</DialogTitle>
+              <DialogDescription>{t('settings.workspaceDescription')}</DialogDescription>
+            </DialogHeader>
 
-          <div className="flex flex-col gap-2">
-            <label htmlFor="workspace-name" className="text-sm font-medium">
-              {t('settings.workspaceName')}
-            </label>
-            <Input
-              id="workspace-name"
-              value={name}
-              maxLength={NAME_MAX_LENGTH}
-              placeholder={t('settings.workspaceNamePlaceholder')}
-              onChange={(event) => {
-                setName(event.target.value)
-                if (nameError) setNameError(null)
-              }}
-              disabled={submitting}
-              aria-invalid={nameError !== null}
-            />
-            {nameError && (
-              <p role="alert" className="text-xs text-red-500">
-                {errorText}
-              </p>
-            )}
-          </div>
+            <div className="flex flex-col gap-2">
+              <label htmlFor="workspace-name" className="text-sm font-medium">
+                {t('settings.workspaceName')}
+              </label>
+              <Input
+                id="workspace-name"
+                value={name}
+                maxLength={NAME_MAX_LENGTH}
+                placeholder={t('settings.workspaceNamePlaceholder')}
+                onChange={(event) => {
+                  setName(event.target.value)
+                  if (nameError) setNameError(null)
+                }}
+                disabled={submitting}
+                aria-invalid={nameError !== null}
+              />
+              {nameError && (
+                <p role="alert" className="text-xs text-red-500">
+                  {errorText}
+                </p>
+              )}
+            </div>
 
-          <DialogFooter>
-            <Button variant="ghost" onClick={closeCreate} disabled={submitting}>
-              {t('common.cancel')}
-            </Button>
-            <Button onClick={() => void submitCreate()} disabled={submitting}>
-              {t('common.confirm')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            <DialogFooter>
+              <Button variant="ghost" onClick={closeCreate} disabled={submitting}>
+                {t('common.cancel')}
+              </Button>
+              <Button onClick={() => void submitCreate()} disabled={submitting}>
+                {t('common.confirm')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </Popover>
   )
 }

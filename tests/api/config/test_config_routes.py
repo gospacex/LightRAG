@@ -1,58 +1,308 @@
-"""Tests for the /config route family and env_writer (law-case-workbench Task 7)."""
+"""Tests for the /config route family and env_writer (law-case-workbench Task 7).
 
-import os
-from pathlib import Path
+Covers: atomic .env write preserving comments/format, save failure leaving
+the original file intact with a structured error, the restart-hint field,
+env.example-driven field display, and structured connectivity-probe results
+including the offline failure path.
+"""
+
+from __future__ import annotations
+
+import sys
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
-from lightrag.api.env_writer import atomic_write_env, EnvWriteError
+# Importing config_routes pulls utils_api, whose AuthHandler parses sys.argv at
+# import time; pytest's argv must not leak into the server argparse.
+_original_argv = sys.argv[:]
+sys.argv = [sys.argv[0]]
+from lightrag.api import config_routes  # noqa: E402
+from lightrag.api.config_routes import create_config_routes  # noqa: E402
+from lightrag.api.env_writer import (  # noqa: E402
+    EnvWriteError,
+    atomic_write_env,
+)
+
+sys.argv = _original_argv
+
+pytestmark = pytest.mark.offline
 
 
-@pytest.mark.offline
-class TestAtomicWriteEnv:
-    """Atomic .env write: temp file + rename, preserve comments, fail-safe."""
+# ── Fixtures ───────────────────────────────────────────────────────────
 
-    def test_write_preserves_comments(self, tmp_path):
-        env_file = tmp_path / ".env"
-        env_file.write_text(
-            "# Comment line\nKEY1=value1\n# Another comment\nKEY2=value2\n",
-            encoding="utf-8",
-        )
-        atomic_write_env(env_env := env_file, {"KEY1": "new_value"})
-        content = env_file.read_text(encoding="utf-8")
-        assert "# Comment line" in content
-        assert "# Another comment" in content
-        assert "KEY1=new_value" in content
-        assert "KEY2=value2" in content
 
-    def test_write_appends_new_keys(self, tmp_path):
-        env_file = tmp_path / ".env"
-        env_file.write_text("KEY1=value1\n", encoding="utf-8")
-        atomic_write_env(env_file, {"KEY2": "value2"})
-        content = env_file.read_text(encoding="utf-8")
-        assert "KEY1=value1" in content
-        assert "KEY2=value2" in content
+EXAMPLE_ENV = """\
+# Example file
+# comments survive a save
 
-    def test_write_failure_preserves_original(self, tmp_path, monkeypatch):
-        env_file = tmp_path / ".env"
-        original = "KEY1=value1\nKEY2=value2\n"
-        env_file.write_text(original, encoding="utf-8")
+EMBEDDING_BINDING=openai
+EMBEDDING_MODEL=text-embedding-3-small
+EMBEDDING_DIM=1536
 
-        # Simulate write failure by making os.replace raise.
-        import os as _os
+LLM_BINDING=openai
+LLM_MODEL=gpt-4o-mini
+MAX_ASYNC_LLM=4
 
-        def _fail_replace(src, dst):
-            raise OSError("simulated disk error")
+TOP_K=60
+CHUNK_TOP_K=20
+"""
 
-        monkeypatch.setattr(_os, "replace", _fail_replace)
-        # Also need to handle the temp file creation succeeding but replace failing.
-        with pytest.raises(EnvWriteError):
-            atomic_write_env(env_file, {"KEY1": "hacked"})
+LIVE_ENV = """\
+# Live configuration
+EMBEDDING_BINDING=openai
+EMBEDDING_MODEL=text-embedding-3-small
+EMBEDDING_DIM=1536
 
-        # Original file preserved.
-        content = env_file.read_text(encoding="utf-8")
-        assert content == original
+LLM_BINDING=openai
+LLM_MODEL=gpt-4o
+MAX_ASYNC_LLM=8
 
-    def test_missing_file_raises(self, tmp_path):
-        with pytest.raises(EnvWriteError, match="not found"):
-            atomic_write_env(tmp_path / "nonexistent.env", {"KEY": "val"})
+TOP_K=60
+LLM_TIMEOUT=120
+"""
+
+
+class StubEmbedding:
+    """Async embedding callable reporting model metadata."""
+
+    model_name = "stub-embedding"
+    embedding_dim = 1536
+
+    async def __call__(self, texts):
+        return [[0.1, 0.2, 0.3] for _ in texts]
+
+
+class StubRag:
+    """Stub LightRAG with injectable probe outcomes."""
+
+    def __init__(self, llm_error: Exception | None = None, embedding_error: bool = False):
+        self.llm_error = llm_error
+        self.embedding_func = StubEmbedding()
+        if embedding_error:
+
+            async def _down(texts):
+                raise ConnectionError("embedding down")
+
+            self.embedding_func = _down
+
+    async def aquery_llm(self, query, param=None, **kwargs):
+        if self.llm_error is not None:
+            raise self.llm_error
+        return {"response": "OK", "mode": "bypass"}
+
+
+@pytest.fixture
+def env_dir(tmp_path, monkeypatch):
+    """Isolated .env + env.example with the routes pointed at them."""
+    live = tmp_path / ".env"
+    live.write_text(LIVE_ENV, encoding="utf-8")
+    example = tmp_path / "env.example"
+    example.write_text(EXAMPLE_ENV, encoding="utf-8")
+    monkeypatch.setattr(config_routes, "_find_env_file", lambda: live)
+    monkeypatch.setattr(config_routes, "_find_example_file", lambda: example)
+    return tmp_path
+
+
+@pytest.fixture
+def client(env_dir):
+    app = FastAPI()
+    app.include_router(create_config_routes(StubRag(), api_key=None))
+    return TestClient(app)
+
+
+# ── Atomic .env write ──────────────────────────────────────────────────
+
+
+def test_atomic_write_preserves_comments_and_format(tmp_path):
+    env_file = tmp_path / ".env"
+    original = LIVE_ENV
+    env_file.write_text(original, encoding="utf-8")
+
+    atomic_write_env(env_file, {"LLM_MODEL": "gpt-4o-mini", "NEW_KEY": "v"})
+
+    content = env_file.read_text(encoding="utf-8")
+    # Comments and blank lines survive untouched, in their original positions.
+    lines = content.splitlines()
+    assert lines[0] == "# Live configuration"
+    assert lines[4] == ""  # blank line between groups preserved
+    assert lines[8] == ""
+    # Updated value, untouched values, appended key.
+    assert "LLM_MODEL=gpt-4o-mini" in content
+    assert "MAX_ASYNC_LLM=8" in content
+    assert "TOP_K=60" in content
+    assert "NEW_KEY=v" in content.splitlines()[-1]
+    # No leftover temp files, file ends with a newline.
+    assert not list(tmp_path.glob(".env_*.tmp"))
+    assert content.endswith("\n")
+
+
+def test_atomic_write_failure_preserves_original(tmp_path, monkeypatch):
+    env_file = tmp_path / ".env"
+    original = LIVE_ENV
+    env_file.write_text(original, encoding="utf-8")
+
+    def _fail_replace(src, dst):
+        raise OSError("simulated disk error")
+
+    monkeypatch.setattr("os.replace", _fail_replace)
+    with pytest.raises(EnvWriteError):
+        atomic_write_env(env_file, {"LLM_MODEL": "hacked"})
+
+    assert env_file.read_text(encoding="utf-8") == original
+    assert not list(tmp_path.glob(".env_*.tmp"))
+
+
+def test_atomic_write_missing_file_raises(tmp_path):
+    with pytest.raises(EnvWriteError, match="not found"):
+        atomic_write_env(tmp_path / "missing.env", {"KEY": "val"})
+
+
+# ── POST /config/save ─────────────────────────────────────────────────
+
+
+def test_save_rewrites_env_and_returns_restart_hint(client, env_dir):
+    response = client.post(
+        "/config/save", json={"config": {"LLM_MODEL": "gpt-4o", "LLM_TIMEOUT": "90"}}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["success"] is True
+    assert body["restart_required"] is True
+    assert "restart" in body["message"].lower()
+    assert sorted(body["updated_keys"]) == ["LLM_MODEL", "LLM_TIMEOUT"]
+
+    live = (env_dir / ".env").read_text(encoding="utf-8")
+    assert "LLM_MODEL=gpt-4o" in live
+    assert "LLM_TIMEOUT=90" in live  # appended (absent from the original)
+    assert "# Live configuration" in live  # comments preserved
+
+
+def test_save_failure_preserves_original_and_structured_error(client, env_dir, monkeypatch):
+    original = (env_dir / ".env").read_text(encoding="utf-8")
+
+    def _fail(env_path, updates):
+        raise EnvWriteError("disk full")
+
+    monkeypatch.setattr(config_routes, "atomic_write_env", _fail)
+    response = client.post("/config/save", json={"config": {"LLM_MODEL": "x"}})
+
+    assert response.status_code == 500
+    detail = response.json()["detail"]
+    assert detail["success"] is False
+    assert "preserved" in detail["message"]
+
+    assert (env_dir / ".env").read_text(encoding="utf-8") == original
+
+
+def test_save_empty_config_is_noop_with_restart_hint(client):
+    response = client.post("/config/save", json={"config": {}})
+    assert response.status_code == 200
+    assert response.json()["restart_required"] is True
+
+
+# ── GET /config display ───────────────────────────────────────────────
+
+
+def test_display_fields_align_with_env_example_keys(client):
+    response = client.get("/config")
+    assert response.status_code == 200
+    groups = response.json()["groups"]
+    assert [g["group"] for g in groups] == ["embedding", "llm", "advanced"]
+
+    shown: dict[str, str] = {}
+    for group in groups:
+        for field in group["fields"]:
+            shown[field["key"]] = field["value"]
+
+    # Every env.example key appears, nothing else does.
+    expected = [
+        line.split("=", 1)[0].strip()
+        for line in EXAMPLE_ENV.splitlines()
+        if line.strip() and not line.strip().startswith("#") and "=" in line
+    ]
+    assert sorted(shown) == sorted(expected)
+    # Values come from .env (not the example defaults).
+    assert shown["LLM_MODEL"] == "gpt-4o"
+    assert shown["EMBEDDING_MODEL"] == "text-embedding-3-small"
+    # Defaults come from env.example.
+    fields = {(g["group"], f["key"]): f for g in groups for f in g["fields"]}
+    assert fields[("llm", "LLM_MODEL")]["default"] == "gpt-4o-mini"
+    assert fields[("llm", "MAX_ASYNC_LLM")]["default"] == "4"
+
+
+def test_display_group_membership_follows_prefixes(client):
+    groups = {g["group"]: {f["key"] for f in g["fields"]} for g in client.get("/config").json()["groups"]}
+    assert "EMBEDDING_DIM" in groups["embedding"]
+    assert "MAX_ASYNC_LLM" in groups["llm"]
+    assert "TOP_K" in groups["advanced"]
+
+
+# ── POST /config/test ─────────────────────────────────────────────────
+
+
+def test_connection_test_reports_success(client):
+    response = client.post("/config/test")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["llm"]["connected"] is True
+    assert body["llm"]["latency_ms"] >= 0
+    assert isinstance(body["llm"]["model"], str)
+    assert body["embedding"]["connected"] is True
+    assert body["embedding"]["dimensions"] == 1536
+
+
+def test_connection_test_failure_is_structured_offline():
+    """A probe failure must return structured results, never a crash."""
+    rag = StubRag(llm_error=RuntimeError("LLM unreachable"), embedding_error=True)
+    app = FastAPI()
+    app.include_router(create_config_routes(rag, api_key=None))
+    client = TestClient(app)
+
+    response = client.post("/config/test")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["llm"] == {
+        "connected": False,
+        "latency_ms": 0,
+        "model": "",
+        "error": "LLM unreachable",
+    }
+    assert body["embedding"]["connected"] is False
+    assert "embedding down" in body["embedding"]["error"]
+    assert body["embedding"]["dimensions"] == 0
+
+
+# ── POST /config/reset ────────────────────────────────────────────────
+
+
+def test_reset_restores_env_defaults_atomically(client, env_dir):
+    response = client.post("/config/reset")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["success"] is True
+    assert body["restart_required"] is True
+    assert "LLM_MODEL" in body["updated_keys"]
+
+    live = (env_dir / ".env").read_text(encoding="utf-8")
+    assert "LLM_MODEL=gpt-4o-mini" in live  # default restored
+    assert "# Live configuration" in live  # original layout preserved
+    assert "LLM_TIMEOUT=120" in live  # save-path semantics: untouched keys kept
+
+
+def test_reset_failure_preserves_original(env_dir, monkeypatch):
+    original = (env_dir / ".env").read_text(encoding="utf-8")
+    from lightrag.api import env_writer
+
+    def _fail(env_path, updates):
+        raise EnvWriteError("disk full")
+
+    monkeypatch.setattr(env_writer, "atomic_write_env", _fail)
+    app = FastAPI()
+    app.include_router(create_config_routes(StubRag(), api_key=None))
+    client = TestClient(app)
+
+    response = client.post("/config/reset")
+    assert response.status_code == 500
+    assert (env_dir / ".env").read_text(encoding="utf-8") == original

@@ -141,7 +141,7 @@
   /* Light enough to read as text on the near-black --background (Alert);
      the foreground flips to near-black so Badge/Button text stays AA on it,
      including the /80 hover tint. */
-  --destructive: hsl(0 84% 61%);
+  --destructive: hsl(0 84% 72%);
   --destructive-foreground: hsl(0 0% 9%);
   --border: hsl(215 28% 17%);
   --input: hsl(215 28% 17%);

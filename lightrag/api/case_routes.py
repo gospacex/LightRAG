@@ -1,502 +1,405 @@
-# lightrag/api/case_routes.py
-"""/cases route family for the law-case-workbench.
+"""``/cases`` routes for the law-case-workbench (Task 2 of the change).
 
-Endpoints:
-  GET    /cases                  — list cases (status filter)
-  GET    /cases/stats            — kanban stats (total + per-status counts)
-  GET    /cases/{case_id}        — case detail
-  POST   /cases                  — create case (registers workspace)
-  PUT    /cases/{case_id}        — update case metadata / status
-  DELETE /cases/{case_id}        — delete case (unregisters workspace, busy→409)
-  POST   /cases/{case_id}/timeline — LLM timeline extraction task
+Six endpoints over the process-level case registry (``case_registry.py``,
+Task 1): list with status filter, stats aggregation, detail, human status
+edits, create (title required -> workspace preheat -> registry record) and
+delete (= workspace unregistration, pipeline-busy refusal keeps the data).
+A seventh operation, the LLM timeline extraction task, rides the same family.
 
-case_id == workspace name. The case registry is process-level; single-worker
-deployment is required.
+The case id IS the workspace name, so every ``/cases/{case_id}`` route passes
+the path segment straight to the registry; the workspace instance behind a
+case comes from the Wave 1 workspace registry the server mounts on
+``app.state.registry`` (lazily resolved per request, like the graph routes).
+
+Error mapping (the registry contract): ``InvalidCaseError`` -> 400,
+``CaseNotFoundError`` -> 404, ``CaseConflictError`` -> 409,
+``WorkspaceBusyError`` -> 409 (deletion refused while the workspace's
+pipeline is busy; data retained, retryable once idle). Timeline task
+failures map to 500 and leave NOTHING stored: no half-baked timeline is
+ever produced, and the next call re-runs the whole extraction.
+
+Known v1 limitation: timeline results are kept in this router's process-level
+store (one successful result per case, replaced by the next success), so
+like the registry itself they require the single-worker deployment the
+change's deployment doc states; there is yet no GET endpoint to read them
+back through the API.
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
-import time
-import uuid
-from typing import Any, Optional
+import re
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field, field_validator
 
-from lightrag.api.case_registry import CASE_STATUSES, DEFAULT_STATUS, CaseRegistry
+from lightrag.api.case_registry import (
+    CASE_STATUSES,
+    CaseConflictError,
+    CaseNotFoundError,
+    CaseRegistry,
+    InvalidCaseError,
+)
+from lightrag.api.utils_api import get_combined_auth_dependency, internal_server_error
+from lightrag.api.workspace_registry import WorkspaceBusyError
 from lightrag.utils import logger
 
+# Timeline source material is capped so one oversized graph never turns the
+# LLM prompt into a context-length failure; the extraction is a summary task.
+_MATERIAL_NODE_LIMIT = 200
+_MATERIAL_EDGE_LIMIT = 200
 
-# ── Request / Response models ──────────────────────────────────────────
+_TIMELINE_PROMPT = """你是案件时间线抽取助手。请从下面的案件材料中抽取关键时间节点，输出严格 JSON。
+要求：
+- 只输出 JSON，格式为 {{"timeline": [{{"time": "时间", "event": "事件描述", "source": "来源引用"}}]}}
+- 时间尽量精确到日；无法确定时留空字符串
+- 事件按时间先后排序；来源引用写明出自哪份材料或图谱事实
+- 材料中没有任何时间信息时输出 {{"timeline": []}}
+
+案件标题：{title}
+案件材料：
+{material}
+"""
+# The example JSON above is escaped ({{ }}) because .format() would otherwise
+# read its braces as replacement fields and KeyError on '"timeline"'.
 
 
 class CaseCreateRequest(BaseModel):
-    title: str = Field(description="Case title (required, unique per workspace)")
-    case_number: str = Field(default="", description="Case number")
-    status: str = Field(default=DEFAULT_STATUS, description="Initial status")
-    deadline: str = Field(default="", description="Deadline (ISO date)")
-    lead_lawyer: str = Field(default="", description="Lead lawyer name")
-    amount: str = Field(default="", description="Case amount")
-    workspace: str = Field(
-        default="",
-        description="Workspace name; auto-generated from title if empty",
-    )
+    """Create payload: the case id (the workspace name) and the required title."""
 
-
-class CaseUpdateRequest(BaseModel):
-    title: Optional[str] = Field(default=None, description="Case title")
-    case_number: Optional[str] = Field(default=None)
-    status: Optional[str] = Field(default=None, description="New status")
-    deadline: Optional[str] = Field(default=None)
-    lead_lawyer: Optional[str] = Field(default=None)
-    amount: Optional[str] = Field(default=None)
-
-
-class CaseResponse(BaseModel):
-    workspace: str
-    title: str
+    case_id: str = Field(..., description="案件 id，即 workspace 名")
+    title: str = Field(..., description="案件标题（必填非空）")
     case_number: str = ""
-    status: str
+    status: str = CASE_STATUSES[0]
     deadline: str = ""
     lead_lawyer: str = ""
     amount: str = ""
-    created_at: str
-    updated_at: str
-    uploaded_count: int = 0
-    ai_analysis_ratio: float = 0.0
+
+    @field_validator("case_id", "title", mode="after")
+    @classmethod
+    def _require_nonempty(cls, value: str) -> str:
+        stripped = value.strip() if value else ""
+        if not stripped:
+            raise ValueError("must not be empty")
+        return stripped
 
 
-class CaseStatsResponse(BaseModel):
-    total: int
-    status_counts: dict[str, int]
+class CaseUpdateRequest(BaseModel):
+    """Edit payload: only the fields present are changed (status is human-set)."""
+
+    title: str | None = None
+    case_number: str | None = None
+    status: str | None = None
+    deadline: str | None = None
+    lead_lawyer: str | None = None
+    amount: str | None = None
+
+    @field_validator("title", mode="after")
+    @classmethod
+    def _title_not_blank(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("must not be empty")
+        return stripped
 
 
-class TimelineResponse(BaseModel):
-    task_id: str
-    status: str  # "pending" | "running" | "done" | "failed"
-    timeline: list[dict[str, Any]] | None = None
-    error: str | None = None
+def _case_exception_to_http(exc: Exception) -> HTTPException:
+    """Map a registry exception to the HTTP status the contract fixes.
 
-
-# ── Helpers ─────────────────────────────────────────────────────────────
-
-# Preset prompts for the analysis page quick buttons. Each is a prompt template
-# the UI sends through /query with the current case workspace as scope.
-CASE_PROMPT_TEMPLATES: dict[str, str] = {
-    "质证提纲": "基于本案全部源料、图谱与本体，生成一份质证提纲，列出关键争点、证据来源与薄弱点。",
-    "资金流向": "基于本案知识图谱，梳理涉案资金的流向路径、关联账户与关键节点，并标注来源。",
-    "类似判例": "检索知识库中与本案案情类似的判例或先例，说明相似性并标注来源。",
-}
-
-
-def extract_case_entities(graph_data: dict[str, Any]) -> list[dict[str, Any]]:
-    """Derive the case entity side-panel list from a `/graphs` payload.
-
-    Accepts the graph mapping (``entities`` / ``relations``) and returns a flat
-    list of ``{name, entity_type, description}``. Kept as a pure helper so the
-    analysis page's data shape is testable without a running graph store.
+    ``InvalidCaseError`` (a ValueError) covers bad names, blank titles and
+    unknown statuses -> 400; ``CaseNotFoundError`` -> 404; ``CaseConflictError``
+    (duplicate case) and ``WorkspaceBusyError`` (busy pipeline on deletion)
+    -> 409 with the registry's own wording, which is self-authored and names
+    no internal state. Anything else is a real server fault: 500 with a
+    correlation id, the detail never exposing raw exception text.
     """
-    entities = (graph_data or {}).get("entities") or {}
-    result: list[dict[str, Any]] = []
-    if isinstance(entities, dict):
-        for name, data in entities.items():
-            data = data or {}
-            result.append(
-                {
-                    "name": name,
-                    "entity_type": data.get("entity_type", ""),
-                    "description": data.get("description", ""),
-                }
-            )
-    elif isinstance(entities, list):
-        for item in entities:
-            if not isinstance(item, dict):
-                continue
-            name = item.get("entity_name") or item.get("name")
-            if name:
-                result.append(
-                    {
-                        "name": name,
-                        "entity_type": item.get("entity_type", ""),
-                        "description": item.get("description", ""),
-                    }
-                )
-    return result
-
-
-def build_evidence_progress(
-    uploaded_count: int, ai_analysis_ratio: float, graph_entity_count: int
-) -> dict[str, Any]:
-    """Derive the analysis page evidence-progress bars from mirror + graph data."""
-    try:
-        ratio = float(ai_analysis_ratio)
-    except (TypeError, ValueError):
-        ratio = 0.0
-    ratio = min(1.0, max(0.0, ratio))
-    return {
-        "uploaded_count": int(uploaded_count or 0),
-        "ai_analysis_ratio": ratio,
-        "graph_entity_count": int(graph_entity_count or 0),
-    }
-
-
-def _workspace_from_request(request: Request) -> str:
-    """Extract the workspace name from the LIGHTRAG-WORKSPACE header or default."""
-    from lightrag.api.workspace_registry import resolve_workspace
-
-    default = getattr(request.app.state, "default_workspace", "default")
-    header = request.headers.get("LIGHTRAG-WORKSPACE")
-    return resolve_workspace(header, default)
-
-
-def _get_case_registry(request: Request) -> CaseRegistry:
-    registry = getattr(request.app.state, "case_registry", None)
-    if registry is None:
-        raise HTTPException(status_code=503, detail="Case registry not initialized")
-    return registry
-
-
-def _get_workspace_registry(request: Request):
-    registry = getattr(request.app.state, "registry", None)
-    if registry is None:
-        raise HTTPException(status_code=503, detail="Workspace registry not initialized")
-    return registry
-
-
-async def _pipeline_busy(request: Request, workspace: str) -> bool:
-    """Check if the workspace's pipeline is busy."""
-    from lightrag.api.workspace_registry import pipeline_is_busy
-
-    return await pipeline_is_busy(workspace)
-
-
-# ── Route factory ──────────────────────────────────────────────────────
+    if isinstance(exc, InvalidCaseError):
+        return HTTPException(status_code=400, detail=str(exc))
+    if isinstance(exc, CaseNotFoundError):
+        return HTTPException(status_code=404, detail=str(exc))
+    if isinstance(exc, (CaseConflictError, WorkspaceBusyError)):
+        return HTTPException(status_code=409, detail=str(exc))
+    logger.error("Case route failed: %s: %s", type(exc).__name__, exc)
+    return internal_server_error(exc)
 
 
 def create_case_routes(
-    rag,
-    api_key: Optional[str] = None,
-    case_registry: Optional[CaseRegistry] = None,
-):
-    """Create the /cases router.
+    api_key: str | None = None,
+    *,
+    case_registry: CaseRegistry | None = None,
+) -> APIRouter:
+    """Build the ``/cases`` router.
 
     Args:
-        rag: The default workspace's LightRAG instance (used for timeline
-            extraction and as a fallback for direct rag access).
-        api_key: API key for auth dependency.
-        case_registry: The process-level case registry. If None, the route
-            factory will try to read it from app.state at request time.
+        api_key: Optional shared-secret auth for the whole family (the server
+            mounts it with the same key the other routers use).
+        case_registry: The case registry; passed explicitly it wins, else
+            ``request.app.state.case_registry`` is read per request, where the
+            server's lifespan constructs it (Task 1's mount point).
+
+    Returns:
+        A fresh router (one per call: a module-level instance would
+        accumulate duplicate routes when the factory runs more than once in
+        a process, e.g. across tests).
     """
     router = APIRouter(tags=["cases"])
-    from lightrag.api.utils_api import get_combined_auth_dependency
-
     combined_auth = get_combined_auth_dependency(api_key)
 
+    # Successful timeline results per workspace (the route's own store; see
+    # the module docstring for the single-worker limitation). Failures never
+    # reach this dict: a failed extraction leaves no half-baked timeline.
+    timeline_store: dict[str, list[dict[str, Any]]] = {}
+
     def _registry(request: Request) -> CaseRegistry:
-        if case_registry is not None:
-            return case_registry
-        return _get_case_registry(request)
-
-    # ── GET /cases ───────────────────────────────────────────────────
-
-    @router.get("/cases", response_model=list[CaseResponse])
-    async def list_cases(
-        status: Optional[str] = None,
-        request: Request = None,
-        _auth=Depends(combined_auth),
-    ):
-        """List cases, optionally filtered by status."""
-        reg = _registry(request)
-        cases = await reg.list_cases(status=status)
-        return [CaseResponse(**c.to_dict()) for c in cases]
-
-    # ── GET /cases/stats ──────────────────────────────────────────────
-
-    @router.get("/cases/stats", response_model=CaseStatsResponse)
-    async def get_case_stats(request: Request = None, _auth=Depends(combined_auth)):
-        """Kanban stats: total + per-status counts."""
-        reg = _registry(request)
-        stats = await reg.stats()
-        return CaseStatsResponse(**stats)
-
-    # ── POST /cases ───────────────────────────────────────────────────
-
-    @router.post("/cases", response_model=CaseResponse, status_code=201)
-    async def create_case(body: CaseCreateRequest, request: Request = None,
-                          _auth=Depends(combined_auth)):
-        """Create a new case: registers a workspace + writes registry entry."""
-        reg = _registry(request)
-        workspace = body.workspace or _slugify_title(body.title)
-        try:
-            record = await reg.create(
-                workspace=workspace,
-                title=body.title,
-                case_number=body.case_number,
-                status=body.status,
-                deadline=body.deadline,
-                lead_lawyer=body.lead_lawyer,
-                amount=body.amount,
-            )
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e))
-
-        # Register the workspace via the workspace registry (preheat).
-        try:
-            ws_registry = _get_workspace_registry(request)
-            await ws_registry.create(workspace)
-        except Exception as e:
-            logger.warning("Workspace preheat failed for %s: %s", workspace, e)
-
-        return CaseResponse(**record.to_dict())
-
-    # ── GET /cases/{case_id} ──────────────────────────────────────────
-
-    @router.get("/cases/{case_id}", response_model=CaseResponse)
-    async def get_case(case_id: str, request: Request = None,
-                       _auth=Depends(combined_auth)):
-        """Get case detail by workspace name."""
-        reg = _registry(request)
-        record = await reg.get(case_id)
-        if record is None:
-            raise HTTPException(status_code=404, detail=f"Case {case_id!r} not found")
-        return CaseResponse(**record.to_dict())
-
-    # ── GET /cases/{case_id}/entities ────────────────────────────────
-    @router.get("/cases/{case_id}/entities")
-    async def get_case_entities(case_id: str, request: Request = None,
-                                _auth=Depends(combined_auth)):
-        """涉案实体侧栏: derive entities from the case workspace's graph."""
-        reg = _registry(request)
-        if await reg.get(case_id) is None:
-            raise HTTPException(status_code=404, detail=f"Case {case_id!r} not found")
-
-        ws_registry = _get_workspace_registry(request)
-        entry = ws_registry.get(case_id) if ws_registry is not None else None
-        target_rag = entry.rag if entry else rag
-        graph_data: dict[str, Any] = {"entities": {}, "relations": []}
-        try:
-            graph = target_rag.chunk_entity_relation_graph
-            labels = await graph.get_all_labels()
-            entities = {}
-            for name in labels or []:
-                try:
-                    info = await graph.get_node(name) or {}
-                except Exception:
-                    info = {}
-                entities[name] = info
-            graph_data = {"entities": entities, "relations": []}
-        except Exception as exc:
-            logger.warning(f"case {case_id} entities unavailable: {exc}")
-        return {"case_id": case_id, "entities": extract_case_entities(graph_data)}
-
-    # ── GET /cases/{case_id}/evidence-progress ─────────────────────
-    @router.get("/cases/{case_id}/evidence-progress")
-    async def get_case_evidence_progress(case_id: str, request: Request = None,
-                                         _auth=Depends(combined_auth)):
-        """分析页证据进度: mirror fields + graph coverage, derived (may lag)."""
-        reg = _registry(request)
-        record = await reg.get(case_id)
-        if record is None:
-            raise HTTPException(status_code=404, detail=f"Case {case_id!r} not found")
-
-        graph_count = 0
-        try:
-            ws_registry = _get_workspace_registry(request)
-            entry = ws_registry.get(case_id) if ws_registry is not None else None
-            target_rag = entry.rag if entry else rag
-            graph_count = len(await target_rag.chunk_entity_relation_graph.get_all_labels() or [])
-        except Exception as exc:
-            logger.warning(f"case {case_id} graph coverage unavailable: {exc}")
-
-        return build_evidence_progress(
-            uploaded_count=record.uploaded_count,
-            ai_analysis_ratio=record.ai_analysis_ratio,
-            graph_entity_count=graph_count,
-        )
-
-    # ── PUT /cases/{case_id} ──────────────────────────────────────────
-
-    @router.put("/cases/{case_id}", response_model=CaseResponse)
-    async def update_case(case_id: str, body: CaseUpdateRequest,
-                          request: Request = None, _auth=Depends(combined_auth)):
-        """Update case metadata / status."""
-        reg = _registry(request)
-        try:
-            record = await reg.update(
-                case_id,
-                title=body.title,
-                case_number=body.case_number,
-                status=body.status,
-                deadline=body.deadline,
-                lead_lawyer=body.lead_lawyer,
-                amount=body.amount,
-            )
-        except KeyError:
-            raise HTTPException(status_code=404, detail=f"Case {case_id!r} not found")
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
-        return CaseResponse(**record.to_dict())
-
-    # ── DELETE /cases/{case_id} ───────────────────────────────────────
-
-    @router.delete("/cases/{case_id}", response_model=CaseResponse)
-    async def delete_case(case_id: str, request: Request = None,
-                          _auth=Depends(combined_auth)):
-        """Delete case = unregister workspace. Busy pipeline → 409."""
-        reg = _registry(request)
-
-        # Check pipeline busy first (fail-closed 409).
-        if await _pipeline_busy(request, case_id):
+        registry = case_registry or getattr(request.app.state, "case_registry", None)
+        if registry is None:
             raise HTTPException(
-                status_code=409,
-                detail=f"Case {case_id!r} pipeline is busy; cannot delete",
+                status_code=503,
+                detail="case registry unavailable: the server did not mount it",
             )
+        return registry
 
-        try:
-            record = await reg.delete(case_id)
-        except KeyError:
-            raise HTTPException(status_code=404, detail=f"Case {case_id!r} not found")
+    async def _resolve_workspace_rag(request: Request, workspace: str) -> Any:
+        """The case workspace's rag, through the Wave 1 channel.
 
-        # Unregister workspace from the workspace registry.
-        try:
-            ws_registry = _get_workspace_registry(request)
-            await ws_registry.remove(case_id)
-        except Exception as e:
-            logger.warning("Workspace unregistration failed for %s: %s", case_id, e)
-
-        return CaseResponse(**record.to_dict())
-
-    # ── POST /cases/{case_id}/timeline ───────────────────────────────
-
-    @router.post("/cases/{case_id}/timeline", response_model=TimelineResponse)
-    async def trigger_timeline(case_id: str, request: Request = None,
-                               _auth=Depends(combined_auth)):
-        """Trigger LLM timeline extraction for the case.
-
-        The task runs asynchronously. Results are stored in the case
-        registry's timeline cache. Failed tasks leave no half-product;
-        retryable.
+        The workspace entry is resolved lazily like the data endpoints do,
+        so a legal-but-unused workspace is built transparently; a registry
+        failure here is a 400 (the name was already validated by the case
+        registry) or a 503 when no workspace registry is mounted.
         """
-        reg = _registry(request)
-        record = await reg.get(case_id)
+        workspace_registry = getattr(request.app.state, "registry", None)
+        if workspace_registry is None:
+            raise HTTPException(
+                status_code=503,
+                detail="workspace registry unavailable: no rag for the case",
+            )
+        try:
+            entry = await workspace_registry.get_or_create(workspace)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return entry.rag
+
+    @router.get("/cases")
+    async def list_cases(
+        request: Request,
+        status: str | None = Query(default=None, description=f"one of {CASE_STATUSES}"),
+        _auth: Any = Depends(combined_auth),
+    ):
+        """The kanban card list, optionally filtered to one status lane."""
+        registry = _registry(request)
+        try:
+            cases = await registry.list_cases(status=status)
+        except (InvalidCaseError, CaseNotFoundError) as exc:
+            raise _case_exception_to_http(exc) from exc
+        return {"cases": [case.to_dict() for case in cases]}
+
+    @router.get("/cases/stats")
+    async def case_stats(request: Request, _auth: Any = Depends(combined_auth)):
+        """Kanban aggregate: total plus a zero-filled count per status lane."""
+        registry = _registry(request)
+        return await registry.stats()
+
+    @router.post("/cases", status_code=201)
+    async def create_case(
+        request: Request,
+        payload: CaseCreateRequest,
+        _auth: Any = Depends(combined_auth),
+    ):
+        """Create a case: register the workspace, then record the metadata."""
+        registry = _registry(request)
+        try:
+            record = await registry.create(
+                payload.case_id,
+                payload.title,
+                case_number=payload.case_number,
+                status=payload.status,
+                deadline=payload.deadline,
+                lead_lawyer=payload.lead_lawyer,
+                amount=payload.amount,
+            )
+        except (InvalidCaseError, CaseConflictError, WorkspaceBusyError) as exc:
+            raise _case_exception_to_http(exc) from exc
+        return record.to_dict()
+
+    @router.get("/cases/{case_id}")
+    async def get_case(
+        case_id: str, request: Request, _auth: Any = Depends(combined_auth)
+    ):
+        """One case's metadata plus mirror statistics (404 when not a case)."""
+        registry = _registry(request)
+        try:
+            record = await registry.get(case_id)
+        except InvalidCaseError as exc:
+            raise _case_exception_to_http(exc) from exc
         if record is None:
-            raise HTTPException(status_code=404, detail=f"Case {case_id!r} not found")
+            raise HTTPException(status_code=404, detail=f"case {case_id!r} not found")
+        return record.to_dict()
 
-        task_id = uuid.uuid4().hex[:12]
+    @router.put("/cases/{case_id}")
+    async def update_case(
+        case_id: str,
+        request: Request,
+        payload: CaseUpdateRequest,
+        _auth: Any = Depends(combined_auth),
+    ):
+        """Human metadata edit; ``status`` never transitions automatically."""
+        registry = _registry(request)
+        changes = payload.model_dump(exclude_unset=True)
+        try:
+            record = await registry.update(case_id, **changes)
+        except (InvalidCaseError, CaseNotFoundError) as exc:
+            raise _case_exception_to_http(exc) from exc
+        return record.to_dict()
 
-        # Store task metadata in app.state for async tracking.
-        tasks = getattr(request.app.state, "case_timeline_tasks", None)
-        if tasks is None:
-            tasks = {}
-            request.app.state.case_timeline_tasks = tasks
-        tasks[task_id] = {"status": "pending", "workspace": case_id}
+    @router.delete("/cases/{case_id}")
+    async def delete_case(
+        case_id: str, request: Request, _auth: Any = Depends(combined_auth)
+    ):
+        """Delete a case: workspace unregistration, busy pipeline -> 409.
 
-        # Launch async extraction.
-        asyncio.create_task(
-            _run_timeline_extraction(request, rag, case_id, task_id)
-        )
+        A refused deletion (pipeline busy) keeps both the case record and
+        the workspace entry; the caller retries once the pipeline idles.
+        The removed record is returned so the client sees what was deleted.
+        """
+        registry = _registry(request)
+        try:
+            record = await registry.delete(case_id)
+        except (InvalidCaseError, CaseNotFoundError, WorkspaceBusyError) as exc:
+            raise _case_exception_to_http(exc) from exc
+        return record.to_dict()
 
-        return TimelineResponse(task_id=task_id, status="pending")
+    @router.post("/cases/{case_id}/timeline")
+    async def extract_timeline(
+        case_id: str, request: Request, _auth: Any = Depends(combined_auth)
+    ):
+        """Run the LLM timeline extraction task for a case, whole or not at all.
 
-    @router.get("/cases/{case_id}/timeline/{task_id}",
-                response_model=TimelineResponse)
-    async def get_timeline(case_id: str, task_id: str, request: Request = None,
-                           _auth=Depends(combined_auth)):
-        """Poll timeline extraction task status."""
-        tasks = getattr(request.app.state, "case_timeline_tasks", {})
-        task = tasks.get(task_id)
-        if task is None or task.get("workspace") != case_id:
-            raise HTTPException(status_code=404, detail="Timeline task not found")
-        return TimelineResponse(
-            task_id=task_id,
-            status=task.get("status", "pending"),
-            timeline=task.get("timeline"),
-            error=task.get("error"),
-        )
+        The task gathers the case's source material (document statuses plus
+        a graph summary), asks the workspace rag's LLM for a structured
+        timeline and stores the result only when the WHOLE extraction
+        succeeded. A failure (LLM error, unparseable output) stores nothing
+        and answers 500, so the caller simply retries: the next call
+        re-runs the extraction from scratch and never sees a half-baked
+        timeline.
+        """
+        registry = _registry(request)
+        try:
+            record = await registry.get(case_id)
+        except InvalidCaseError as exc:
+            raise _case_exception_to_http(exc) from exc
+        if record is None:
+            raise HTTPException(status_code=404, detail=f"case {case_id!r} not found")
+
+        rag = await _resolve_workspace_rag(request, record.workspace)
+        material = await _gather_case_material(rag)
+        prompt = _TIMELINE_PROMPT.format(title=record.title, material=material)
+
+        llm_func = getattr(rag, "llm_model_func", None)
+        if llm_func is None:
+            raise HTTPException(
+                status_code=503,
+                detail="no LLM model function on the case workspace",
+            )
+        try:
+            raw = await llm_func(prompt)
+        except Exception as exc:
+            logger.error("Timeline extraction LLM call failed: %s", exc)
+            raise internal_server_error(exc) from exc
+        try:
+            timeline = _parse_timeline(raw)
+        except ValueError as exc:
+            logger.error("Timeline extraction output unparseable: %s", exc)
+            raise internal_server_error(exc) from exc
+
+        timeline_store[record.workspace] = timeline
+        logger.info("Timeline extracted: workspace=%s nodes=%d", record.workspace, len(timeline))
+        return {"case_id": record.workspace, "timeline": timeline}
 
     return router
 
 
-# ── Internal helpers ───────────────────────────────────────────────────
+async def _gather_case_material(rag: Any) -> str:
+    """The case's source material for the timeline: documents + graph.
 
-
-def _slugify_title(title: str) -> str:
-    """Generate a workspace name from a case title.
-
-    Uses a short hash to avoid collisions while keeping the name readable.
+    Best-effort by design: every section is skipped when its storage is
+    missing or fails to read, so a partial read never blocks the extraction —
+    the LLM works on whatever the case exposes, and a thin result is still a
+    complete (possibly empty) timeline, never a half-written one.
     """
-    import hashlib
+    sections: list[str] = []
 
-    safe = "".join(c if c.isalnum() or c == "_" else "_" for c in title[:20])
-    h = hashlib.md5(title.encode()).hexdigest()[:6]
-    return f"{safe}_{h}" if safe else f"case_{h}"
-
-
-async def _run_timeline_extraction(request, rag, workspace: str, task_id: str):
-    """Background task: extract timeline from case data via LLM."""
-    tasks = request.app.state.case_timeline_tasks
-    tasks[task_id]["status"] = "running"
-
-    try:
-        # Gather case context: document list + graph summary.
-        entry = None
-        ws_registry = getattr(request.app.state, "registry", None)
-        if ws_registry is not None:
-            entry = ws_registry.get(workspace)
-
-        target_rag = entry.rag if entry else rag
-        doc_status = target_rag.doc_status
-
-        # Collect processed documents for context.
-        docs = []
+    doc_status = getattr(rag, "doc_status", None)
+    if doc_status is not None and hasattr(doc_status, "get_all_status_counts"):
         try:
-            doc_list = await doc_status.get_docs_by_statuses(
-                from_status=None, to_status=None
-            ) if hasattr(doc_status, "get_docs_by_statuses") else {}
-        except Exception:
-            doc_list = {}
-
-        # Build a simple text summary for the LLM.
-        doc_summaries = []
-        for doc_id, doc in (doc_list or {}).items():
-            doc_summaries.append(
-                f"- {doc.file_path}: {doc.content_summary[:200]}"
+            counts = await doc_status.get_all_status_counts()
+            sections.append(
+                "文档处理状态: " + json.dumps(counts, ensure_ascii=False, sort_keys=True)
             )
-        context = "\n".join(doc_summaries) or "(no documents)"
+        except Exception as exc:
+            logger.warning("Timeline material: doc_status read failed: %s", exc)
 
-        # Use the rag's LLM to extract a timeline.
-        prompt = (
-            "Based on the following case materials, extract a structured "
-            "timeline of key events. Return JSON: "
-            '[{"time": "...", "event": "...", "source": "..."}]\n\n'
-            f"Materials:\n{context}"
+    graph = getattr(rag, "chunk_entity_relation_graph", None)
+    if graph is not None and hasattr(graph, "get_all_nodes"):
+        try:
+            nodes = await graph.get_all_nodes()
+            if isinstance(nodes, list):
+                nodes = nodes[:_MATERIAL_NODE_LIMIT]
+                sections.append(
+                    "图谱实体（前 "
+                    + str(len(nodes))
+                    + " 个）: "
+                    + json.dumps(nodes, ensure_ascii=False, default=str)
+                )
+        except Exception as exc:
+            logger.warning("Timeline material: graph node read failed: %s", exc)
+    if graph is not None and hasattr(graph, "get_all_edges"):
+        try:
+            edges = await graph.get_all_edges()
+            if isinstance(edges, list):
+                edges = edges[:_MATERIAL_EDGE_LIMIT]
+                sections.append(
+                    "图谱关系（前 "
+                    + str(len(edges))
+                    + " 条）: "
+                    + json.dumps(edges, ensure_ascii=False, default=str)
+                )
+        except Exception as exc:
+            logger.warning("Timeline material: graph edge read failed: %s", exc)
+
+    return "\n".join(sections) if sections else "（案件暂无源料与图谱数据）"
+
+
+def _parse_timeline(raw: Any) -> list[dict[str, Any]]:
+    """Normalize the LLM's JSON answer into timeline nodes.
+
+    Accepts a bare list or ``{"timeline": [...]}``, with or without a
+    ```json fence. Every entry keeps its ``time`` / ``event`` / ``source``
+    keys (missing ones become empty strings); entries that are not objects
+    are dropped. Raises ValueError on anything unparseable so the caller
+    stores nothing and the task stays retryable.
+    """
+    text = raw.strip() if isinstance(raw, str) else ""
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.S).strip()
+    try:
+        payload = json.loads(text)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"LLM output is not valid JSON: {exc}") from exc
+    timeline = payload.get("timeline") if isinstance(payload, dict) else payload
+    if not isinstance(timeline, list):
+        raise ValueError("LLM output has no timeline list")
+
+    nodes: list[dict[str, Any]] = []
+    for item in timeline:
+        if not isinstance(item, dict):
+            continue
+        nodes.append(
+            {
+                "time": str(item.get("time", "")),
+                "event": str(item.get("event", "")),
+                "source": str(item.get("source", "")),
+            }
         )
-
-        # Try to use the rag's query pipeline for LLM access.
-        try:
-            result = await target_rag.aquery_llm(prompt, param=None)
-            response = result.get("llm_response", {}).get("content", "")
-        except Exception:
-            # Fallback: if LLM is unavailable, return empty timeline.
-            response = "[]"
-
-        # Parse timeline from response.
-        timeline = []
-        try:
-            parsed = json.loads(response.strip())
-            if isinstance(parsed, list):
-                timeline = parsed
-        except (json.JSONDecodeError, ValueError):
-            timeline = []
-
-        tasks[task_id]["status"] = "done"
-        tasks[task_id]["timeline"] = timeline
-
-    except Exception as e:
-        logger.error("Timeline extraction failed for %s: %s", workspace, e)
-        tasks[task_id]["status"] = "failed"
-        tasks[task_id]["error"] = str(e)
+    return nodes

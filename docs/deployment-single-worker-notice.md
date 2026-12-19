@@ -1,13 +1,59 @@
-# 单 Worker 部署约束（law-case-workbench）
+# Single-Worker Deployment Notice (law-case-workbench)
 
-律智通案件工作台（law-case-workbench）的以下组件使用**进程级存储/编排状态**，多 worker 部署下会不一致：
+The law-case-workbench feature set keeps two stores **in process memory**:
 
-- **案件注册表**（`lightrag/api/case_registry.py`）：案件元数据与镜像统计存于进程内存，key=workspace 名。
-- **成员与权限域**（`lightrag/api/member_routes.py`）：用户与角色×功能矩阵存于进程内存。
-- **AI 图谱助手**（`lightrag/api/graph_assistant_routes.py`）：单次指令→结构化图操作的编排状态为进程级。
+- **Case registry** — `lightrag/api/case_registry.py`. One in-memory dict
+  (guarded by one `asyncio.Lock`) mapping a case's workspace name to its
+  metadata and mirror statistics.
+- **Member store** — the in-process dict inside `lightrag/api/member_routes.py`
+  (`MemberStore`): members plus the role × feature permission matrix.
 
-因此，启用案件工作台功能时**必须在单 worker 下运行**（例如 uvicorn 不设置 `WEBUI_WORKERS` 或设为 1，Gunicorn `--workers 1`）。
+Both are **process-level storage**: they live in one worker's memory and are
+never written to any shared backend (KV storage, database, file). This is a
+deliberate deployment constraint, documented here, not a runtime check.
 
-多 worker 下的表现：不同 worker 持有各自的注册表/成员/助手状态，看板、成员列表与图谱助手结果可能不一致。这是已知的文档性约束（非运行时检查），不影响单 worker 部署的正确性。
+## Why single worker is required
 
-后续若需多 worker，需为上述组件引入共享存储（外部 KV/DB）——属独立变更，不在本变更范围。
+Under a multi-worker deployment (e.g. `lightrag-gunicorn --workers 4`) every
+worker process holds **its own copy** of both stores:
+
+- A case created through worker A is invisible to workers B, C, D — the kanban
+  board would show a per-worker slice of the real case list, and case routes
+  would 404 for the workers that did not see the creation.
+- Member and permission edits made on one worker are lost for the others: a
+  lawyer's role change can silently not apply to half the requests.
+- There is no cross-worker replication, so the copies never converge. Restarts
+  also start from the seeded empty state (one 管理员 member, no cases).
+
+## How to run single worker
+
+Any of the standard single-worker launches is fine:
+
+```bash
+# Plain uvicorn (one process)
+lightrag-server
+
+# Gunicorn with the default worker count (1)
+lightrag-gunicorn
+```
+
+If you use gunicorn explicitly, keep `--workers 1`:
+
+```bash
+lightrag-gunicorn --workers 1
+```
+
+Do **not** raise the worker count for the law-case-workbench deployment. The
+LightRAG pipeline itself scales through `MAX_PARALLEL_INSERT` and the storage
+backends, not through HTTP workers, so a single worker does not limit
+ingestion throughput.
+
+## What this notice does not change
+
+- Storage backends (KV / vector / graph / doc-status) are unaffected: they are
+  shared by configuration and work with any worker count.
+- Document processing, queries, and the rest of the API behave normally under
+  this constraint; only the case registry and member store are process-local.
+- This is a deployment constraint, not a runtime check: the server starts
+  happily with multiple workers, so the operator owns the `--workers 1`
+  requirement.

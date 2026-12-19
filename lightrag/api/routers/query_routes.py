@@ -6,13 +6,12 @@ import asyncio
 import json
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import Any, Dict, List, Literal, Optional
 import anyio
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import params  # noqa: F401 — isinstance target for direct-call fallback
 from fastapi.responses import JSONResponse
-from lightrag.base import QueryParam
-from lightrag.exceptions import QueryDocFilterError
-from lightrag.api.input_limits import count_conversation_input_chars
 from lightrag.api.utils_api import (
     ManagedStreamingResponse,
     get_combined_auth_dependency,
@@ -21,7 +20,19 @@ from lightrag.api.utils_api import (
     make_once_stream_closer,
     stream_error_message,
 )
+from lightrag.api.workspace_registry import (
+    WORKSPACE_HEADER,
+    InvalidWorkspaceError,
+    WorkspaceRegistry,
+    resolve_workspace,
+    workspace_rejection,
+)
+from lightrag.base import DocStatus, QueryParam
+from lightrag.exceptions import QueryDocFilterError
+from lightrag.api.input_limits import count_conversation_input_chars
 from lightrag.constants import (
+    KG_WRITE_STATE_GRAPH_MUTATION_STARTED,
+    KG_WRITE_STATE_PRE_GRAPH,
     MAX_KEYWORD_CHARS,
     MAX_KEYWORDS_PER_LIST,
     MAX_MESSAGE_CHARS,
@@ -35,6 +46,7 @@ from lightrag.constants import (
 )
 from lightrag.query_validation import validate_query_not_empty, validate_rag_query
 from lightrag.utils import logger
+from lightrag.utils_pipeline import doc_status_kg_write_state
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
@@ -195,22 +207,28 @@ class QueryRequest(BaseModel):
         ),
     )
 
-    source_filter: Optional[Literal["raw", "markdown", "okf"]] = Field(
+    source_filter: Optional[str] = Field(
         default=None,
         description=(
-            "Filter retrieval scope by document processing stage: "
-            "raw=only unconverted documents; markdown=converted but no graph "
-            "attribution; okf=documents with graph attribution. Omit for no "
-            "filter (backward compatible)."
+            "Restrict retrieval to one document-processing stage: "
+            "raw=only documents not yet converted; markdown=documents converted "
+            "but with no graph attribution; okf=documents whose graph "
+            "attribution is recorded. Omit to search every document (the "
+            "default, backward compatible). Accepted values are validated in "
+            "the handler and refused with 400 for anything else."
         ),
     )
 
-    chunk_type: Optional[List[Literal["entity", "relation", "chunk"]]] = Field(
+    chunk_type: Optional[List[str]] = Field(
         default=None,
         description=(
-            "Filter retrieval target element types: entity, relation, chunk. "
-            "Multiple values = multi-value filter. Invalid values rejected "
-            "with 400. Omit for default element selection logic."
+            "Restrict the structured retrieval result to the selected element "
+            "types: entity, relation, chunk. Multiple values are a multi-value "
+            "filter (e.g. ['entity','relation'] keeps both arrays). Applied to "
+            "/query/data's entities, relationships and chunks arrays; /query and "
+            "/query/stream answer in text and carry no typed arrays, so the "
+            "filter has no surface there. Omit to keep the default element "
+            "selection. Invalid values are refused with 400."
         ),
     )
 
@@ -321,7 +339,11 @@ class QueryRequest(BaseModel):
         return self
 
     def to_query_params(self, is_stream: bool) -> "QueryParam":
-        """Converts a QueryRequest instance into a QueryParam instance."""
+        """Converts a QueryRequest instance into a QueryParam instance.
+
+        ``chunk_type`` is excluded: it filters ``/query/data``'s typed arrays
+        in the handler, and ``QueryParam`` carries no such field.
+        """
         # Use Pydantic's `.model_dump(exclude_none=True)` to remove None values automatically
         # Exclude API-level parameters that don't belong in QueryParam
         request_data = self.model_dump(
@@ -330,7 +352,6 @@ class QueryRequest(BaseModel):
                 "query",
                 "include_chunk_content",
                 "include_progress",
-                "source_filter",
                 "chunk_type",
             },
         )
@@ -339,6 +360,115 @@ class QueryRequest(BaseModel):
         param = QueryParam(**request_data)
         param.stream = is_stream
         return param
+
+
+# Valid values for the two new optional filters, keyed by their meaning.
+_SOURCE_FILTER_STAGES = ("raw", "markdown", "okf")
+_CHUNK_TYPE_FILTERS = ("entity", "relation", "chunk")
+
+
+def _validate_query_filters(request: QueryRequest) -> None:
+    """Refuse an unknown source_filter or chunk_type before any retrieval.
+
+    Both are optional filters layered on the existing doc_ids chain, so an
+    unknown value is a client mistake, not a reason to widen or silently
+    narrow the search: returning 400 here keeps the filters' contract honest.
+    """
+    if (
+        request.source_filter is not None
+        and request.source_filter not in _SOURCE_FILTER_STAGES
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "source_filter must be one of "
+                f"{', '.join(_SOURCE_FILTER_STAGES)}; "
+                f"got {request.source_filter!r}"
+            ),
+        )
+    if request.chunk_type is not None:
+        invalid = [value for value in request.chunk_type if value not in _CHUNK_TYPE_FILTERS]
+        if invalid:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "chunk_type holds invalid values "
+                    f"{invalid}; expected only "
+                    f"{', '.join(_CHUNK_TYPE_FILTERS)}"
+                ),
+            )
+    if request.source_filter is not None and request.mode == "bypass":
+        # bypass answers from the LLM alone and never touches doc_status, so
+        # a stage filter has nothing to select. Fail with the same reason
+        # doc_ids fails there, before the storage read happens.
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "source_filter needs a retrieval mode "
+                "(local, global, hybrid, naive, mix), not mode='bypass'"
+            ),
+        )
+
+
+async def _resolve_source_filter_doc_ids(
+    rag: Any, source_filter: str, doc_ids: Optional[List[str]]
+) -> List[str]:
+    """Turn one document-processing stage into the document ids it selects.
+
+    ``raw`` names documents still unconverted (status PENDING); ``markdown``
+    names documents converted with no graph attribution
+    (``kg_write_state == pre_graph``); ``okf`` names documents whose graph
+    attribution is recorded (``kg_write_state == graph_mutation_started``).
+    A ``doc_ids`` set, when given, intersects with the stage, so both filters
+    still bind. The stage is a narrowing filter: documents matching no stage
+    stay reachable through an unfiltered query only.
+    """
+    if source_filter == "raw":
+        statuses = [DocStatus.PENDING]
+    else:
+        statuses = [DocStatus.PROCESSED]
+    records = await rag.doc_status.get_docs_by_statuses(statuses, strict=True)
+    if source_filter == "raw":
+        stage_ids = set(records)
+    else:
+        wanted_state = (
+            KG_WRITE_STATE_PRE_GRAPH
+            if source_filter == "markdown"
+            else KG_WRITE_STATE_GRAPH_MUTATION_STARTED
+        )
+        stage_ids = {
+            doc_id
+            for doc_id, record in records.items()
+            if doc_status_kg_write_state(record) == wanted_state
+        }
+    if doc_ids:
+        stage_ids &= {str(doc_id).strip() for doc_id in doc_ids if str(doc_id).strip()}
+    if not stage_ids:
+        raise HTTPException(
+            status_code=400,
+            detail=f"source_filter={source_filter!r} matched no documents",
+        )
+    return sorted(stage_ids)
+
+
+def _apply_chunk_type_filter(
+    response_data: dict[str, Any], chunk_types: List[str]
+) -> None:
+    """Drop the typed arrays of /query/data that the filter did not select.
+
+    ``chunk_type`` is a multi-value filter: keeping ["entity", "relation"]
+    drops only the chunks array. Applied to the response data, never to the
+    retrieval itself — /query and /query/stream answer in text and carry no
+    typed arrays, so there the field is validated and inert.
+    """
+    selected = set(chunk_types)
+    for key, chunk_type in (
+        ("entities", "entity"),
+        ("relationships", "relation"),
+        ("chunks", "chunk"),
+    ):
+        if chunk_type not in selected:
+            response_data.pop(key, None)
 
 
 class ReferenceItem(BaseModel):
@@ -463,53 +593,68 @@ def _enrich_references_with_chunks(
     return enriched_references
 
 
-async def _resolve_source_filter(rag, source_filter: str) -> list[str] | None:
-    """Resolve source_filter to a list of doc_ids matching the filter stage.
+def create_query_routes(
+    rag: Any,
+    api_key: Optional[str] = None,
+    top_k: int = 60,
+    workspace_registry: Optional[WorkspaceRegistry] = None,
+):
+    combined_auth = get_combined_auth_dependency(api_key)
 
-    raw=only unconverted documents (PENDING/PARSING);
-    markdown=converted but no graph attribution (PROCESSED with 0 chunks);
-    okf=documents with graph attribution (PROCESSED with chunks > 0).
+    async def resolve_query_workspace_rag(request: Request) -> Any:
+        """Resolve this request's rag for its workspace, once.
 
-    Returns None if the filter cannot be resolved (no doc_status access),
-    so the query proceeds without doc_ids filtering.
-    """
-    try:
-        from lightrag.base import DocStatus
+        A handler parameter dependency, so it runs after auth (the route's
+        decorator dependencies resolve before the handler's own parameters)
+        and before any handler-body await — ingress and namespace handles
+        are never lazily resolved inside a lock critical section.
 
-        doc_status = rag.doc_status
-        all_docs = await doc_status.get_all_docs() if hasattr(doc_status, "get_all_docs") else {}
-    except Exception:
-        return None
+        The workspace is resolved fail-closed: a header naming an illegal
+        workspace is a 400, a missing or blank header falls back to the
+        factory rag's workspace. The registry — passed in via
+        ``workspace_registry`` or read from ``app.state``, where the server's
+        lifespan constructs it — supplies the workspace's rag through
+        ``get_or_create``: a legal but never-seen workspace is created
+        transparently (the data endpoints' lazy auto-create; an unknown one
+        is never a 404). Without a registry the factory rag serves every
+        request: the previous single-workspace behavior, unchanged.
+        """
+        try:
+            workspace = resolve_workspace(
+                request.headers.get(WORKSPACE_HEADER), getattr(rag, "workspace", "")
+            )
+        except InvalidWorkspaceError as exc:
+            raise workspace_rejection(exc) from exc
+        registry = workspace_registry or getattr(request.app.state, "registry", None)
+        if registry is None:
+            resolved_rag: Any = rag
+        else:
+            try:
+                resolved_rag = (await registry.get_or_create(workspace)).rag
+            except ValueError as exc:
+                # The registry re-validates the name fail-closed; its
+                # InvalidWorkspaceError (a ValueError) maps to the same 400
+                # resolve_workspace's rejection takes.
+                raise workspace_rejection(exc) from exc
+        return resolved_rag
 
-    if not isinstance(all_docs, dict):
-        return None
+    def _adopt_workspace_rag(resolved: Any) -> Any:
+        """Normalize a handler's ``workspace_rag`` parameter.
 
-    matching_ids: list[str] = []
-    for doc_id, doc in all_docs.items():
-        status_val = doc.status if hasattr(doc, "status") else doc.get("status")
-        chunks = doc.chunks_count if hasattr(doc, "chunks_count") else doc.get("chunks_count", 0)
+        Through FastAPI the parameter is the resolved rag. A DIRECT call of
+        the endpoint function (test rigs resolve no dependencies) leaves the
+        ``Depends`` default in place, and that call is served the factory
+        rag — the single-workspace behavior.
+        """
+        if isinstance(resolved, params.Depends):
+            return rag
+        return resolved
 
-        if source_filter == "raw":
-            if status_val in (DocStatus.PENDING, DocStatus.PARSING):
-                matching_ids.append(doc_id)
-        elif source_filter == "markdown":
-            if status_val == DocStatus.PROCESSED and not (chunks or 0):
-                matching_ids.append(doc_id)
-        elif source_filter == "okf":
-            if status_val == DocStatus.PROCESSED and (chunks or 0) > 0:
-                matching_ids.append(doc_id)
-
-    return matching_ids if matching_ids else []
-
-
-def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
     # Fresh router per call. A module-level instance would accumulate
     # duplicate routes when the factory is invoked more than once in the
     # same process (e.g. across tests), which triggers FastAPI's
     # "Duplicate Operation ID" warnings.
     router = APIRouter(tags=["query"])
-
-    combined_auth = get_combined_auth_dependency(api_key)
 
     @router.post(
         "/query",
@@ -660,7 +805,10 @@ def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
             },
         },
     )
-    async def query_text(request: QueryRequest):
+    async def query_text(
+        request: QueryRequest,
+        workspace_rag: Any = Depends(resolve_query_workspace_rag),
+    ):
         """
         Comprehensive RAG query endpoint with non-streaming response. Parameter "stream" is ignored.
 
@@ -736,10 +884,20 @@ def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
                 - 422: Request validation failed (e.g., query empty or too short)
                 - 500: Internal processing error (e.g., LLM service unavailable)
         """
+        rag = _adopt_workspace_rag(workspace_rag)
+        _validate_query_filters(request)
+        param = request.to_query_params(False)  # Ensure stream=False for non-streaming endpoint
+        if request.source_filter is not None:
+            # Resolved before the try: an HTTPException raised here must not
+            # be swallowed by the generic 500 handler below.
+            param = replace(
+                param,
+                doc_ids=await _resolve_source_filter_doc_ids(
+                    rag, request.source_filter, param.doc_ids
+                ),
+            )
+
         try:
-            param = request.to_query_params(
-                False
-            )  # Ensure stream=False for non-streaming endpoint
             # Force stream=False for /query endpoint regardless of include_references setting
             param.stream = False
 
@@ -982,7 +1140,10 @@ def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
             },
         },
     )
-    async def query_text_stream(request: QueryRequest):
+    async def query_text_stream(
+        request: QueryRequest,
+        workspace_rag: Any = Depends(resolve_query_workspace_rag),
+    ):
         """
         Advanced RAG query endpoint with flexible streaming response.
 
@@ -1133,10 +1294,22 @@ def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
             This endpoint is ideal for applications requiring flexible response delivery.
             Use streaming mode for real-time interfaces and non-streaming for batch processing.
         """
+        rag = _adopt_workspace_rag(workspace_rag)
+        _validate_query_filters(request)
+        # Use the stream parameter from the request, defaulting to True if not specified
+        stream_mode = request.stream if request.stream is not None else True
+        param = request.to_query_params(stream_mode)
+        if request.source_filter is not None:
+            # Resolved before the try: an HTTPException raised here must not
+            # be swallowed by the generic 500 handler below.
+            param = replace(
+                param,
+                doc_ids=await _resolve_source_filter_doc_ids(
+                    rag, request.source_filter, param.doc_ids
+                ),
+            )
+
         try:
-            # Use the stream parameter from the request, defaulting to True if not specified
-            stream_mode = request.stream if request.stream is not None else True
-            param = request.to_query_params(stream_mode)
 
             start_time = time.perf_counter()
 
@@ -1650,7 +1823,10 @@ def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
             },
         },
     )
-    async def query_data(request: QueryRequest):
+    async def query_data(
+        request: QueryRequest,
+        workspace_rag: Any = Depends(resolve_query_workspace_rag),
+    ):
         """
         Advanced data retrieval endpoint for structured RAG analysis.
 
@@ -1753,12 +1929,26 @@ def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
             This endpoint always includes references regardless of the include_references parameter,
             as structured data analysis typically requires source attribution.
         """
+        rag = _adopt_workspace_rag(workspace_rag)
+        _validate_query_filters(request)
+        param = request.to_query_params(False)  # No streaming for data endpoint
+        if request.source_filter is not None:
+            # Resolved before the try: an HTTPException raised here must not
+            # be swallowed by the generic 500 handler below.
+            param = replace(
+                param,
+                doc_ids=await _resolve_source_filter_doc_ids(
+                    rag, request.source_filter, param.doc_ids
+                ),
+            )
+
         try:
-            param = request.to_query_params(False)  # No streaming for data endpoint
             response = await rag.aquery_data(request.query, param=param)
 
             # aquery_data returns the new format with status, message, data, and metadata
             if isinstance(response, dict):
+                if request.chunk_type:
+                    _apply_chunk_type_filter(response.setdefault("data", {}), request.chunk_type)
                 return QueryDataResponse(**response)
             else:
                 # Handle unexpected response format

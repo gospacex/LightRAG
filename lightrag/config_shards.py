@@ -52,6 +52,7 @@ from __future__ import annotations
 import json
 import ntpath
 import os
+import re
 import stat
 import unicodedata
 from dataclasses import dataclass
@@ -66,7 +67,11 @@ from lightrag.namespace import (
     CONFIG_CLAIM_FILE_NAME,
     CONFIG_JSON_FILE_NAME,
 )
-from lightrag.utils import logger, validate_workspace
+from lightrag.utils import (
+    logger,
+    validate_workspace,
+    workspace_storage_dirname,
+)
 
 RESERVED_WORKSPACE_NAMES = frozenset(
     {
@@ -166,11 +171,14 @@ def validate_deployment_workspace(workspace: str, *, storages) -> str:
 
 def json_config_dir(working_dir: str, workspace: str) -> str:
     """The absolute directory holding ``workspace``'s JSON configuration
-    snapshot and its lifetime claim: ``WORKING_DIR/<workspace>``, or
-    ``WORKING_DIR`` for the empty workspace."""
+    snapshot and its lifetime claim: ``WORKING_DIR/<storage dir name>`` --
+    ``workspace_storage_dirname``'s spelling of the workspace, which is the
+    workspace itself for pure-ASCII names and a deterministic ASCII
+    directory for a name carrying Unicode -- or ``WORKING_DIR`` for the
+    empty workspace."""
     validate_config_workspace(workspace)
     root = os.path.abspath(working_dir)
-    return os.path.join(root, workspace) if workspace else root
+    return os.path.join(root, workspace_storage_dirname(workspace))
 
 
 def json_config_path(working_dir: str, workspace: str) -> str:
@@ -331,14 +339,46 @@ def physical_directory_aliases(working_dir: str, names) -> list[list[str]]:
     return sorted(groups)
 
 
+def _legal_display_name(name: str) -> bool:
+    """Whether ``name`` could be a workspace's own display name: Unicode
+    word characters only -- the charset ``validate_workspace_name`` admits,
+    which no directory spelling can fake (a derived directory such as
+    ``u_9f2c...`` contains hex digits and underscores, all word characters,
+    but is never a display name itself)."""
+    return re.fullmatch(r"\w+", name) is not None
+
+
+#: The shape of a ``workspace_storage_dirname`` derived directory:
+#: ``u_`` plus a 16-byte digest in hex. Only such a listed directory can
+#: name a workspace whose display name differs from its storage directory.
+_DERIVED_DIRNAME = re.compile(r"u_[0-9a-f]{32}")
+
+
 def _discovered_name(root: str, entry: os.DirEntry, listed: set[str]) -> str:
-    """The workspace a listed child directory holding a snapshot stands for:
-    its listed name, unless the snapshot's owner differs from it only in
-    Unicode normalization, is not listed itself, and resolves to this very
-    directory -- a decomposing filesystem (HFS+) listing the owner's
-    directory in another form. The owner's spelling is then kept as stored,
-    so discovery reports the name the anchor's members carry."""
+    """The workspace a listed child directory holding a snapshot stands for.
+
+    The snapshot's owner row is the authoritative display name when it
+    differs from the listed directory: a workspace whose name is not pure
+    ASCII keeps its data in ``workspace_storage_dirname``'s derived
+    directory (``u_`` plus a digest), so the directory name alone cannot
+    spell the workspace back. The owner's spelling is then kept as stored,
+    so discovery reports the name the anchor's members carry -- and a
+    decomposing filesystem (HFS+) listing the owner's directory in another
+    form keeps that owner too.
+    """
     name = entry.name
+    if _DERIVED_DIRNAME.fullmatch(name):
+        # A derived directory, so its listed name is a spelling of the
+        # storage directory, not the workspace's own name.
+        owner = _snapshot_owner(entry.path)
+        if (
+            owner is not None
+            and owner not in listed
+            and _legal_display_name(owner)
+            and _physical_id(os.path.join(root, owner)) == _physical_id(entry.path)
+        ):
+            return owner
+        return name
     if unicodedata.normalize("NFC", name) == unicodedata.normalize("NFD", name):
         return name  # Nothing normalization could change, e.g. pure ASCII.
     owner = _snapshot_owner(entry.path)

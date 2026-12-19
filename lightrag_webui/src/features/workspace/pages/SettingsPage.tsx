@@ -3,35 +3,54 @@ import { useTranslation } from 'react-i18next'
 import {
   KeyRoundIcon,
   Loader2Icon,
-  ServerCogIcon,
-  UserRoundIcon,
-  UsersIcon,
-  RefreshCwIcon,
+  PencilIcon,
+  PlugIcon,
   SaveIcon,
-  ZapIcon
+  ServerCogIcon,
+  UsersIcon,
+  XIcon
 } from 'lucide-react'
 import Button from '@/components/ui/Button'
+import Input from '@/components/ui/Input'
 import {
   getConfig,
   saveConfig,
-  resetConfig,
   testConnection,
-  getUsers,
-  createUser,
-  getPermissions,
-  updatePermissions,
-  type ConfigResponse,
-  type MemberResponse,
-  type PermissionsResponse
+  type ConfigGroup,
+  type ConnectionTestResponse
 } from '@/api/lightrag'
 
 type SettingsTab = 'llm' | 'members' | 'permissions'
 
-/** Module-level fetches so effects never call setState synchronously. */
-const fetchConfig = async (): Promise<ConfigResponse> => getConfig()
-const fetchUsers = async (): Promise<MemberResponse[]> => getUsers()
-const fetchPermissions = async (): Promise<PermissionsResponse> => getPermissions()
+/**
+ * The workspace entry's deployment configuration (GET /config). Null when the
+ * request fails. Module level so the effect below never reaches a setState
+ * synchronously (the react-hooks set-state-in-effect rule).
+ */
+const fetchConfig = async (): Promise<ConfigGroup[] | null> => {
+  try {
+    return (await getConfig()).groups
+  } catch (error) {
+    console.error('Failed to load the deployment configuration:', error)
+    return null
+  }
+}
 
+/**
+ * 设置 (W3): three sub-pages under one shell (the 案件 option tab was removed
+ * per owner's 2026-12-19 instruction; case management lives on the board's
+ * header switcher + 新建案件 button already).
+ *
+ * - LLM: the deployment's configuration (GET /config), read-only until the
+ *   operator presses 编辑. In edit mode the fields become inputs; 保存 writes
+ *   only the changed keys through POST /config/save (an atomic .env write,
+ *   no hot-reload), and 连接测试 probes the running instance's LLM and
+ *   Embedding bindings. Saving never claims the probe reflects unsaved or
+ *   not-yet-restarted values — the UI states the restart requirement.
+ * - Members / permissions: explicit read-only shells — the backend does not
+ *   model per-workspace membership or roles yet, so writing here would be a
+ *   fiction; the badge says so instead of a form that pretends to work.
+ */
 export default function SettingsPage() {
   const { t } = useTranslation()
   const [tab, setTab] = useState<SettingsTab>('llm')
@@ -66,186 +85,284 @@ export default function SettingsPage() {
 
       <div className="min-h-0 grow">
         {tab === 'llm' ? <LlmSettings /> : null}
-        {tab === 'members' ? <MembersSettings /> : null}
-        {tab === 'permissions' ? <PermissionsSettings /> : null}
+        {tab === 'members' ? <ReadOnlyShell icon={UsersIcon} /> : null}
+        {tab === 'permissions' ? <ReadOnlyShell icon={KeyRoundIcon} /> : null}
       </div>
     </div>
   )
 }
 
-/** LLM config: display (GET /config) + test + save (POST /config/save). */
+/** One probe result row inside the connectivity results panel. */
+function ProbeResult({
+  title,
+  result,
+  showDimensions
+}: {
+  title: string
+  result: ConnectionTestResponse['llm']
+  showDimensions?: boolean
+}) {
+  const { t } = useTranslation()
+  const label = result.connected
+    ? [t('board.settings.test.connected'), 'text-emerald-600 dark:text-emerald-400']
+    : [t('board.settings.test.notConnected'), 'text-destructive']
+
+  return (
+    <div className="flex flex-col gap-1 rounded-lg border border-border bg-secondary/40 p-3">
+      <div className="flex items-center gap-2">
+        <span className="text-sm font-medium">{title}</span>
+        <span
+          className={[
+            'rounded-full border px-2 py-0.5 text-xs',
+            result.connected
+              ? 'border-emerald-600/40 bg-emerald-600/10'
+              : 'border-destructive/40 bg-destructive/10'
+          ].join(' ')}
+          role="status"
+        >
+          {label}
+        </span>
+      </div>
+      <dl className="grid gap-x-6 gap-y-1 font-mono text-xs">
+        <div className="contents sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] sm:gap-2 sm:py-0.5">
+          <dt className="text-muted-foreground">{t('board.settings.test.model')}</dt>
+          <dd className="truncate">{result.model || '—'}</dd>
+        </div>
+        <div className="contents sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] sm:gap-2 sm:py-0.5">
+          <dt className="text-muted-foreground">{t('board.settings.test.latency')}</dt>
+          <dd>{result.connected ? `${result.latency_ms} ms` : '—'}</dd>
+        </div>
+        {showDimensions ? (
+          <div className="contents sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] sm:gap-2 sm:py-0.5">
+            <dt className="text-muted-foreground">{t('board.settings.test.dimensions')}</dt>
+            <dd>{result.dimensions ? `${result.dimensions}` : '—'}</dd>
+          </div>
+        ) : null}
+        {!result.connected && result.error ? (
+          <p className="text-destructive">{result.error}</p>
+        ) : null}
+      </dl>
+    </div>
+  )
+}
+
+/** The deployment's configuration: read-only by default, editable on demand. */
 function LlmSettings() {
   const { t } = useTranslation()
-  const [config, setConfig] = useState<ConfigResponse | null>(null)
-  const [editing, setEditing] = useState<Record<string, string>>({})
-  const [testing, setTesting] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [resetting, setResetting] = useState(false)
-  const [restartHint, setRestartHint] = useState<string | null>(null)
-  const [testResult, setTestResult] = useState<{ llm: Record<string, any>; embedding: Record<string, any> } | null>(null)
+  const [groups, setGroups] = useState<ConfigGroup[] | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [testFailed, setTestFailed] = useState(false)
+  const [probe, setProbe] = useState<ConnectionTestResponse | null>(null)
 
-  useEffect(() => {
-    let cancelled = false
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState<Record<string, string>>({})
+  const [saving, setSaving] = useState(false)
+  const [saveFailed, setSaveFailed] = useState(false)
+  const [saved, setSaved] = useState(false)
+
+  const load = useCallback((): void => {
     void fetchConfig()
-      .then((data) => {
-        if (cancelled) return
-        setConfig(data)
-        const edits: Record<string, string> = {}
-        data.groups.forEach((g) => g.fields.forEach((f) => { edits[f.key] = f.value }))
-        setEditing(edits)
-        setLoadFailed(false)
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          console.error('Failed to load config:', error)
+      .then((loaded) => {
+        if (loaded === null) {
           setLoadFailed(true)
+          return
         }
-      })
-    return () => { cancelled = true }
-  }, [])
-
-  const reload = useCallback((): void => {
-    void fetchConfig()
-      .then((data) => {
-        setConfig(data)
-        const edits: Record<string, string> = {}
-        data.groups.forEach((g) => g.fields.forEach((f) => { edits[f.key] = f.value }))
-        setEditing(edits)
+        setGroups(loaded)
         setLoadFailed(false)
       })
       .catch((error) => {
-        console.error('Failed to load config:', error)
+        console.error('Failed to load the configuration:', error)
         setLoadFailed(true)
       })
   }, [])
 
-  const handleTest = async () => {
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const runTest = useCallback(async (): Promise<void> => {
     setTesting(true)
+    setTestFailed(false)
     try {
-      const result = await testConnection()
-      setTestResult(result)
+      setProbe(await testConnection())
     } catch (error) {
-      console.error('Connection test failed:', error)
+      console.error('Failed to run the connectivity test:', error)
+      setTestFailed(true)
     } finally {
       setTesting(false)
     }
-  }
+  }, [])
 
-  const handleSave = async () => {
+  const startEdit = useCallback((): void => {
+    if (!groups) return
+    const next: Record<string, string> = {}
+    for (const group of groups) {
+      for (const field of group.fields) next[field.key] = field.value
+    }
+    setDraft(next)
+    setEditing(true)
+    setSaved(false)
+    setSaveFailed(false)
+  }, [groups])
+
+  const cancelEdit = useCallback((): void => {
+    setEditing(false)
+    setDraft({})
+    setSaveFailed(false)
+  }, [])
+
+  /** Only changed keys are written: /config/save merges into .env atomically
+   *  and never rewrites unrelated lines or comments. */
+  const saveEdit = useCallback(async (): Promise<void> => {
+    if (!groups) return
+    const original: Record<string, string> = {}
+    for (const group of groups) {
+      for (const field of group.fields) original[field.key] = field.value
+    }
+    const changed: Record<string, string> = {}
+    for (const [key, value] of Object.entries(draft)) {
+      if (value !== original[key]) changed[key] = value
+    }
+    if (Object.keys(changed).length === 0) {
+      cancelEdit()
+      return
+    }
     setSaving(true)
+    setSaveFailed(false)
     try {
-      const res = await saveConfig(editing)
-      if (res.restart_required) setRestartHint(res.message)
+      await saveConfig(changed)
+      cancelEdit()
+      setSaved(true)
+      load()
     } catch (error) {
-      console.error('Config save failed:', error)
+      console.error('Failed to save the configuration:', error)
+      setSaveFailed(true)
     } finally {
       setSaving(false)
     }
-  }
-
-  const handleReset = async () => {
-    setResetting(true)
-    try {
-      const res = await resetConfig()
-      // No hot-reload: show the restart hint and re-read .env-backed fields.
-      setRestartHint(res.message)
-      reload()
-    } catch (error) {
-      console.error('Config reset failed:', error)
-    } finally {
-      setResetting(false)
-    }
-  }
+  }, [groups, draft, cancelEdit, load])
 
   if (loadFailed) {
     return (
       <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
         <p className="text-sm text-destructive">{t('board.settings.llm.loadFailed')}</p>
-        <Button size="sm" variant="outline" onClick={reload}>
+        <Button size="sm" variant="outline" onClick={load}>
           {t('board.settings.llm.retry')}
         </Button>
       </div>
     )
   }
 
-  if (!config) {
+  if (!groups) {
     return (
       <div className="flex items-center justify-center py-10">
-        <Loader2Icon className="size-6 animate-spin text-muted-foreground" />
+        <Loader2Icon className="size-6 animate-spin text-muted-foreground" aria-hidden="true" />
       </div>
     )
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <p className="text-xs text-muted-foreground">{t('board.settings.llm.description')}</p>
-        <div className="flex gap-2">
-          <Button size="sm" variant="outline" onClick={() => void handleTest()} disabled={testing}>
-            {testing ? <Loader2Icon className="size-4 animate-spin" /> : <ZapIcon className="size-4" />}
-            {t('board.settings.llm.testConnection')}
-          </Button>
-          <Button size="sm" variant="outline" onClick={reload}>
-            <RefreshCwIcon className="size-4" />
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => void handleReset()} disabled={resetting}>
-            {resetting ? <Loader2Icon className="size-4 animate-spin" /> : <RefreshCwIcon className="size-4" />}
-            {t('board.settings.llm.reset')}
-          </Button>
-          <Button size="sm" onClick={() => void handleSave()} disabled={saving}>
-            {saving ? <Loader2Icon className="size-4 animate-spin" /> : <SaveIcon className="size-4" />}
-            {t('board.settings.llm.save')}
-          </Button>
+    <div className="flex flex-col gap-4 overflow-auto">
+      <div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+            {editing
+              ? t('board.settings.llm.editDescription')
+              : t('board.settings.llm.configDescription')}
+          </p>
+          <div className="flex shrink-0 items-center gap-2">
+            {editing ? (
+              <>
+                <Button size="sm" variant="outline" onClick={cancelEdit} disabled={saving}>
+                  <XIcon className="size-4" aria-hidden="true" />
+                  {t('board.settings.llm.cancel')}
+                </Button>
+                <Button size="sm" onClick={() => void saveEdit()} disabled={saving}>
+                  {saving ? (
+                    <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <SaveIcon className="size-4" aria-hidden="true" />
+                  )}
+                  {saving ? t('board.settings.llm.saving') : t('board.settings.llm.save')}
+                </Button>
+              </>
+            ) : (
+              <Button size="sm" variant="outline" onClick={startEdit}>
+                <PencilIcon className="size-4" aria-hidden="true" />
+                {t('board.settings.llm.edit')}
+              </Button>
+            )}
+            <Button size="sm" variant="outline" onClick={() => void runTest()} disabled={testing}>
+              {testing ? (
+                <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <PlugIcon className="size-4" aria-hidden="true" />
+              )}
+              {testing ? t('board.settings.test.testing') : t('board.settings.test.run')}
+            </Button>
+          </div>
         </div>
+        {saved ? (
+          <p className="text-xs text-emerald-600 dark:text-emerald-400" role="status">
+            {t('board.settings.llm.saved')}
+          </p>
+        ) : null}
+        {saveFailed ? (
+          <p className="text-xs text-destructive" role="alert">
+            {t('board.settings.llm.saveFailed')}
+          </p>
+        ) : null}
       </div>
 
-      {restartHint && (
-        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
-          {restartHint}
+      {probe ? (
+        <div className="flex flex-col gap-3">
+          {testFailed ? (
+            <p className="text-sm text-destructive" role="alert">
+              {t('board.settings.test.failed')}
+            </p>
+          ) : null}
+          <ProbeResult title={t('board.settings.test.llm')} result={probe.llm} />
+          <ProbeResult
+            title={t('board.settings.test.embedding')}
+            result={probe.embedding}
+            showDimensions
+          />
         </div>
-      )}
+      ) : testFailed ? (
+        <p className="text-sm text-destructive" role="alert">
+          {t('board.settings.test.failed')}
+        </p>
+      ) : null}
 
-      {testResult && (
-        <div className="rounded-lg border border-border bg-card p-3 text-sm">
-          <div className="flex items-center gap-2">
-            <span className="text-muted-foreground">LLM:</span>
-            <span className={testResult.llm.connected ? 'text-green-500' : 'text-destructive'}>
-              {testResult.llm.connected ? 'OK' : 'FAIL'}
-            </span>
-            {testResult.llm.connected && (
-              <span className="text-xs text-muted-foreground">
-                {testResult.llm.latency_ms}ms · {testResult.llm.model}
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-muted-foreground">Embedding:</span>
-            <span className={testResult.embedding.connected ? 'text-green-500' : 'text-destructive'}>
-              {testResult.embedding.connected ? 'OK' : 'FAIL'}
-            </span>
-            {testResult.embedding.connected && (
-              <span className="text-xs text-muted-foreground">
-                {testResult.embedding.latency_ms}ms · {testResult.embedding.model} · dim={testResult.embedding.dimensions}
-              </span>
-            )}
-          </div>
-        </div>
-      )}
-
-      {config.groups.map((group) => (
-        <div key={group.group} className="rounded-xl border border-border bg-card p-3">
-          <h3 className="mb-2 text-sm font-medium capitalize">{group.group}</h3>
+      {groups.map((group) => (
+        <div key={group.group} className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
+          <p className="text-sm font-medium">{t(`board.settings.groups.${group.group}`)}</p>
           <dl className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
             {group.fields.map((field) => (
-              <div key={field.key} className="contents sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] sm:gap-2 sm:py-1">
-                <dt className="text-sm text-muted-foreground">{field.key}</dt>
-                <dd className="min-w-0">
-                  <input
-                    className="w-full rounded border border-border bg-background px-2 py-1 font-mono text-sm"
-                    value={editing[field.key] ?? ''}
-                    onChange={(e) => setEditing({ ...editing, [field.key]: e.target.value })}
-                  />
+              <div
+                key={field.key}
+                className="contents sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1.4fr)] sm:gap-2 sm:py-1"
+              >
+                <dt className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={field.key}>
+                  {field.key}
+                </dt>
+                {editing ? (
+                  <dd className="min-w-0">
+                    <Input
+                      aria-label={field.key}
+                      value={draft[field.key] ?? ''}
+                      onChange={(e) =>
+                        setDraft((prev) => ({ ...prev, [field.key]: e.target.value }))
+                      }
+                      className="h-7 font-mono text-xs"
+                    />
+                  </dd>
+                ) : (
+                  <dd className="min-w-0 truncate font-mono text-xs">{field.value || '—'}</dd>
+                )}
+                <dd className="min-w-0 truncate font-mono text-[10px] text-muted-foreground/70">
+                  {t('board.settings.llm.default')}: {field.default || '—'}
                 </dd>
               </div>
             ))}
@@ -256,215 +373,21 @@ function LlmSettings() {
   )
 }
 
-/** Members: user CRUD (GET/POST /users). */
-function MembersSettings() {
+/** Members / permissions shells: no backend model yet, so the page says so. */
+function ReadOnlyShell({ icon: Icon }: { icon: typeof UsersIcon }) {
   const { t } = useTranslation()
-  const [members, setMembers] = useState<MemberResponse[]>([])
-  const [loading, setLoading] = useState(true)
-  const [newName, setNewName] = useState('')
-  const [newEmail, setNewEmail] = useState('')
-  const [newRole, setNewRole] = useState('主办律师')
-
-  useEffect(() => {
-    let cancelled = false
-    void fetchUsers()
-      .then((data) => { if (!cancelled) setMembers(data) })
-      .catch((error) => { if (!cancelled) console.error('Failed to load members:', error) })
-      .finally(() => { if (!cancelled) setLoading(false) })
-    return () => { cancelled = true }
-  }, [])
-
-  const reload = useCallback((): void => {
-    setLoading(true)
-    void fetchUsers()
-      .then((data) => setMembers(data))
-      .catch((error) => console.error('Failed to load members:', error))
-      .finally(() => setLoading(false))
-  }, [])
-
-  const handleCreate = async () => {
-    if (!newName.trim() || !newEmail.trim()) return
-    try {
-      await createUser({ name: newName.trim(), email: newEmail.trim(), role: newRole })
-      setNewName('')
-      setNewEmail('')
-      await reload()
-    } catch (error) {
-      console.error('Failed to create member:', error)
-    }
-  }
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-10">
-        <Loader2Icon className="size-6 animate-spin text-muted-foreground" />
-      </div>
-    )
-  }
-
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <p className="text-xs text-muted-foreground">{t('board.settings.members.description')}</p>
-        <Button size="sm" variant="outline" onClick={reload}>
-          <RefreshCwIcon className="size-4" />
-        </Button>
-      </div>
-
-      <div className="flex gap-2 rounded-xl border border-border bg-card p-3">
-        <input
-          className="flex-1 rounded border border-border bg-background px-2 py-1 text-sm"
-          placeholder={t('board.settings.members.name')}
-          value={newName}
-          onChange={(e) => setNewName(e.target.value)}
-        />
-        <input
-          className="flex-1 rounded border border-border bg-background px-2 py-1 text-sm"
-          placeholder={t('board.settings.members.email')}
-          value={newEmail}
-          onChange={(e) => setNewEmail(e.target.value)}
-        />
-        <select
-          className="rounded border border-border bg-background px-2 py-1 text-sm"
-          value={newRole}
-          onChange={(e) => setNewRole(e.target.value)}
+    <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
+      <Icon className="size-8 text-muted-foreground/40" aria-hidden="true" />
+      <div className="flex items-center gap-2">
+        <span
+          className="rounded-full border border-border bg-secondary px-2 py-0.5 text-xs text-muted-foreground"
+          role="status"
         >
-          <option value="管理员">管理员</option>
-          <option value="主办律师">主办律师</option>
-          <option value="协办律师">协办律师</option>
-        </select>
-        <Button size="sm" onClick={() => void handleCreate()}>{t('board.settings.members.add')}</Button>
+          {t('board.settings.readOnly')}
+        </span>
       </div>
-
-      <div className="rounded-xl border border-border bg-card p-3">
-        {members.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t('board.settings.members.empty')}</p>
-        ) : (
-          <div className="space-y-2">
-            {members.map((m) => (
-              <div key={m.id} className="flex items-center gap-3 text-sm">
-                <UserRoundIcon className="size-4 text-muted-foreground" />
-                <span className="font-medium">{m.name}</span>
-                <span className="text-muted-foreground">{m.email}</span>
-                <span className="rounded-full bg-muted px-2 py-0.5 text-xs">{m.role}</span>
-                <span className="text-xs text-muted-foreground">{m.assigned_cases.length} cases</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-/** Permissions: role × feature matrix (GET/PUT /permissions). */
-function PermissionsSettings() {
-  const { t } = useTranslation()
-  const [perms, setPerms] = useState<PermissionsResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-
-  useEffect(() => {
-    let cancelled = false
-    void fetchPermissions()
-      .then((data) => { if (!cancelled) setPerms(data) })
-      .catch((error) => { if (!cancelled) console.error('Failed to load permissions:', error) })
-      .finally(() => { if (!cancelled) setLoading(false) })
-    return () => { cancelled = true }
-  }, [])
-
-  const reload = useCallback((): void => {
-    setLoading(true)
-    void fetchPermissions()
-      .then((data) => setPerms(data))
-      .catch((error) => console.error('Failed to load permissions:', error))
-      .finally(() => setLoading(false))
-  }, [])
-
-  const handleSave = async () => {
-    if (!perms) return
-    setSaving(true)
-    try {
-      await updatePermissions(perms.permissions)
-    } catch (error) {
-      console.error('Failed to save permissions:', error)
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const toggle = (role: string, feature: string) => {
-    if (!perms) return
-    const newPerms = {
-      ...perms.permissions,
-      [role]: { ...perms.permissions[role], [feature]: !perms.permissions[role][feature] }
-    }
-    setPerms({ ...perms, permissions: newPerms })
-  }
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-10">
-        <Loader2Icon className="size-6 animate-spin text-muted-foreground" />
-      </div>
-    )
-  }
-
-  if (!perms) {
-    return (
-      <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
-        <p className="text-sm text-destructive">{t('board.settings.permissions.loadFailed')}</p>
-        <Button size="sm" variant="outline" onClick={reload}>
-          {t('board.settings.llm.retry')}
-        </Button>
-      </div>
-    )
-  }
-
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <p className="text-xs text-muted-foreground">{t('board.settings.permissions.description')}</p>
-        <div className="flex gap-2">
-          <Button size="sm" variant="outline" onClick={reload}>
-            <RefreshCwIcon className="size-4" />
-          </Button>
-          <Button size="sm" onClick={() => void handleSave()} disabled={saving}>
-            {saving ? <Loader2Icon className="size-4 animate-spin" /> : <SaveIcon className="size-4" />}
-            {t('board.settings.llm.save')}
-          </Button>
-        </div>
-      </div>
-
-      <div className="overflow-x-auto rounded-xl border border-border bg-card p-3">
-        <table className="w-full text-sm">
-          <thead>
-            <tr>
-              <th className="text-left text-muted-foreground">{t('board.settings.permissions.role')}</th>
-              {perms.features.map((f) => (
-                <th key={f} className="text-center text-xs text-muted-foreground">{f}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {perms.roles.map((role) => (
-              <tr key={role} className="border-t border-border">
-                <td className="py-2 font-medium">{role}</td>
-                {perms.features.map((feature) => (
-                  <td key={feature} className="text-center">
-                    <input
-                      type="checkbox"
-                      checked={perms.permissions[role][feature]}
-                      onChange={() => toggle(role, feature)}
-                      className="size-4"
-                    />
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <p className="text-sm text-muted-foreground">{t('board.settings.readOnlyDescription')}</p>
     </div>
   )
 }

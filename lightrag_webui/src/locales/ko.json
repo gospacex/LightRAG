@@ -562,51 +562,49 @@
   "board": {
     "nav": {
       "board": "Board",
-      "source": "Source",
+      "source": "Evidence",
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "Analysis",
-      "search": "Search",
-      "settings": "Settings"
+      "settings": "Settings",
+      "search": "Search"
     },
     "currentCase": "Current case",
     "shell": {
       "signedIn": "Signed in",
-      "nav": "Board navigation"
+      "nav": "Board navigation",
+      "switchCase": "Switch case",
+      "defaultCase": "Default case"
     },
     "title": {
       "board": "Case board",
-      "source": "Source materials",
+      "source": "증거",
       "graph": "Graph",
       "ontology": "Ontology",
-      "analysis": "Case analysis",
-      "search": "Search",
-      "settings": "Settings"
+      "analysis": "사건 분석",
+      "settings": "Settings",
+      "search": "Search"
     },
     "subtitle": {
       "board": "Every case, placed in the lane its material status puts it in",
-      "source": "A case's material list and processing status",
+      "source": "현재 사건의 증거 자료실 및 처리 상태",
       "graph": "Entities and relations — visual, editable",
       "ontology": "The case's concept system and entity types",
-      "analysis": "One case's materials, data and Q&A",
-      "search": "Ask the case's knowledge base",
-      "settings": "LLM, cases and access configuration"
+      "analysis": "사건 지식 베이스에 질의 — 이벤트 연쇄 및 증거 출처 필터 포함",
+      "settings": "LLM, cases and access configuration",
+      "search": "Search case material and the knowledge graph"
     },
     "module": {
       "comingSoon": "This module lands in a later wave"
     },
     "moduleDesc": {
-      "source": "A case's source materials: preview, download or delete each material, with RAW / markdown / OKF data tabs showing the original, converted and generated forms.",
+      "source": "증거: 업로드, 변환 통계, 각 자료의 RAW / markdown / OKF 파생 보기.",
       "graph": "The case's graph: entity and relation visualization. Edit entity properties, merge nodes and create relations — every change writes into the current case.",
       "ontology": "The case's concept system: a concept tree aggregated by entity type, atomic concepts and similar-concept alignment.",
-      "analysis": "Case analysis: a case's material cards, data tabs (raw / markdown / okf) and the ask-the-case chat.",
+      "analysis": "사건 분석: 이벤트 연쇄 및 증거 출처 필터가 포함된 대화형 질의 보기.",
       "settings": "Settings: LLM configuration and case (workspace) management; members and permissions are read-only views until the backend models them."
     },
     "kanban": {
-      "statTotal": "Total cases",
-      "allCases": "All cases",
-      "uploadedProgress": "Uploaded {{count}}/{{total}}",
-      "deadline": "Due",
       "lanePending": "Pending",
       "laneInvestigating": "Investigating",
       "laneTrial": "Under review",
@@ -628,7 +626,12 @@
       "clearConfirmTitle": "모든 자료를 삭제하시겠습니까?",
       "clearConfirmDesc": "{case}의 모든 자료가 삭제됩니다. 취소할 수 없습니다.",
       "cancel": "취소",
-      "confirmClear": "모든 자료 삭제"
+      "confirmClear": "모든 자료 삭제",
+      "statTotal": "Total cases",
+      "allCases": "All cases",
+      "uploadedProgress": "Uploaded {{count}}/{{total}}",
+      "deadline": "Due",
+      "moveTo": "Move to"
     },
     "documents": {
       "loadFailed": "Failed to load the materials",
@@ -650,21 +653,10 @@
       "preview": "Preview",
       "download": "Download",
       "delete": "Delete",
-      "deleteConfirm": "Delete this material? Its graph contributions are removed with it."
-    },
-    "analysis": {
-      "tabs": {
-        "raw": "RAW",
-        "markdown": "Markdown",
-        "okf": "OKF"
-      },
-      "download": "Download",
-      "loadFailed": "Failed to load the material content",
-      "selectCase": "Select the current case on the left first.",
-      "selectMaterial": "Select a material to read its content.",
-      "okfPlaceholder": "OKF export lands with the W5 backend endpoints; the tab contract is in place.",
-      "chatPlaceholder": "Ask the case's knowledge base — this chat panel lands in W5.",
-      "okfPending": "OKF export is pending the backend endpoints; the tab contract is in place."
+      "deleteConfirm": "Delete this material? Its graph contributions are removed with it.",
+      "prevPage": "이전",
+      "nextPage": "다음",
+      "page": "{{page}} / {{total}}"
     },
     "graph": {
       "createRelation": {
@@ -702,46 +694,168 @@
       "retry": "Retry",
       "empty": "No entity types yet. Upload materials to start building this case's concept system.",
       "nodeCount": "{{count}} nodes",
-      "readOnly": "Read-only — browsing and inspection; edits happen on the graph page."
+      "readOnly": "Read-only — browsing and inspection; edits happen on the graph page.",
+      "classTree": "개념 분류 트리",
+      "sourceExtracted": "AI 추출",
+      "sourceAggregated": "레이블 집계",
+      "entitiesWithClass": "{{count}}개체가 유형 레이블 보유",
+      "totalEntities": "총 {{count}}개체",
+      "loading": "분류 트리 로드 중…",
+      "pollFailed": "추출 폴링 실패 — 재시도 가능.",
+      "extracting": "추출 중…",
+      "extract": "AI로 추출",
+      "export": "온톨로지 내보내기",
+      "alignments": "개념 정렬",
+      "conceptA": "개념 A",
+      "conceptB": "개념 B",
+      "addAlignment": "정렬 등록",
+      "createFailed": "정렬 등록 실패(이미 존재할 수 있음).",
+      "created": "정렬이 등록되었습니다.",
+      "emptyAlignments": "아직 정렬이 없습니다 — 그래프 구축 후 AI 추출 또는 수동으로 매핑을 등록하세요.",
+      "concepts": "원자 개념",
+      "conceptNamePlaceholder": "새 개념 이름",
+      "add": "추가",
+      "addFailed": "추가 실패(중복일 수 있음).",
+      "added": "개념이 추가되었습니다.",
+      "emptyConcepts": "아직 원자 개념이 없습니다 — AI 추출 또는 수동 추가.",
+      "graphTitle": "사건 그래프(읽기 전욜)"
     },
     "settings": {
       "tabs": {
         "llm": "LLM",
-        "cases": "Cases",
         "members": "Members",
         "permissions": "Permissions"
       },
       "llm": {
         "loadFailed": "Failed to load the LLM configuration",
         "retry": "Retry",
-        "description": "The model configuration this server is running. Read from health — the WebUI never writes it.",
-        "llmBinding": "LLM binding",
-        "llmHost": "LLM host",
-        "llmModel": "LLM model",
-        "embeddingBinding": "Embedding binding",
-        "embeddingModel": "Embedding model",
-        "kvStorage": "KV storage",
-        "graphStorage": "Graph storage",
-        "vectorStorage": "Vector storage",
-        "customized": "Whether the UI is customized",
-        "brandTitle": "Brand title",
-        "brandDescription": "Brand description",
-        "logoUrl": "Brand logo URL",
-        "locale": "Effective locale",
-        "requestedLocale": "Requested locale",
-        "direction": "Text direction"
-      },
-      "cases": {
-        "create": "Create case",
-        "nameRequired": "Enter a case name first",
-        "nameInvalid": "Case names allow only letters, digits and underscores",
-        "namePlaceholder": "Case name",
-        "empty": "No cases yet. Create the first one above.",
-        "documents": "{{count}} materials",
-        "refreshList": "Refresh list"
+        "configDescription": "배포 설정(읽기 전용): 필드는 .env 키와 일치하며 값은 현재 .env 값입니다.",
+        "default": "기본값",
+        "edit": "Edit",
+        "cancel": "Cancel",
+        "save": "Save",
+        "saving": "Saving…",
+        "saved": "Saved to .env; restart the server to apply. The connectivity test probes the running instance.",
+        "saveFailed": "Save failed; the original .env is unchanged.",
+        "editDescription": "Edit .env keys; a restart applies saved values. The connectivity test probes the running instance."
       },
       "readOnly": "Read-only",
-      "readOnlyDescription": "The backend does not model per-case members or permissions yet, so this page only reports what exists."
+      "readOnlyDescription": "The backend does not model per-case members or permissions yet, so this page only reports what exists.",
+      "groups": {
+        "embedding": "임베딩 설정",
+        "llm": "LLM 설정",
+        "advanced": "고급 검색 및 스토리지"
+      },
+      "test": {
+        "run": "연결 테스트",
+        "testing": "테스트 중…",
+        "connected": "연결됨",
+        "notConnected": "연결 안 됨",
+        "model": "모델",
+        "latency": "지연",
+        "dimensions": "차원",
+        "failed": "연결 테스트 요청 실패.",
+        "llm": "LLM",
+        "embedding": "임베딩"
+      }
+    },
+    "source": {
+      "tabs": {
+        "raw": "원문",
+        "markdown": "Markdown",
+        "okf": "OKF",
+        "cleaning": "AI 클리닝"
+      },
+      "statTotal": "자료 총수",
+      "statMarkdown": "Markdown 변환됨",
+      "statOkf": "OKF 준비",
+      "statStorage": "문서 사용량",
+      "statStorageUnit": "—",
+      "upload": "증거 업로드",
+      "uploading": "업로드 중…",
+      "uploaded": "{{count}}개 파일 업로드 완료",
+      "uploadDescription": "자료 파일을 끌어오거나 선택하세요. 일괄 업로드는 하나씩 제출됩니다.",
+      "edit": "편집",
+      "done": "완료",
+      "editHint": "편집 내용은 아직 저장할 수 없습니다 — PUT 엔드포인트가 백엔드(python-3)를 기다리고 있습니다.",
+      "loadFailed": "자료 내용 로드 실패",
+      "okfFailed": "OKF 요약 로드 실패",
+      "okfReady": "OKF 준비",
+      "entities": "{{count}} 개체",
+      "relations": "{{count}} 관계",
+      "chunks": "{{count}} 지식 청크",
+      "confidence": "신뢰도",
+      "cleaningFailed": "변환 통계 로드 실패",
+      "cleaningDescription": "이 사건의 자료 {{total}}개, 그중 {{converted}}개가 Markdown으로 변환되었습니다.",
+      "currentDocument": "현재 자료: 상태 {{status}}, 지식 청크 {{count}}개.",
+      "loading": "로딩 중…",
+      "yes": "예",
+      "no": "아니오",
+      "stages": {
+        "raw": "Source evidence",
+        "cleaning": "Cleaning",
+        "okf": "OKF"
+      },
+      "stageHint": {
+        "raw": "Original evidence files - read-only, cannot be edited",
+        "cleaning": "Converted to Markdown - click an .md file to edit (data cleaning)",
+        "okf": "OKF artifacts converted from Markdown - read-only"
+      },
+      "empty": {
+        "raw": "No original evidence files. Upload evidence to start.",
+        "cleaning": "No Markdown files yet. Files appear here after conversion.",
+        "okf": "No OKF artifacts yet. Files appear here after OKF conversion."
+      },
+      "listTitle": "Evidence files",
+      "columnName": "File",
+      "columnStatus": "Status",
+      "columnUpdated": "Updated",
+      "columnSize": "Length",
+      "columnAction": "Action",
+      "readOnly": "Read-only",
+      "editMarkdown": "Edit .md",
+      "viewOkf": "View OKF",
+      "mdEditorTitle": "Edit Markdown (data cleaning)",
+      "editingHint": "Changes are written back to this case's Markdown content on save.",
+      "save": "Save",
+      "cancel": "Cancel",
+      "saved": "Cleaning changes saved",
+      "saveFailed": "Failed to save changes",
+      "conflict": "Content changed elsewhere; reload before editing again",
+      "unsaved": "Unsaved changes",
+      "okfSummaryTitle": "OKF summary",
+      "okfLoading": "Loading OKF summary…",
+      "discard": "Discard changes"
+    },
+    "analysis": {
+      "selectCase": "Select the current case on the left first.",
+      "timeline": "이벤트 연쇄",
+      "extracting": "추출 중…",
+      "extractTimeline": "이벤트 연쇄 추출",
+      "timelineFailed": "이벤트 연쇄 추출 실패 — ",
+      "timelineEmpty": "\"이벤트 연쇄 추출\"을 클릭하여 이 사건의 타임라인을 생성합니다.",
+      "caseLabel": "사건",
+      "provenance": "증거 출처",
+      "chunkTypes": "청크 유형",
+      "prompt": "분석 프롬프트",
+      "promptPlaceholder": "선택: 사건 분석 역할 프롬프트를 모든 질의에 첨부합니다…",
+      "provenanceFilters": {
+        "all": "전체",
+        "raw": "원본",
+        "markdown": "Markdown",
+        "okf": "OKF"
+      }
+    },
+    "search": {
+      "all": "All",
+      "chunk": "Chunk",
+      "docId": "Document ID",
+      "docIdPlaceholder": "Enter document ID",
+      "elementType": "Element type",
+      "entity": "Entity",
+      "relation": "Relation",
+      "source": "Source",
+      "traceability": "Traceability"
     }
   }
 }

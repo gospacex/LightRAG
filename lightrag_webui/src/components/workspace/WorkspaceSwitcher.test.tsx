@@ -3,7 +3,7 @@ import { cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { renderWithProviders } from '@/test/render'
-import WorkspaceSwitcher from './WorkspaceSwitcher'
+import WorkspaceSwitcher, { filterSwitchableWorkspaces } from './WorkspaceSwitcher'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useIdentityEpochStore } from '@/lib/loginIdentity'
 import * as apiModule from '@/api/lightrag'
@@ -134,5 +134,34 @@ describe('WorkspaceSwitcher create dialog', () => {
     await waitFor(() => {
       expect(useWorkspaceStore.getState().workspace).toBe('ok_ws')
     })
+  })
+})
+
+describe('switch-only case switcher (top bar)', () => {
+  test('hides the create-case action and never mounts the create dialog', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(
+      <WorkspaceSwitcher switchOnly trigger={<button type="button">Switch case</button>} />
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Switch case' }))
+    expect(screen.queryByRole('button', { name: 'Create workspace' })).toBeNull()
+    // Radix Popover.Content itself has role=dialog; assert the create FORM
+    // is absent instead of asserting no dialog at all.
+    expect(screen.queryByLabelText('Workspace name')).toBeNull()
+  })
+
+  test('excludes archived cases from the switch list', () => {
+    const cases = [
+      { workspace: '', documents: 0, pipeline_busy: false },
+      { workspace: 'open-case', documents: 0, pipeline_busy: false },
+      { workspace: 'archived-case', documents: 0, pipeline_busy: false }
+    ]
+    expect(
+      filterSwitchableWorkspaces(cases, new Set(['archived-case'])).map((c) => c.workspace)
+    ).toEqual(['', 'open-case'])
+    expect(filterSwitchableWorkspaces(cases).map((c) => c.workspace)).toEqual([
+      '', 'open-case', 'archived-case'
+    ])
   })
 })

@@ -24,7 +24,6 @@ const KanbanPage = lazy(() => import('@/features/workspace/pages/KanbanPage'))
 const SourcePage = lazy(() => import('@/features/workspace/pages/SourcePage'))
 const GraphPage = lazy(() => import('@/features/workspace/pages/GraphPage'))
 const OntologyPage = lazy(() => import('@/features/workspace/pages/OntologyPage'))
-const AnalysisPage = lazy(() => import('@/features/workspace/pages/AnalysisPage'))
 const SearchPage = lazy(() => import('@/features/workspace/pages/SearchPage'))
 const SettingsPage = lazy(() => import('@/features/workspace/pages/SettingsPage'))
 
@@ -35,7 +34,7 @@ const SettingsPage = lazy(() => import('@/features/workspace/pages/SettingsPage'
  *
  *   #/welcome  public welcome page; the unauthenticated default
  *   #/login    login page; on success navigate('/') lands back in THIS entry
- *   #/         the protected query page
+ *   #/         the protected board shell (看板)
  *
  * Unknown hash routes fall back to this entry's own default page — never a
  * cross-entry jump.
@@ -78,9 +77,13 @@ const WorkspaceAppContent = () => {
         <Route path="source" element={<SourcePage />} />
         <Route path="graph" element={<GraphPage />} />
         <Route path="ontology" element={<OntologyPage />} />
-        <Route path="analysis" element={<AnalysisPage />} />
-        <Route path="analysis/:case" element={<AnalysisPage />} />
-        <Route path="search" element={<SearchPage />} />
+        {/* 分析: the former 检索 module (query + provenance filters) under the
+            original case-analysis name/path. :case keeps kanban card deep
+            links landing inside this entry instead of the welcome page. */}
+        <Route path="analysis" element={<SearchPage />} />
+        <Route path="analysis/:case" element={<SearchPage />} />
+        {/* Old 检索 bookmarks stay usable. */}
+        <Route path="search" element={<Navigate to="/analysis" replace />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>
       {/* Unknown hash → this entry's own default page. */}

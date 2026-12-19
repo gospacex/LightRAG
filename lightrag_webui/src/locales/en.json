@@ -562,51 +562,49 @@
   "board": {
     "nav": {
       "board": "Board",
-      "source": "Source",
+      "source": "Evidence",
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "Analysis",
-      "search": "Search",
-      "settings": "Settings"
+      "settings": "Settings",
+      "search": "Search"
     },
     "currentCase": "Current case",
     "shell": {
       "signedIn": "Signed in",
-      "nav": "Board navigation"
+      "nav": "Board navigation",
+      "switchCase": "Switch case",
+      "defaultCase": "Default case"
     },
     "title": {
       "board": "Board",
-      "source": "Source materials",
+      "source": "Evidence",
       "graph": "Graph",
       "ontology": "Ontology",
-      "analysis": "Case analysis",
-      "search": "Search",
-      "settings": "Settings"
+      "analysis": "Case Analysis",
+      "settings": "Settings",
+      "search": "Search"
     },
     "subtitle": {
       "board": "Cases grouped by status; click a card to open the case detail",
-      "source": "A case's material list and processing status",
+      "source": "The current case's evidence library and processing state",
       "graph": "Entities and relations — visual, editable",
       "ontology": "The case's concept system and entity types",
-      "analysis": "One case's materials, data and Q&A",
-      "search": "Ask the case's knowledge base",
-      "settings": "LLM, cases and access configuration"
+      "analysis": "Ask the case knowledge base, with the event-timeline rail and evidence provenance filters",
+      "settings": "LLM, cases and access configuration",
+      "search": "Search case material and the knowledge graph"
     },
     "module": {
       "comingSoon": "This module lands in a later wave"
     },
     "moduleDesc": {
-      "source": "A case's source materials: preview, download or delete each material, with RAW / markdown / OKF data tabs showing the original, converted and generated forms.",
+      "source": "Evidence: upload materials, watch conversion stats, and browse each material's RAW / markdown / OKF derived views.",
       "graph": "The case's graph: entity and relation visualization. Edit entity properties, merge nodes and create relations — every change writes into the current case.",
       "ontology": "The case's concept system: a concept tree aggregated by entity type, atomic concepts and similar-concept alignment.",
-      "analysis": "Case analysis: a case's material cards, data tabs (raw / markdown / okf) and the ask-the-case chat.",
+      "analysis": "Case analysis: the case-chat /query view with the event-timeline rail and evidence provenance filters (source / chunk type).",
       "settings": "Settings: LLM configuration and case (workspace) management; members and permissions are read-only views until the backend models them."
     },
     "kanban": {
-      "statTotal": "Total cases",
-      "allCases": "All cases",
-      "uploadedProgress": "Uploaded {{count}}/{{total}}",
-      "deadline": "Due",
       "lanePending": "Pending",
       "laneInvestigating": "Investigating",
       "laneTrial": "Under review",
@@ -628,7 +626,12 @@
       "clearConfirmTitle": "Clear all materials?",
       "clearConfirmDesc": "This removes all materials from {case}. This cannot be undone.",
       "cancel": "Cancel",
-      "confirmClear": "Clear all materials"
+      "confirmClear": "Clear all materials",
+      "statTotal": "Total cases",
+      "allCases": "All cases",
+      "uploadedProgress": "Uploaded {{count}}/{{total}}",
+      "deadline": "Due",
+      "moveTo": "Move to"
     },
     "documents": {
       "loadFailed": "Failed to load the materials",
@@ -650,49 +653,10 @@
       "preview": "Preview",
       "download": "Download",
       "delete": "Delete",
-      "deleteConfirm": "Delete this material? Its graph contributions are removed with it."
-    },
-    "analysis": {
-      "tabs": {
-        "raw": "RAW",
-        "markdown": "Markdown",
-        "okf": "OKF"
-      },
-      "download": "Download",
-      "loadFailed": "Failed to load the material content",
-      "selectCase": "Select the current case on the left first.",
-      "selectMaterial": "Select a material to read its content.",
-      "okfPlaceholder": "OKF export lands with the W5 backend endpoints; the tab contract is in place.",
-      "chatPlaceholder": "Ask the case's knowledge base…",
-      "chatTitle": "Analysis chat",
-      "okfPending": "OKF export is pending the backend endpoints; the tab contract is in place.",
-      "prompts": {
-        "crossExam": "Build cross-exam outline",
-        "fundFlow": "Analyze fund flows",
-        "similarCases": "Find similar cases"
-      },
-      "entityCount": "Case entities",
-      "uploadedCount": "Uploaded materials",
-      "aiRatio": "AI analysis",
-      "graphCoverage": "Graph entities"
-    },
-    "source": {
-      "docIdPlaceholder": "Document ID (AI operation target)",
-      "aiClean": "AI clean",
-      "aiGenerateOkf": "AI generate OKF",
-      "cleanResult": "AI clean done: {{fixes}} fixes, {{dataPoints}} data points",
-      "okfStarted": "OKF generation started; the derived view updates when complete"
-    },
-    "search": {
-      "source": "Source",
-      "docId": "Document ID",
-      "docIdPlaceholder": "document ID (optional)",
-      "elementType": "Type",
-      "all": "All",
-      "entity": "Entity",
-      "relation": "Relation",
-      "chunk": "Chunk",
-      "traceability": "Traceability"
+      "deleteConfirm": "Delete this material? Its graph contributions are removed with it.",
+      "prevPage": "Prev",
+      "nextPage": "Next",
+      "page": "{{page}} / {{total}}"
     },
     "graph": {
       "createRelation": {
@@ -709,38 +673,16 @@
       "descriptionLabel": "Description",
       "keywordsLabel": "Keywords",
       "keywordsPlaceholder": "Comma-separated, e.g. owns, founded",
+      "validation": {
+        "entityRequired": "Enter both source and target entities",
+        "mergeRequired": "Enter at least one entity to merge and the merge target"
+      },
       "mergeSources": "Entities to merge (comma separated)",
       "mergeSourcesPlaceholder": "e.g. Musk, Elon Msk",
       "mergeTarget": "Merge target",
       "mergeResult": "Merged into \"{{merged}}\"; deleted: {{deleted}}; relations transferred: {{transferred}}",
       "mergeNext": "Next",
-      "mergeConfirm": "Confirm merge (irreversible)",
-      "createEntity": {
-        "title": "Add entity",
-        "description": "Create a new entity node, optionally with a description and type."
-      },
-      "editEntity": {
-        "title": "Edit entity",
-        "description": "Update an entity's attributes (such as description) by name."
-      },
-      "deleteEntity": {
-        "title": "Delete entity",
-        "description": "Delete an entity and all its relationships. This cannot be undone.",
-        "confirm": "Confirm delete"
-      },
-      "assistant": {
-        "title": "AI Graph Assistant",
-        "hint": "Describe an operation in plain language, e.g. merge A and B, edit entity X, query subgraph Y.",
-        "placeholder": "Describe your operation…",
-        "quickMerge": "Merge entities",
-        "quickQuery": "Query subgraph"
-      },
-      "entityTypeLabel": "Entity type",
-      "validation": {
-        "entityRequired": "Enter both source and target entities",
-        "mergeRequired": "Enter at least one entity to merge and the merge target",
-        "entityNameRequired": "Enter the entity name"
-      }
+      "mergeConfirm": "Confirm merge (irreversible)"
     },
     "ontology": {
       "searchPlaceholder": "Filter entity types",
@@ -753,51 +695,167 @@
       "empty": "No entity types yet. Upload materials to start building this case's concept system.",
       "nodeCount": "{{count}} nodes",
       "readOnly": "Read-only — browsing and inspection; edits happen on the graph page.",
-      "coverage": {
-        "concepts": "Atomic concepts",
-        "alignments": "Concept alignments",
-        "rate": "Class coverage"
-      }
+      "classTree": "Class tree",
+      "sourceExtracted": "AI-extracted",
+      "sourceAggregated": "Label-aggregated",
+      "entitiesWithClass": "{{count}} entities with class labels",
+      "totalEntities": "{{count}} entities in total",
+      "loading": "Loading the class tree…",
+      "pollFailed": "Extraction poll failed — retryable.",
+      "extracting": "Extracting…",
+      "extract": "Extract with AI",
+      "export": "Export ontology",
+      "alignments": "Concept alignments",
+      "conceptA": "Concept A",
+      "conceptB": "Concept B",
+      "addAlignment": "Align",
+      "createFailed": "Failed to create the alignment (it may already exist).",
+      "created": "Alignment created.",
+      "emptyAlignments": "No alignments yet — build them with AI once the case graph exists, or add manually.",
+      "concepts": "Atomic concepts",
+      "conceptNamePlaceholder": "New concept name",
+      "add": "Add",
+      "addFailed": "Failed to add the concept (it may already exist).",
+      "added": "Concept added.",
+      "emptyConcepts": "No atomic concepts yet — induce them or add manually.",
+      "graphTitle": "Case graph (read-only browsing)"
     },
     "settings": {
       "tabs": {
         "llm": "LLM",
-        "cases": "Cases",
         "members": "Members",
         "permissions": "Permissions"
       },
       "llm": {
         "loadFailed": "Failed to load the LLM configuration",
         "retry": "Retry",
-        "description": "The model configuration this server is running. Read from health — the WebUI never writes it.",
-        "reset": "Reset to defaults",
-        "llmBinding": "LLM binding",
-        "llmHost": "LLM host",
-        "llmModel": "LLM model",
-        "embeddingBinding": "Embedding binding",
-        "embeddingModel": "Embedding model",
-        "kvStorage": "KV storage",
-        "graphStorage": "Graph storage",
-        "vectorStorage": "Vector storage",
-        "customized": "Whether the UI is customized",
-        "brandTitle": "Brand title",
-        "brandDescription": "Brand description",
-        "logoUrl": "Brand logo URL",
-        "locale": "Effective locale",
-        "requestedLocale": "Requested locale",
-        "direction": "Text direction"
-      },
-      "cases": {
-        "create": "Create case",
-        "nameRequired": "Enter a case name first",
-        "nameInvalid": "Case names allow only letters, digits and underscores",
-        "namePlaceholder": "Case name",
-        "empty": "No cases yet. Create the first one above.",
-        "documents": "{{count}} materials",
-        "refreshList": "Refresh list"
+        "configDescription": "Deployment config: keys mirror .env; values are the effective .env values.",
+        "default": "default",
+        "edit": "Edit",
+        "cancel": "Cancel",
+        "save": "Save",
+        "saving": "Saving…",
+        "saved": "Saved to .env; restart the server to apply. The connectivity test probes the running instance.",
+        "saveFailed": "Save failed; the original .env is unchanged.",
+        "editDescription": "Edit .env keys; a restart applies saved values. The connectivity test probes the running instance."
       },
       "readOnly": "Read-only",
-      "readOnlyDescription": "The backend does not model per-case members or permissions yet, so this page only reports what exists."
+      "readOnlyDescription": "The backend does not model per-case members or permissions yet, so this page only reports what exists.",
+      "groups": {
+        "embedding": "Embedding config",
+        "llm": "LLM config",
+        "advanced": "Advanced retrieval & storage"
+      },
+      "test": {
+        "run": "Connection test",
+        "testing": "Testing…",
+        "connected": "Connected",
+        "notConnected": "Not connected",
+        "model": "Model",
+        "latency": "Latency",
+        "dimensions": "Dimensions",
+        "failed": "The connection test request failed.",
+        "llm": "LLM",
+        "embedding": "Embedding"
+      }
+    },
+    "source": {
+      "tabs": {
+        "raw": "RAW",
+        "markdown": "Markdown",
+        "okf": "OKF",
+        "cleaning": "AI cleaning"
+      },
+      "statTotal": "Materials",
+      "statMarkdown": "Markdown converted",
+      "statOkf": "OKF ready",
+      "statStorage": "Documents used",
+      "statStorageUnit": "—",
+      "upload": "Upload evidence",
+      "uploading": "Uploading…",
+      "uploaded": "{{count}} file(s) uploaded",
+      "uploadDescription": "Drag in or pick material files; the batch uploads one by one.",
+      "edit": "Edit",
+      "done": "Done",
+      "editHint": "Drafts are not savable yet — the PUT endpoint waits for the backend (python-3).",
+      "loadFailed": "Failed to load the material content",
+      "okfFailed": "Failed to load the OKF summary",
+      "okfReady": "OKF ready",
+      "entities": "{{count}} entities",
+      "relations": "{{count}} relations",
+      "chunks": "{{count}} knowledge chunks",
+      "confidence": "Confidence",
+      "cleaningFailed": "Failed to load the conversion stats",
+      "cleaningDescription": "{{total}} materials in this case, {{converted}} converted to Markdown so far.",
+      "currentDocument": "Current material: {{status}}, {{chunks}} knowledge chunks.",
+      "loading": "Loading…",
+      "yes": "Yes",
+      "no": "No",
+      "stages": {
+        "raw": "Source evidence",
+        "cleaning": "Cleaning",
+        "okf": "OKF"
+      },
+      "stageHint": {
+        "raw": "Original evidence files - read-only, cannot be edited",
+        "cleaning": "Converted to Markdown - click an .md file to edit (data cleaning)",
+        "okf": "OKF artifacts converted from Markdown - read-only"
+      },
+      "empty": {
+        "raw": "No original evidence files. Upload evidence to start.",
+        "cleaning": "No Markdown files yet. Files appear here after conversion.",
+        "okf": "No OKF artifacts yet. Files appear here after OKF conversion."
+      },
+      "listTitle": "Evidence files",
+      "columnName": "File",
+      "columnStatus": "Status",
+      "columnUpdated": "Updated",
+      "columnSize": "Length",
+      "columnAction": "Action",
+      "readOnly": "Read-only",
+      "editMarkdown": "Edit .md",
+      "viewOkf": "View OKF",
+      "mdEditorTitle": "Edit Markdown (data cleaning)",
+      "editingHint": "Changes are written back to this case's Markdown content on save.",
+      "save": "Save",
+      "cancel": "Cancel",
+      "saved": "Cleaning changes saved",
+      "saveFailed": "Failed to save changes",
+      "conflict": "Content changed elsewhere; reload before editing again",
+      "unsaved": "Unsaved changes",
+      "okfSummaryTitle": "OKF summary",
+      "okfLoading": "Loading OKF summary…",
+      "discard": "Discard changes"
+    },
+    "analysis": {
+      "selectCase": "Select the current case on the left first.",
+      "timeline": "Event timeline",
+      "extracting": "Extracting…",
+      "extractTimeline": "Extract event timeline",
+      "timelineFailed": "Timeline extraction failed — ",
+      "timelineEmpty": "Click \"Extract event timeline\" to build this case's event chain.",
+      "caseLabel": "Case",
+      "provenance": "Evidence provenance",
+      "chunkTypes": "Chunk types",
+      "prompt": "Analysis prompt",
+      "promptPlaceholder": "Optional: a role prompt for case analysis attached to every question…",
+      "provenanceFilters": {
+        "all": "All",
+        "raw": "Raw",
+        "markdown": "Markdown",
+        "okf": "OKF"
+      }
+    },
+    "search": {
+      "all": "All",
+      "chunk": "Chunk",
+      "docId": "Document ID",
+      "docIdPlaceholder": "Enter document ID",
+      "elementType": "Element type",
+      "entity": "Entity",
+      "relation": "Relation",
+      "source": "Source",
+      "traceability": "Traceability"
     }
   }
 }
