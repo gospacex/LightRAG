@@ -1179,6 +1179,16 @@ class DocStatusResponse(BaseModel):
         default=None, description="Additional metadata about the document"
     )
     file_path: str = Field(description="Path to the document file")
+    # law-case-workbench extensions
+    file_size: Optional[int] = Field(
+        default=None, description="File size in bytes"
+    )
+    markdown_done: Optional[bool] = Field(
+        default=None, description="Whether Markdown conversion is complete"
+    )
+    okf_done: Optional[bool] = Field(
+        default=None, description="Whether OKF (graph attribution) is available"
+    )
 
     @field_validator("metadata", mode="after")
     @classmethod
@@ -7532,8 +7542,28 @@ def create_document_routes(
 
             # Convert documents to response format
             response_assembly_start = time.perf_counter()
+            input_dir = getattr(rag, "input_dir", None) or getattr(
+                getattr(rag, "doc_status", None), "input_dir", None
+            ) or ""
             doc_responses = []
             for doc_id, doc in documents_with_ids:
+                # law-case-workbench: compute extended fields
+                file_size = None
+                try:
+                    file_path = normalize_file_path(doc.file_path)
+                    if input_dir and doc.file_path:
+                        full_path = Path(input_dir) / doc.file_path
+                        if full_path.exists():
+                            file_size = full_path.stat().st_size
+                except Exception:
+                    file_size = None
+
+                markdown_done = doc.status in (
+                    DocStatus.PROCESSED,
+                    DocStatus.FAILED,
+                ) or doc.chunks_count is not None
+                okf_done = (doc.chunks_count or 0) > 0
+
                 doc_responses.append(
                     DocStatusResponse(
                         id=doc_id,
@@ -7547,6 +7577,9 @@ def create_document_routes(
                         error_msg=doc.error_msg,
                         metadata=doc.metadata,
                         file_path=normalize_file_path(doc.file_path),
+                        file_size=file_size,
+                        markdown_done=markdown_done,
+                        okf_done=okf_done,
                     )
                 )
 

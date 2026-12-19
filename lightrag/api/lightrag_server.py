@@ -82,6 +82,14 @@ from lightrag.api.ui_customization import (
     locales_without_chrome_translation,
     resolve_ui_customization_snapshot,
 )
+from lightrag.api.case_registry import CaseRegistry
+from lightrag.api.case_routes import create_case_routes
+from lightrag.api.document_ext_routes import create_document_ext_routes
+from lightrag.api.ontology_routes import OntologyStore, create_ontology_routes
+from lightrag.api.member_routes import MemberStore, create_member_routes
+from lightrag.api.config_routes import create_config_routes
+from lightrag.api.graph_edit_routes import create_graph_edit_routes
+from lightrag.api.graph_assistant_routes import create_graph_assistant_routes
 
 from lightrag.utils import logger, set_verbose_debug, warn_about_workspace_overrides
 from lightrag.kg.shared_storage import (
@@ -2814,6 +2822,16 @@ def create_app(args):
     rag = create_rag_instance(args.workspace)
     doc_manager = create_doc_manager(args.workspace)
 
+    # law-case-workbench: process-level stores for case registry, ontology,
+    # and members. Single-worker deployment constraint applies.
+    case_registry = CaseRegistry()
+    ontology_store = OntologyStore()
+    member_store = MemberStore()
+    app.state.case_registry = case_registry
+    app.state.ontology_store = ontology_store
+    app.state.member_store = member_store
+    app.state.default_workspace = args.workspace
+
     # Add routes
     # root_path is set on the app for reverse proxy support;
     # routes stay at their natural paths and are prefixed by the proxy or uvicorn --root-path
@@ -2827,6 +2845,15 @@ def create_app(args):
             ui_customization_snapshot, webui_title, webui_description
         )
     )
+
+    # law-case-workbench routes
+    app.include_router(create_case_routes(rag, api_key, case_registry))
+    app.include_router(create_document_ext_routes(rag, api_key))
+    app.include_router(create_ontology_routes(rag, api_key))
+    app.include_router(create_member_routes(api_key))
+    app.include_router(create_config_routes(rag, api_key))
+    app.include_router(create_graph_edit_routes(rag, api_key))
+    app.include_router(create_graph_assistant_routes(rag, api_key))
 
     # Add Ollama API routes
     ollama_api = OllamaAPI(rag, top_k=args.top_k, api_key=api_key)

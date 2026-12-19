@@ -1,21 +1,29 @@
 import { useEffect } from 'react'
 import { ThemeProviderContext } from '@/contexts/ThemeProviderContext'
-import { useSettingsStore } from '@/stores/settings'
+import { useSettingsStore, type Theme } from '@/stores/settings'
 
 type ThemeProviderProps = {
   children: React.ReactNode
+  /** Palette when the shared setting is still 'system'; the /workspace board
+   *  is dark-first (view/index.html), the admin entry follows the OS. */
+  defaultTheme?: Theme
 }
 
 /**
  * Component that provides the theme state and setter function to its children.
  */
-export default function ThemeProvider({ children, ...props }: ThemeProviderProps) {
+export default function ThemeProvider({ children, defaultTheme, ...props }: ThemeProviderProps) {
   const theme = useSettingsStore.use.theme()
   const setTheme = useSettingsStore.use.setTheme()
 
   useEffect(() => {
     const root = window.document.documentElement
     root.classList.remove('light', 'dark')
+
+    if (theme === 'system' && defaultTheme) {
+      root.classList.add(defaultTheme)
+      return
+    }
 
     if (theme === 'system') {
       const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
@@ -31,7 +39,7 @@ export default function ThemeProvider({ children, ...props }: ThemeProviderProps
     } else {
       root.classList.add(theme)
     }
-  }, [theme])
+  }, [theme, defaultTheme])
 
   const value = {
     theme,

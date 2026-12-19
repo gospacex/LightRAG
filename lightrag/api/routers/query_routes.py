@@ -195,6 +195,25 @@ class QueryRequest(BaseModel):
         ),
     )
 
+    source_filter: Optional[Literal["raw", "markdown", "okf"]] = Field(
+        default=None,
+        description=(
+            "Filter retrieval scope by document processing stage: "
+            "raw=only unconverted documents; markdown=converted but no graph "
+            "attribution; okf=documents with graph attribution. Omit for no "
+            "filter (backward compatible)."
+        ),
+    )
+
+    chunk_type: Optional[List[Literal["entity", "relation", "chunk"]]] = Field(
+        default=None,
+        description=(
+            "Filter retrieval target element types: entity, relation, chunk. "
+            "Multiple values = multi-value filter. Invalid values rejected "
+            "with 400. Omit for default element selection logic."
+        ),
+    )
+
     stream: Optional[bool] = Field(
         default=None,
         description="If True, enables streaming output. Defaults to False for /query, True for /query/stream.",
@@ -307,7 +326,13 @@ class QueryRequest(BaseModel):
         # Exclude API-level parameters that don't belong in QueryParam
         request_data = self.model_dump(
             exclude_none=True,
-            exclude={"query", "include_chunk_content", "include_progress"},
+            exclude={
+                "query",
+                "include_chunk_content",
+                "include_progress",
+                "source_filter",
+                "chunk_type",
+            },
         )
 
         # Ensure `mode` and `stream` are set explicitly
@@ -436,6 +461,45 @@ def _enrich_references_with_chunks(
             ref_copy["chunk_indices"] = indices
         enriched_references.append(ref_copy)
     return enriched_references
+
+
+async def _resolve_source_filter(rag, source_filter: str) -> list[str] | None:
+    """Resolve source_filter to a list of doc_ids matching the filter stage.
+
+    raw=only unconverted documents (PENDING/PARSING);
+    markdown=converted but no graph attribution (PROCESSED with 0 chunks);
+    okf=documents with graph attribution (PROCESSED with chunks > 0).
+
+    Returns None if the filter cannot be resolved (no doc_status access),
+    so the query proceeds without doc_ids filtering.
+    """
+    try:
+        from lightrag.base import DocStatus
+
+        doc_status = rag.doc_status
+        all_docs = await doc_status.get_all_docs() if hasattr(doc_status, "get_all_docs") else {}
+    except Exception:
+        return None
+
+    if not isinstance(all_docs, dict):
+        return None
+
+    matching_ids: list[str] = []
+    for doc_id, doc in all_docs.items():
+        status_val = doc.status if hasattr(doc, "status") else doc.get("status")
+        chunks = doc.chunks_count if hasattr(doc, "chunks_count") else doc.get("chunks_count", 0)
+
+        if source_filter == "raw":
+            if status_val in (DocStatus.PENDING, DocStatus.PARSING):
+                matching_ids.append(doc_id)
+        elif source_filter == "markdown":
+            if status_val == DocStatus.PROCESSED and not (chunks or 0):
+                matching_ids.append(doc_id)
+        elif source_filter == "okf":
+            if status_val == DocStatus.PROCESSED and (chunks or 0) > 0:
+                matching_ids.append(doc_id)
+
+    return matching_ids if matching_ids else []
 
 
 def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
@@ -678,6 +742,13 @@ def create_query_routes(rag, api_key: Optional[str] = None, top_k: int = 60):
             )  # Ensure stream=False for non-streaming endpoint
             # Force stream=False for /query endpoint regardless of include_references setting
             param.stream = False
+
+            # law-case-workbench: resolve source_filter to doc_ids before query.
+            if request.source_filter is not None and request.doc_ids is None:
+                filtered_ids = await _resolve_source_filter(rag, request.source_filter)
+                if filtered_ids is not None:
+                    param.doc_ids = filtered_ids
+
             # Unified approach: always use aquery_llm for both cases
             start_time = time.perf_counter()
             result = await rag.aquery_llm(request.query, param=param)

@@ -6,6 +6,8 @@ import { SiteInfo } from '@/lib/constants'
 import { entryHomeHref } from '@/lib/pathPrefix'
 import { useBackendState, useAuthStore } from '@/stores/state'
 import { useSettingsStore } from '@/stores/settings'
+import { useGraphStore } from '@/stores/graph'
+import { useWorkspaceStore } from '@/stores/workspace'
 import { getAuthStatus } from '@/api/lightrag'
 import {
   activateLoginIdentityFromToken,
@@ -54,19 +56,26 @@ function App() {
 
   // Health check - can be disabled
   useEffect(() => {
-    // Health check function
+    // Health check function. Beyond the health poll itself, this is also
+    // where the admin shell seeds its workspace selection: the server's
+    // default workspace arrives with the health payload, and the persisted
+    // selection (if any) must win over it.
+    //
+    // 工作区选择初始化（管理端专属）：健康检查拿到服务端默认 workspace 后播种选择。
+    // /workspace 入口不经过本组件，也不加载 workspace store（见 storageKeys 写入契约）。
     const performHealthCheck = async () => {
       try {
-        // Only perform health check if component is still mounted
-        if (isMountedRef.current) {
-          await useBackendState.getState().check();
-        }
+        if (!isMountedRef.current) return
+        await useBackendState.getState().check()
+        const health = useBackendState.getState().status
+        useWorkspaceStore
+          .getState()
+          .initWorkspaceFromServer(health?.configuration?.workspace)
       } catch (error) {
-        console.error('Health check error:', error);
+        console.error('Health check error:', error)
       }
     };
 
-    // Set health check function in the store
     useBackendState.getState().setHealthCheckFunction(performHealthCheck);
 
     if (!enableHealthCheck) {
@@ -161,6 +170,14 @@ function App() {
     []
   )
 
+  // 工作区/身份切换（identityEpoch bump）后丢弃旧工作区的图数据：图谱属于
+  // 另一个数据集。workspace store 只 bump epoch（它被共享 API 模块引用，不能
+  // 在 /workspace 首屏闭包里拖入 stores/graph），重置放在管理端这里。
+  useEffect(() => {
+    if (identityEpoch === 0) return
+    useGraphStore.getState().reset()
+  }, [identityEpoch])
+
   return (
     <ThemeProvider>
       <TabVisibilityProvider>
@@ -207,12 +224,12 @@ function App() {
               <div className="relative grow">
                 <TabsContent value="documents" className="absolute top-0 right-0 bottom-0 left-0 overflow-auto">
                   <ErrorBoundary>
-                    <DocumentManager />
+                    <DocumentManager key={identityEpoch} />
                   </ErrorBoundary>
                 </TabsContent>
                 <TabsContent value="knowledge-graph" className="absolute top-0 right-0 bottom-0 left-0 overflow-hidden">
                   <ErrorBoundary>
-                    <GraphViewer />
+                    <GraphViewer key={identityEpoch} />
                   </ErrorBoundary>
                 </TabsContent>
                 <TabsContent value="retrieval" className="absolute top-0 right-0 bottom-0 left-0 overflow-hidden">

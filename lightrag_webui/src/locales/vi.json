@@ -4,7 +4,15 @@
     "theme": "Giao diện",
     "light": "Sáng",
     "dark": "Tối",
-    "system": "Hệ thống"
+    "system": "Hệ thống",
+    "workspaceName": "Workspace name",
+    "workspaceNamePlaceholder": "Letters, digits, underscore",
+    "workspaceNameRequired": "Please enter a workspace name",
+    "workspaceInvalidName": "Only letters, digits and underscores are allowed",
+    "workspaceDescription": "Create a new workspace with its own data for this deployment.",
+    "workspaceCreated": "Workspace \"{{name}}\" created",
+    "workspaceExists": "Workspace \"{{name}}\" already exists",
+    "workspaceCreateFailed": "Failed to create workspace"
   },
   "header": {
     "documents": "Tài liệu",
@@ -19,7 +27,10 @@
     "themeToggle": {
       "switchToLight": "Chuyển sang giao diện sáng",
       "switchToDark": "Chuyển sang giao diện tối"
-    }
+    },
+    "workspace": "Workspace",
+    "createWorkspace": "Create workspace",
+    "workspaceDefault": "Server default workspace"
   },
   "login": {
     "description": "Vui lòng nhập tài khoản và mật khẩu để đăng nhập vào hệ thống",
@@ -45,7 +56,9 @@
     "saveFailed": "Lưu thất bại",
     "errorBoundaryTitle": "Đã xảy ra lỗi",
     "errorBoundaryDescription": "Không thể hiển thị bảng này. Hãy thử lại hoặc chuyển sang tab khác.",
-    "errorBoundaryRetry": "Thử lại"
+    "errorBoundaryRetry": "Thử lại",
+    "confirm": "Confirm",
+    "close": "Close"
   },
   "documentPanel": {
     "clearDocuments": {
@@ -413,7 +426,6 @@
       "copyEmpty": "Không có nội dung để sao chép",
       "copySuccess": "Đã sao chép nội dung vào bộ nhớ tạm",
       "copySuccessLegacy": "Đã sao chép nội dung (phương pháp cũ)",
-      "copySuccessManual": "Đã sao chép nội dung (phương pháp thủ công)",
       "copyFailed": "Sao chép nội dung thất bại",
       "copyManualInstruction": "Vui lòng chọn và sao chép văn bản thủ công",
       "thinking": "Đang suy nghĩ...",
@@ -546,5 +558,190 @@
     "unavailableTitle": "Không xác định được cách truy cập WebUI",
     "unavailable": "Máy chủ không cho biết cách cấu hình truy cập WebUI: có thể hiện không kết nối được, hoặc backend cũ hơn WebUI này. Hãy kiểm tra kết nối và phiên bản frontend/backend có khớp nhau không, rồi kiểm tra lại. Truy cập khách không bao giờ được bật khi thiếu thông tin này.",
     "retry": "Kiểm tra lại"
+  },
+  "board": {
+    "nav": {
+      "board": "Board",
+      "source": "Source",
+      "graph": "Graph",
+      "ontology": "Ontology",
+      "analysis": "Analysis",
+      "search": "Search",
+      "settings": "Settings"
+    },
+    "currentCase": "Current case",
+    "shell": {
+      "signedIn": "Signed in",
+      "nav": "Board navigation"
+    },
+    "title": {
+      "board": "Case board",
+      "source": "Source materials",
+      "graph": "Graph",
+      "ontology": "Ontology",
+      "analysis": "Case analysis",
+      "search": "Search",
+      "settings": "Settings"
+    },
+    "subtitle": {
+      "board": "Every case, placed in the lane its material status puts it in",
+      "source": "A case's material list and processing status",
+      "graph": "Entities and relations — visual, editable",
+      "ontology": "The case's concept system and entity types",
+      "analysis": "One case's materials, data and Q&A",
+      "search": "Ask the case's knowledge base",
+      "settings": "LLM, cases and access configuration"
+    },
+    "module": {
+      "comingSoon": "This module lands in a later wave"
+    },
+    "moduleDesc": {
+      "source": "A case's source materials: preview, download or delete each material, with RAW / markdown / OKF data tabs showing the original, converted and generated forms.",
+      "graph": "The case's graph: entity and relation visualization. Edit entity properties, merge nodes and create relations — every change writes into the current case.",
+      "ontology": "The case's concept system: a concept tree aggregated by entity type, atomic concepts and similar-concept alignment.",
+      "analysis": "Case analysis: a case's material cards, data tabs (raw / markdown / okf) and the ask-the-case chat.",
+      "settings": "Settings: LLM configuration and case (workspace) management; members and permissions are read-only views until the backend models them."
+    },
+    "kanban": {
+      "statTotal": "Total cases",
+      "allCases": "All cases",
+      "uploadedProgress": "Uploaded {{count}}/{{total}}",
+      "deadline": "Due",
+      "lanePending": "Pending",
+      "laneInvestigating": "Investigating",
+      "laneTrial": "Under review",
+      "laneClosed": "Closed",
+      "laneEmpty": "No cases yet",
+      "refresh": "Refresh",
+      "createCase": "New case",
+      "totalCases": "{{count}} cases",
+      "totalDocuments": "{{count}} materials",
+      "loadFailed": "Failed to load the case board",
+      "retry": "Retry",
+      "documents": "{{count}} materials",
+      "inFlight": "{{count}} in flight",
+      "analysis": "AI analysis {{percent}}%",
+      "noCases": "No cases yet. Create the first one to begin.",
+      "dragNoAction": "Chuyển đổi này xảy ra tự động và không thể được kích hoạt thủ công.",
+      "dragSuccess": "Đã di chuyển đến {lane}",
+      "dragFailed": "Cập nhật vụ việc thất bại",
+      "clearConfirmTitle": "Xóa tất cả tài liệu?",
+      "clearConfirmDesc": "Thao tác này sẽ xóa tất cả tài liệu từ {case}. Không thể hoàn tác.",
+      "cancel": "Hủy",
+      "confirmClear": "Xóa tất cả tài liệu"
+    },
+    "documents": {
+      "loadFailed": "Failed to load the materials",
+      "retry": "Retry",
+      "empty": "No materials yet. Upload into this case to begin.",
+      "noSummary": "No summary yet",
+      "refresh": "Refresh",
+      "chunks": "{{count}} chunks",
+      "status": {
+        "pending": "Pending",
+        "parsing": "Parsing",
+        "analyzing": "Analyzing",
+        "processing": "Processing",
+        "preprocessed": "Preprocessed",
+        "processed": "Processed",
+        "deleting": "Deleting",
+        "failed": "Failed"
+      },
+      "preview": "Preview",
+      "download": "Download",
+      "delete": "Delete",
+      "deleteConfirm": "Delete this material? Its graph contributions are removed with it."
+    },
+    "analysis": {
+      "tabs": {
+        "raw": "RAW",
+        "markdown": "Markdown",
+        "okf": "OKF"
+      },
+      "download": "Download",
+      "loadFailed": "Failed to load the material content",
+      "selectCase": "Select the current case on the left first.",
+      "selectMaterial": "Select a material to read its content.",
+      "okfPlaceholder": "OKF export lands with the W5 backend endpoints; the tab contract is in place.",
+      "chatPlaceholder": "Ask the case's knowledge base — this chat panel lands in W5.",
+      "okfPending": "OKF export is pending the backend endpoints; the tab contract is in place."
+    },
+    "graph": {
+      "createRelation": {
+        "title": "Create relation",
+        "description": "Create a relation between two existing entities; both must already exist in the graph."
+      },
+      "mergeEntities": {
+        "title": "Merge entities",
+        "description": "Merge duplicate or misspelled entities into one: sources are deleted and all their relations are transferred and merged into the target. This cannot be undone."
+      },
+      "source": "Source entity",
+      "target": "Target entity",
+      "entityPlaceholder": "Entity name",
+      "descriptionLabel": "Description",
+      "keywordsLabel": "Keywords",
+      "keywordsPlaceholder": "Comma-separated, e.g. owns, founded",
+      "validation": {
+        "entityRequired": "Enter both source and target entities",
+        "mergeRequired": "Enter at least one entity to merge and the merge target"
+      },
+      "mergeSources": "Entities to merge (comma separated)",
+      "mergeSourcesPlaceholder": "e.g. Musk, Elon Msk",
+      "mergeTarget": "Merge target",
+      "mergeResult": "Merged into \"{{merged}}\"; deleted: {{deleted}}; relations transferred: {{transferred}}",
+      "mergeNext": "Next",
+      "mergeConfirm": "Confirm merge (irreversible)"
+    },
+    "ontology": {
+      "searchPlaceholder": "Filter entity types",
+      "search": "Search",
+      "refresh": "Refresh",
+      "totalTypes": "{{count}} entity types",
+      "totalNodes": "{{count}} nodes",
+      "loadFailed": "Failed to load the ontology",
+      "retry": "Retry",
+      "empty": "No entity types yet. Upload materials to start building this case's concept system.",
+      "nodeCount": "{{count}} nodes",
+      "readOnly": "Read-only — browsing and inspection; edits happen on the graph page."
+    },
+    "settings": {
+      "tabs": {
+        "llm": "LLM",
+        "cases": "Cases",
+        "members": "Members",
+        "permissions": "Permissions"
+      },
+      "llm": {
+        "loadFailed": "Failed to load the LLM configuration",
+        "retry": "Retry",
+        "description": "The model configuration this server is running. Read from health — the WebUI never writes it.",
+        "llmBinding": "LLM binding",
+        "llmHost": "LLM host",
+        "llmModel": "LLM model",
+        "embeddingBinding": "Embedding binding",
+        "embeddingModel": "Embedding model",
+        "kvStorage": "KV storage",
+        "graphStorage": "Graph storage",
+        "vectorStorage": "Vector storage",
+        "customized": "Whether the UI is customized",
+        "brandTitle": "Brand title",
+        "brandDescription": "Brand description",
+        "logoUrl": "Brand logo URL",
+        "locale": "Effective locale",
+        "requestedLocale": "Requested locale",
+        "direction": "Text direction"
+      },
+      "cases": {
+        "create": "Create case",
+        "nameRequired": "Enter a case name first",
+        "nameInvalid": "Case names allow only letters, digits and underscores",
+        "namePlaceholder": "Case name",
+        "empty": "No cases yet. Create the first one above.",
+        "documents": "{{count}} materials",
+        "refreshList": "Refresh list"
+      },
+      "readOnly": "Read-only",
+      "readOnlyDescription": "The backend does not model per-case members or permissions yet, so this page only reports what exists."
+    }
   }
 }

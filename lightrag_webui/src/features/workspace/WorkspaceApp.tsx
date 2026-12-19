@@ -1,40 +1,110 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, Outlet, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { ZapIcon, LogOutIcon } from 'lucide-react'
-import Button from '@/components/ui/Button'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip'
-import TouchDescriptionPopover from '@/components/ui/TouchDescriptionPopover'
-import AppSettings from '@/components/AppSettings'
+import {
+  BoxesIcon,
+  FileTextIcon,
+  LayoutDashboardIcon,
+  MessageSquareIcon,
+  NetworkIcon,
+  ScaleIcon,
+  SearchIcon,
+  SettingsIcon
+} from 'lucide-react'
 import ErrorBoundary from '@/components/ErrorBoundary'
 import { useAuthStore } from '@/stores/state'
 import { getAuthStatus } from '@/api/lightrag'
-import { useIdentityEpochStore } from '@/lib/loginIdentity'
 import {
   markVersionCheckedFromLogin,
   wasVersionCheckedThisPageLoad
 } from '@/lib/versionCheckCache'
 import { activateSessionFromAuthStatus } from './authBootstrap'
-import { entryHomeHref } from '@/lib/pathPrefix'
-import { navigationService } from '@/services/navigation'
-import WorkspaceQueryView from './WorkspaceQueryView'
+import WorkspaceSwitcher from '@/components/workspace/WorkspaceSwitcher'
+import { useWorkspaceStore } from '@/stores/workspace'
+
+/** Fixed product brand, matching the prototype's sidebar logo area. */
+const BRAND_NAME = '律智通'
+
+interface BoardModule {
+  path: string
+  labelKey: string
+  titleKey: string
+  subtitleKey: string
+  icon: typeof LayoutDashboardIcon
+}
+
+const BOARD_MODULES: readonly BoardModule[] = [
+  {
+    path: '/',
+    labelKey: 'board.nav.board',
+    titleKey: 'board.title.board',
+    subtitleKey: 'board.subtitle.board',
+    icon: LayoutDashboardIcon
+  },
+  {
+    path: '/source',
+    labelKey: 'board.nav.source',
+    titleKey: 'board.title.source',
+    subtitleKey: 'board.subtitle.source',
+    icon: FileTextIcon
+  },
+  {
+    path: '/graph',
+    labelKey: 'board.nav.graph',
+    titleKey: 'board.title.graph',
+    subtitleKey: 'board.subtitle.graph',
+    icon: NetworkIcon
+  },
+  {
+    path: '/ontology',
+    labelKey: 'board.nav.ontology',
+    titleKey: 'board.title.ontology',
+    subtitleKey: 'board.subtitle.ontology',
+    icon: BoxesIcon
+  },
+  {
+    path: '/analysis',
+    labelKey: 'board.nav.analysis',
+    titleKey: 'board.title.analysis',
+    subtitleKey: 'board.subtitle.analysis',
+    icon: MessageSquareIcon
+  },
+  {
+    path: '/search',
+    labelKey: 'board.nav.search',
+    titleKey: 'board.title.search',
+    subtitleKey: 'board.subtitle.search',
+    icon: SearchIcon
+  },
+  {
+    path: '/settings',
+    labelKey: 'board.nav.settings',
+    titleKey: 'board.title.settings',
+    subtitleKey: 'board.subtitle.settings',
+    icon: SettingsIcon
+  }
+]
 
 /**
- * The workspace entry's app shell: a slim header (brand, deployment title,
- * status & settings — username, theme, language, logout) above the query
- * view. NO document/graph/API-docs navigation, no QuerySettings sidebar, no
- * admin health widgets — this page's whole job is asking questions.
+ * The workspace entry's app shell (the legal-tech board layout, mirroring
+ * view/index.html): a sidebar (brand, current-case selector, module nav,
+ * bottom status) and a top bar (active module title/subtitle plus the current
+ * case) around an <Outlet> of route-level pages.
  *
- * Layout uses dynamic viewport height (h-dvh) + safe-area padding so the
- * composer stays visible above mobile browser chrome and the soft keyboard.
+ * The version-check / session-reconciliation bootstrap is kept from the
+ * shell's previous single-page form: it is the entry's one-time server
+ * handshake, independent of which page is open.
  */
 export default function WorkspaceApp() {
   const { t } = useTranslation()
-  const { isGuestMode, username, webuiTitle, webuiDescription } = useAuthStore()
+  const { isGuestMode, username, coreVersion } = useAuthStore()
   const [initializing, setInitializing] = useState(true)
-  // Bumped by the cross-tab identity watch: remounting the query view drops
-  // the live session state that belonged to the previous identity.
-  const identityEpoch = useIdentityEpochStore((s) => s.epoch)
-  const versionCheckRef = useRef(false) // Prevent duplicate calls in Vite dev mode
+  const location = useLocation()
+  const versionCheckRef = useRef(false)
+
+  const workspaces = useWorkspaceStore.use.workspaces()
+  const currentWorkspace = useWorkspaceStore.use.workspace()
+  const fetchWorkspaces = useWorkspaceStore.use.fetchWorkspaces()
 
   // Refresh version/title info once, and reconcile the session with what the
   // server reports (mirrors the admin shell, minus the auto-login for
@@ -68,15 +138,36 @@ export default function WorkspaceApp() {
     }
 
     checkVersion()
-  }, [])
+    // The case list backs the board's badge and the sidebar selector; it is
+    // not needed to render the shell, so it only feeds the UI.
+    void fetchWorkspaces().catch((error) => {
+      console.error('Failed to fetch workspaces:', error)
+    })
+  }, [fetchWorkspaces])
 
-  const handleLogout = () => {
-    navigationService.navigateToUnauthenticated()
+  const activeModule = useMemo(
+    () => BOARD_MODULES.find((module) => module.path === location.pathname) ?? BOARD_MODULES[0],
+    [location.pathname]
+  )
+
+  if (initializing) {
+    return (
+      <div className="flex h-dvh w-screen items-center justify-center">
+        <div
+          className="border-primary size-8 animate-spin rounded-full border-4 border-t-transparent"
+          role="status"
+          aria-label="Loading"
+        />
+      </div>
+    )
   }
 
+  const ActiveIcon = activeModule.icon
+  const totalDocuments = workspaces.reduce((sum, workspace) => sum + (workspace.documents ?? 0), 0)
+
   return (
-    <main
-      className="flex h-dvh w-screen flex-col overflow-hidden"
+    <div
+      className="flex h-dvh w-screen overflow-hidden"
       style={{
         paddingTop: 'env(safe-area-inset-top)',
         paddingLeft: 'env(safe-area-inset-left)',
@@ -84,71 +175,111 @@ export default function WorkspaceApp() {
         paddingBottom: 'env(safe-area-inset-bottom)'
       }}
     >
-      <header className="border-border/40 bg-background/95 supports-[backdrop-filter]:bg-background/60 sticky top-0 z-50 flex h-11 w-full shrink-0 items-center border-b px-3 backdrop-blur md:px-4">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          {/* Document-relative brand link: resolves to THIS entry's own root
-              under any proxy prefix — never to /webui, and never to the admin
-              index.html that the dev server answers `/` with. */}
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <a href={entryHomeHref(window.location.pathname)} className="flex shrink-0 items-center gap-2">
-                  <ZapIcon className="size-4 text-emerald-400" aria-hidden="true" />
-                  <span className="font-bold">{webuiTitle || 'LightRAG'}</span>
-                </a>
-              </TooltipTrigger>
-              {webuiDescription && (
-                <TooltipContent side="bottom">
-                  {webuiDescription}
-                </TooltipContent>
-              )}
-            </Tooltip>
-          </TooltipProvider>
-          <TouchDescriptionPopover description={webuiDescription} />
-          {isGuestMode && (
-            <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-900 dark:text-amber-200">
-              {t('login.guestMode', 'Guest Mode')}
-            </span>
-          )}
-        </div>
-        <nav className="flex shrink-0 items-center gap-1">
-          {username && !isGuestMode && (
-            <span className="text-muted-foreground mr-1 hidden max-w-[10rem] truncate text-xs sm:inline">
-              {username}
-            </span>
-          )}
-          <AppSettings />
-          {!isGuestMode && (
-            <Button
-              variant="ghost"
-              size="icon"
-              side="bottom"
-              className="min-h-11 min-w-11"
-              tooltip={`${t('header.logout')}${username ? ` (${username})` : ''}`}
-              aria-label={t('header.logout')}
-              onClick={handleLogout}
-            >
-              <LogOutIcon className="size-4" aria-hidden="true" />
-            </Button>
-          )}
-        </nav>
-      </header>
-
-      <div className="relative min-h-0 grow">
-        {initializing ? (
-          <div className="flex h-full items-center justify-center">
-            <div
-              className="border-primary size-8 animate-spin rounded-full border-4 border-t-transparent"
-              role="status"
-              aria-label="Loading"
-            />
+      <aside className="flex w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar md:w-64">
+        {/* Brand / logo area — top-left of the page, as in the prototype. */}
+        <div className="flex items-center gap-2.5 border-b border-sidebar-border px-5 py-4">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+            <ScaleIcon className="size-[18px]" aria-hidden="true" />
           </div>
-        ) : (
+          <span className="text-lg font-semibold">{BRAND_NAME}</span>
+        </div>
+
+        {/* Current-case selector */}
+        <div className="border-b border-sidebar-border px-4 py-3">
+          <label
+            htmlFor="current-case-select"
+            className="mb-1.5 block text-[10px] font-medium uppercase tracking-wider text-muted-foreground"
+          >
+            {t('board.currentCase')}
+          </label>
+          <WorkspaceSwitcher id="current-case-select" />
+        </div>
+
+        <nav className="flex grow flex-col gap-0.5 overflow-y-auto p-2" aria-label={t('board.shell.nav')}>
+          {BOARD_MODULES.map((module) => {
+            const Icon = module.icon
+            const isActive = module.path === activeModule.path
+            return (
+              <Link
+                key={module.path}
+                to={module.path}
+                className={[
+                  'flex items-center gap-2 rounded-lg px-3 py-2 text-sm transition-colors',
+                  isActive
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
+                ].join(' ')}
+              >
+                <Icon className="size-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">{t(module.labelKey)}</span>
+                {module.path === '/' && workspaces.length > 0 && (
+                  <span
+                    className={[
+                      'ml-auto rounded-full px-1.5 py-0.5 text-xs',
+                      isActive
+                        ? 'bg-primary-foreground/20 text-primary-foreground'
+                        : 'bg-sidebar-accent text-muted-foreground'
+                    ].join(' ')}
+                  >
+                    {workspaces.length}
+                  </span>
+                )}
+              </Link>
+            )
+          })}
+        </nav>
+
+        {/* Bottom status */}
+        <div className="flex items-center gap-2 border-t border-sidebar-border px-4 py-4 text-xs text-muted-foreground">
+          <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
+          {isGuestMode ? (
+            <span className="truncate">{t('login.guestMode', 'Guest Mode')}</span>
+          ) : (
+            <span className="truncate">{username || t('board.shell.signedIn')}</span>
+          )}
+          {coreVersion && <span className="ml-auto shrink-0">v{coreVersion}</span>}
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Top bar: module title on the left, current case / actions on the right */}
+        <header className="flex h-14 w-full shrink-0 items-center justify-between gap-4 border-b border-border bg-card/60 px-6 backdrop-blur">
+          <div className="flex min-w-0 items-center gap-3">
+            <ActiveIcon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+            <h1 className="truncate text-base font-semibold">{t(activeModule.titleKey)}</h1>
+            <span className="hidden truncate text-xs text-muted-foreground md:inline">
+              {activeModule.path === '/'
+                ? `${t('board.kanban.totalCases', { count: workspaces.length })} · ${t('board.kanban.totalDocuments', { count: totalDocuments })}`
+                : t(activeModule.subtitleKey)}
+            </span>
+          </div>
+          {currentWorkspace && (
+            <div className="flex shrink-0 items-center gap-3">
+              <span className="max-w-40 truncate rounded-md border border-border px-2 py-1 text-xs text-muted-foreground">
+                {currentWorkspace}
+              </span>
+            </div>
+          )}
+        </header>
+
+        <main className="min-h-0 grow overflow-auto">
           <ErrorBoundary>
-            <WorkspaceQueryView key={identityEpoch} />
+            <Suspense
+              fallback={
+                <div className="flex h-full items-center justify-center">
+                  <div
+                    className="border-primary size-8 animate-spin rounded-full border-4 border-t-transparent"
+                    role="status"
+                    aria-label="Loading"
+                  />
+                </div>
+              }
+            >
+              <Outlet />
+            </Suspense>
           </ErrorBoundary>
-        )}
+        </main>
       </div>
-    </main>
+    </div>
   )
 }

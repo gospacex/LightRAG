@@ -1,0 +1,86 @@
+import type { DocStatus, WorkspaceInfo } from '@/api/lightrag'
+
+/**
+ * Case (workspace) → kanban lane aggregation. Pure logic so the lane rules
+ * are pinned by a unit test instead of by whatever a rendered board happens
+ * to show.
+ *
+ * A "case" IS a workspace; the lane is derived from the case's document
+ * status distribution (GET /workspaces gives the cases, one
+ * POST /documents/paginated per case gives its status_counts). The status
+ * vocabulary has no "closed" member, so the lane is a convention over the
+ * real states (documented per rule below).
+ */
+export type KanbanLane = 'pending' | 'investigating' | 'trial' | 'closed'
+
+/** Lane display order, left to right. */
+export const KANBAN_LANES: readonly KanbanLane[] = ['pending', 'investigating', 'trial', 'closed']
+
+/** Statuses that mean the pipeline is actively working on the case. */
+const IN_FLIGHT_STATUSES: readonly DocStatus[] = [
+  'parsing',
+  'analyzing',
+  'processing',
+  'preprocessed'
+]
+
+/** Statuses that mean open work needing attention (no case is ever dropped). */
+const ATTENTION_STATUSES: readonly DocStatus[] = ['failed', 'deleting']
+
+/**
+ * Lane rules, first match wins:
+ * - no documents yet → 待立案 (nothing filed)
+ * - any in-flight document → 调查中 (materials under processing)
+ * - any failed/deleting document → 审理中 (open work; a finished case never
+ *   reports these, so this stays until the operator resolves it)
+ * - documents all processed → 已结案 (every material ingested; the case's data
+ *   lifecycle is complete)
+ * - counts absent (fetch failed for one case) → 待立案, so a half-loaded board
+ *   never silently claims a case is closed
+ */
+export const laneFromCounts = (
+  counts: Record<string, number> | undefined,
+  documents: number
+): KanbanLane => {
+  if (documents === 0 || !counts) return 'pending'
+  if (IN_FLIGHT_STATUSES.some((status) => (counts[status] ?? 0) > 0)) return 'investigating'
+  if (ATTENTION_STATUSES.some((status) => (counts[status] ?? 0) > 0)) return 'trial'
+  if ((counts['processed'] ?? 0) > 0) return 'closed'
+  return 'pending'
+}
+
+export interface CaseCardData {
+  workspace: string
+  lane: KanbanLane
+  documents: number
+  /** processed / documents, 0-100; the board's "AI 分析" share. */
+  analysisPercent: number
+  counts: Record<string, number>
+}
+
+/** Aggregate one case's share of a lane. analysisPercent is 0 when the case
+ * has no documents (nothing to have analysed). */
+export const buildCaseCard = (
+  workspace: WorkspaceInfo,
+  counts: Record<string, number> | undefined
+): CaseCardData => {
+  const documents = workspace.documents ?? 0
+  const lane = laneFromCounts(counts, documents)
+  const analysisPercent =
+    documents > 0 ? Math.round(((counts?.['processed'] ?? 0) / documents) * 100) : 0
+  return { workspace: workspace.workspace, lane, documents, analysisPercent, counts: counts ?? {} }
+}
+
+export interface KanbanBoard {
+  lanes: { lane: KanbanLane; cards: CaseCardData[] }[]
+  totalCases: number
+}
+
+/** Group cards into lanes in KANBAN_LANES order. */
+export const buildKanbanBoard = (cards: CaseCardData[]): KanbanBoard => ({
+  lanes: KANBAN_LANES.map((lane) => ({
+    lane,
+    cards: cards.filter((card) => card.lane === lane)
+  })),
+  totalCases: cards.length
+})

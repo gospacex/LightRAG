@@ -11,6 +11,9 @@
  * - query-settings-storage: written ONLY by the /webui entry.
  * - webui-retrieval-history: written ONLY by the /webui entry.
  * - workspace-retrieval-history: written ONLY by the /workspace entry.
+ * - workspace-selection: written ONLY by the /webui entry (the header's
+ *   WorkspaceSwitcher); the /workspace entry never reads or writes it — the
+ *   workspace entry keeps serving the server's default workspace.
  * The one-time split migration is the single exception: whichever entry runs
  * it first may write ALL of these keys.
  */
@@ -22,5 +25,8 @@ export const storageKey = (name: string): string => `lightrag:${STORAGE_NS}:${na
 export const QUERY_SETTINGS_STORAGE_KEY = storageKey('query-settings-storage')
 export const WEBUI_RETRIEVAL_HISTORY_KEY = storageKey('webui-retrieval-history')
 export const WORKSPACE_RETRIEVAL_HISTORY_KEY = storageKey('workspace-retrieval-history')
+// 当前选中的工作区；唯一写入方是管理端 SiteHeader 的 WorkspaceSwitcher
+// （/workspace 入口不写它，不加载它）。
+export const WORKSPACE_SELECTION_STORAGE_KEY = storageKey('workspace-selection')
 
 export const LEGACY_SETTINGS_STORAGE_KEY = 'settings-storage'
