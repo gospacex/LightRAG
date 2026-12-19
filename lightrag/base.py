@@ -237,6 +237,20 @@ class QueryParam:
     retrieved, and workspaces remain the isolation mechanism.
     """
 
+    source_filter: str | None = None
+    """Restrict doc_ids to one document-processing stage: ``raw`` (not yet
+    converted), ``markdown`` (converted, no graph attribution) or ``okf``
+    (graph attribution written). ``None`` (default) is no stage restriction.
+
+    Set by the API layer, which resolves the stage to concrete document ids
+    before retrieval; ``validate_query_doc_ids`` then admits the stage's
+    statuses instead of only ``PROCESSED`` (``raw`` names documents still
+    unconverted, which hold no chunks, so a raw-scoped retrieval legitimately
+    finds nothing). The stage is travel proof only: the id set it narrows is
+    still filtered by ``doc_ids`` above. ``None`` leaves every behaviour
+    unchanged.
+    """
+
 
 @dataclass
 class StorageNameSpace(ABC):

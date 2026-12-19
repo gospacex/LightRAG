@@ -6249,6 +6249,16 @@ def normalize_query_doc_ids(doc_ids: Any) -> tuple[str, ...] | None:
 
 _DOC_IDS_MODES = ("naive", "local", "global", "hybrid", "mix")
 
+# Document statuses a source_filter admits in addition to PROCESSED. Only
+# ``raw`` needs one: a raw-scoped query still only searches the documents in
+# its id set, and those documents hold no chunks, so finding nothing is the
+# correct answer rather than a validation failure.
+_SOURCE_FILTER_DOC_STATUSES = {
+    "raw": {DocStatus.PENDING.value},
+    "markdown": set(),
+    "okf": set(),
+}
+
 
 async def validate_query_doc_ids(
     query_param: QueryParam,
@@ -6259,9 +6269,11 @@ async def validate_query_doc_ids(
 
     Raises :class:`QueryDocFilterError` when the mode does not retrieve
     (``bypass``), the chunk vector storage cannot filter by document,
-    or an id does not name a PROCESSED document. Reads ``doc_status`` only when
-    ``doc_ids`` is set, strictly: a failed read raises its own error and is
-    never reported as an unknown id. Returns ``None`` when ``doc_ids`` is unset.
+    or an id does not name PROCESSED (or, when ``query_param.source_filter``
+    is set, a document of the stage that filter selects). Reads ``doc_status``
+    only when ``doc_ids`` is set, strictly: a failed read raises its own error
+    and is never reported as an unknown id. Returns ``None`` when ``doc_ids``
+    is unset.
     """
     wanted = normalize_query_doc_ids(query_param.doc_ids)
     if wanted is None:
@@ -6274,6 +6286,13 @@ async def validate_query_doc_ids(
     reason = chunks_vdb.doc_filter_unavailable()
     if reason is not None:
         raise QueryDocFilterError(f"doc_ids cannot be used: {reason}")
+    # A source_filter narrows doc_ids to one processing stage, so the stage's
+    # own documents are admissible: ``raw`` names documents still unconverted,
+    # which the plain doc_ids contract would refuse as "not processed" even
+    # though a raw-scoped retrieval legitimately returns no chunks from them.
+    admitted = {DocStatus.PROCESSED.value}
+    if query_param.source_filter is not None:
+        admitted |= _SOURCE_FILTER_DOC_STATUSES.get(query_param.source_filter, set())
     # Strict: a failed read raises instead of passing for an unknown id.
     records = await doc_status.get_docs_by_ids(list(wanted), strict=True)
     unknown, unready = [], []
@@ -6283,7 +6302,7 @@ async def validate_query_doc_ids(
             unknown.append(doc_id)
             continue
         status = getattr(record.status, "value", record.status)
-        if status != DocStatus.PROCESSED.value:
+        if status not in admitted:
             unready.append(f"{doc_id} ({status})")
     if unknown or unready:
         parts = []
