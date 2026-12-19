@@ -17,6 +17,8 @@
 - [x] 1.2.4 `POST /cases`：创建案件（title 必填 -> workspace 注册 -> 注册表落盘）
 - [x] 1.2.5 `DELETE /cases/{case_id}`：删除案件（busy 409，数据保留）
 - [x] 1.2.6 `POST /cases/{case_id}/timeline`：LLM 时间线抽取任务（异步、失败不留半成品、可重试）
+- [x] 1.2.7 `POST /cases/{case_id}/archive`：归档态（CASE_STATUSES 第五态「已归档」；纯元数据动作：workspace 保留注册、永不 busy 409；幂等 no-op 200；archived_from/archived_at 随快照跨重启存活）
+- [x] 1.2.8 `POST /cases/{case_id}/archive/restore`：恢复到归档前态（archived_from 目标，空则回退默认态）；未归档案件 404 且 detail 区分「不存在」与「未归档」
 
 ### 1.3 文档扩展接口（`lightrag/api/document_ext_routes.py` + `/documents/paginated` 扩字段）
 
@@ -25,6 +27,9 @@
 - [x] 1.3.3 `GET /documents/{doc_id}/okf_summary`：按文档聚合 attribution（实体数/关系数/片段数/置信度）；无贡献文档 okf_ready=false 零计数
 - [x] 1.3.4 `GET /documents/{doc_id}/preview`（原文文本）、`download`（附件流，不删除）
 - [x] 1.3.5 `GET /documents/{doc_id}/markdown`（转换后正文）、`versions`（版本记录列表）
+- [x] 1.3.6 `PUT /documents/{doc_id}/markdown`：律师正文修订——写 GET 主路径逐字一致落点（原子写）、版本存储 `.markdown_versions/{doc_id}.json`（文件级、workspace 隔离、20 版滚动、跨重启存活）、doc_status content_summary 定向刷新；不联动 re-scan/re-extract；空正文/无锚点 400、文档不存在 404、写失败 500
+- [x] 1.3.7 `GET /documents/{doc_id}/versions` 升级真实版本历史（PUT 追加；无历史文件回退占位单条 version=1）
+- [x] 1.3.8 `document_ext_routes` 挂载进 `lightrag_server.py`（stats/okf_summary/preview/download/markdown/versions 上线；/download 与 document_routes 同名路由按注册序被遮蔽）
 
 ### 1.4 检索过滤器（`/query` 参数扩展）
 
@@ -62,7 +67,7 @@
 
 ### 1.9 测试与文档
 
-- [x] 1.9.1 后端镜像目录测试：`tests/api/cases/`、`tests/api/ontology/`、`tests/api/config/`（offline 标记；.env 原子写测试指临时文件；删除 busy 409 pin；同名概念 409 pin）
+- [x] 1.9.1 后端镜像目录测试：`tests/api/cases/`、`tests/api/ontology/`、`tests/api/config/`（offline 标记；.env 原子写测试指临时文件；删除 busy 409 pin；同名概念 409 pin；第二轮新增：归档族断言（幂等/busy 对照/restore 目标/未归档 404）+ `tests/api/documents/`（PUT markdown 落点/版本追加与 20 版裁剪/回退占位/跨重启/workspace 隔离/400/404/500）+ `tests/api/routes/test_document_lifecycle.py`（上传→列表增长、预览、附件下载列表不减少、删除→列表收缩）
 - [x] 1.9.2 前端测试：纯逻辑单测（配置字段映射、本体对齐相似度）+ 关键页渲染测试
 - [x] 1.9.3 部署文档：单 worker 约束（案件注册表/users 域进程级）；README 更新
 

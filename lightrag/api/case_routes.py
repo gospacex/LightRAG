@@ -1,10 +1,13 @@
 """``/cases`` routes for the law-case-workbench (Task 2 of the change).
 
-Six endpoints over the process-level case registry (``case_registry.py``,
+Eight endpoints over the process-level case registry (``case_registry.py``,
 Task 1): list with status filter, stats aggregation, detail, human status
 edits, create (title required -> workspace preheat -> registry record) and
 delete (= workspace unregistration, pipeline-busy refusal keeps the data).
-A seventh operation, the LLM timeline extraction task, rides the same family.
+The archive pair (``POST .../archive`` / ``POST .../archive/restore``) moves
+a case in and out of the ``已归档`` lane: idempotent on archive, never
+busy-refused, restore returns to the archived-from lane. A ninth operation,
+the LLM timeline extraction task, rides the same family.
 
 The case id IS the workspace name, so every ``/cases/{case_id}`` route passes
 the path segment straight to the registry; the workspace instance behind a
@@ -250,6 +253,41 @@ def create_case_routes(
         changes = payload.model_dump(exclude_unset=True)
         try:
             record = await registry.update(case_id, **changes)
+        except (InvalidCaseError, CaseNotFoundError) as exc:
+            raise _case_exception_to_http(exc) from exc
+        return record.to_dict()
+
+    @router.post("/cases/{case_id}/archive")
+    async def archive_case(
+        case_id: str, request: Request, _auth: Any = Depends(combined_auth)
+    ):
+        """Archive a case: move it to the ``已归档`` lane, idempotent.
+
+        A pure registry metadata action — the workspace stays registered,
+        the pipeline is never consulted (no busy 409, unlike DELETE), and
+        documents/graph are untouched. Archiving an already-archived case
+        returns the current record (200, no timestamp stamped).
+        """
+        registry = _registry(request)
+        try:
+            record = await registry.archive(case_id)
+        except (InvalidCaseError, CaseNotFoundError) as exc:
+            raise _case_exception_to_http(exc) from exc
+        return record.to_dict()
+
+    @router.post("/cases/{case_id}/archive/restore")
+    async def restore_case(
+        case_id: str, request: Request, _auth: Any = Depends(combined_auth)
+    ):
+        """Restore an archived case to the lane it was archived from.
+
+        404 with distinguishing detail both when the case does not exist and
+        when it is not archived (nothing to restore): restoring is only
+        meaningful for a case in the ``已归档`` lane.
+        """
+        registry = _registry(request)
+        try:
+            record = await registry.unarchive(case_id)
         except (InvalidCaseError, CaseNotFoundError) as exc:
             raise _case_exception_to_http(exc) from exc
         return record.to_dict()

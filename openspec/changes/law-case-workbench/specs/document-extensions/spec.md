@@ -63,9 +63,38 @@
 - **WHEN** 源料页 Markdown 页签打开某文档
 - **THEN** 页面内容由 `GET /documents/{doc_id}/markdown` 返回的正文驱动
 
+### Requirement: Markdown Edit
+
+`PUT /documents/{doc_id}/markdown` SHALL 接受律师修订的 Markdown 正文全文（`{"markdown": "..."}`），写入与 GET 主路径逐字一致的落点 `Path(input_dir)/{stem}.md`（原子写：临时文件 + os.replace），追加一条版本记录到文件级版本存储 `<input_dir>/.markdown_versions/{doc_id}.json`（跨重启存活、workspace 隔离、每文档滚动保留最近 20 版），并定向刷新 doc_status 的 content_summary（前 100 字）与 updated_at。空正文（strip 后）与无文件锚点（file_path 空 / stem 空 / unknown_source 哨兵）返回 400；文档不存在返回 404；写盘或 doc_status 更新失败返回 500（fail loud）。PUT 不触发 re-scan / re-extract：原始上传、`__parsed__` 产物、file_path 与图谱全部不动。
+
+#### Scenario: PUT writes where GET reads
+
+- **WHEN** 律师对某文档调用 `PUT /documents/{doc_id}/markdown` 修订正文
+- **THEN** 随后 `GET /documents/{doc_id}/markdown` 立即读回修订后正文，文件落在 GET 主路径
+
+#### Scenario: Version history is appended and capped
+
+- **WHEN** 同一文档连续 PUT 超过 20 次
+- **THEN** `GET /documents/{doc_id}/versions` 返回最近 20 条版本记录（版本号递增、最旧淘汰），PUT 响应返回刚保存的版本条目（doc_id、version、timestamp、content_summary、size_bytes）
+
+#### Scenario: Version history survives a restart
+
+- **WHEN** 版本存储写入后服务重启（新进程、同一 workspace 目录）
+- **THEN** `GET /documents/{doc_id}/versions` 仍返回已保存的版本历史（文件级存储）
+
+#### Scenario: No history falls back to the placeholder
+
+- **WHEN** 文档从未被 PUT 编辑过（无版本存储文件）
+- **THEN** `GET /documents/{doc_id}/versions` 回退到最小占位（单条 version=1，取自 doc_status 行），既有客户端零改动
+
+#### Scenario: PUT refuses an anchorless or empty edit
+
+- **WHEN** 文档无文件锚点，或 markdown strip 后为空
+- **THEN** 返回 400，不写正文文件、不追加版本
+
 ### Requirement: Document Versions
 
-`GET /documents/{doc_id}/versions` SHALL 返回该文档的版本记录列表（版本时间、内容摘要）；版本留存在 LightRAG 当前不存在，实现按最小可用：记录源料页"历史版本"展示所需字段。
+`GET /documents/{doc_id}/versions` SHALL 返回该文档的版本记录列表（版本号、时间、内容摘要、字节数）；版本存储为 `<input_dir>/.markdown_versions/{doc_id}.json` 文件级存储（workspace 隔离、跨重启存活），由 Markdown Edit 的每次 PUT 追加；无历史文件时回退最小占位实现（单条 version=1）。
 
 #### Scenario: Version list is served per document
 
