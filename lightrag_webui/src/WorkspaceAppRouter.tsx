@@ -25,7 +25,6 @@ const SourcePage = lazy(() => import('@/features/workspace/pages/SourcePage'))
 const GraphPage = lazy(() => import('@/features/workspace/pages/GraphPage'))
 const OntologyPage = lazy(() => import('@/features/workspace/pages/OntologyPage'))
 const AnalysisPage = lazy(() => import('@/features/workspace/pages/AnalysisPage'))
-const SearchPage = lazy(() => import('@/features/workspace/pages/SearchPage'))
 const SettingsPage = lazy(() => import('@/features/workspace/pages/SettingsPage'))
 
 /**
@@ -35,7 +34,7 @@ const SettingsPage = lazy(() => import('@/features/workspace/pages/SettingsPage'
  *
  *   #/welcome  public welcome page; the unauthenticated default
  *   #/login    login page; on success navigate('/') lands back in THIS entry
- *   #/         the protected query page
+ *   #/         the protected board shell (看板)
  *
  * Unknown hash routes fall back to this entry's own default page — never a
  * cross-entry jump.
@@ -78,9 +77,11 @@ const WorkspaceAppContent = () => {
         <Route path="source" element={<SourcePage />} />
         <Route path="graph" element={<GraphPage />} />
         <Route path="ontology" element={<OntologyPage />} />
+        {/* 分析 (law-case-workbench): the case-chat /query view with the
+            timeline and evidence provenance; :case keeps legacy case-detail
+            deep links landing inside this entry's module. */}
         <Route path="analysis" element={<AnalysisPage />} />
         <Route path="analysis/:case" element={<AnalysisPage />} />
-        <Route path="search" element={<SearchPage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>
       {/* Unknown hash → this entry's own default page. */}

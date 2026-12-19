@@ -1,31 +1,38 @@
-import { useEffect, useState } from 'react'
+import { type ChangeEvent, useCallback, useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { DownloadIcon, MessageSquareIcon } from 'lucide-react'
-import Button from '@/components/ui/Button'
-import { type DocStatusResponse } from '@/api/lightrag'
+import { Loader2Icon, SparklesIcon, TimerIcon } from 'lucide-react'
+import { useQuerySettingsStore } from '@/stores/querySettings'
 import { useWorkspaceStore } from '@/stores/workspace'
-import CaseDocumentList from '../CaseDocumentList'
+import WorkspaceQueryView from '../WorkspaceQueryView'
+import Button from '@/components/ui/Button'
 import {
-  downloadDocumentContent,
-  fetchDocumentContent,
-  isFetchableFormat,
-  type DocumentContentFormat
-} from '../documentContent'
+  extractCaseTimeline,
+  getCases,
+  type CaseSummary,
+  type TimelineEntry
+} from '@/api/lightrag'
 
-/** The data tabs, in the prototype's order (raw / markdown / okf). */
-const DATA_TABS: { id: DocumentContentFormat; labelKey: string }[] = [
-  { id: 'raw', labelKey: 'board.analysis.tabs.raw' },
-  { id: 'markdown', labelKey: 'board.analysis.tabs.markdown' },
-  { id: 'okf', labelKey: 'board.analysis.tabs.okf' }
+/** Evidence-source provenance buckets the server accepts (raw|markdown|okf). */
+const SOURCE_FILTERS: { id: 'raw' | 'markdown' | 'okf' | undefined; labelKey: string }[] = [
+  { id: undefined, labelKey: 'board.analysis.provenanceFilters.all' },
+  { id: 'raw', labelKey: 'board.analysis.provenanceFilters.raw' },
+  { id: 'markdown', labelKey: 'board.analysis.provenanceFilters.markdown' },
+  { id: 'okf', labelKey: 'board.analysis.provenanceFilters.okf' }
 ]
 
+/** Chunk-type buckets the server accepts (entity|relation|chunk). */
+const CHUNK_TYPES = ['entity', 'relation', 'chunk'] as const
+
 /**
- * 分析 (W4): one case's detail — the material cards on the left, the selected
- * material's data tabs (RAW / markdown / OKF) on the right, and the ask-the-
- * case chat below (placeholder until the W5 integration). The case identity is
- * the route argument when present (/analysis/:case) and the current case
- * otherwise; the kanban cards deep-link through the former.
+ * 分析 (law-case-workbench): the case chat — the query view with the timeline
+ * rail. The chat sends /query with the evidence provenance filters
+ * (source_filter / chunk_type) and the case-analysis prompt template wired
+ * below; the timeline rail extracts the case's event chain via
+ * POST /cases/{id}/timeline (synchronous on the server: a failure stores
+ * nothing, so retry is always safe). The case identity is the route argument
+ * when present (/analysis/:case) and the current case otherwise; the kanban
+ * cards deep-link through the former.
  */
 export default function AnalysisPage() {
   const { t } = useTranslation()
@@ -33,56 +40,6 @@ export default function AnalysisPage() {
   const currentWorkspace = useWorkspaceStore.use.workspace()
 
   const workspace = caseParam ? decodeURIComponent(caseParam) : currentWorkspace
-
-  const [selected, setSelected] = useState<DocStatusResponse | null>(null)
-  const [tab, setTab] = useState<DocumentContentFormat>('raw')
-  const [content, setContent] = useState<string | null>(null)
-  const [loadFailed, setLoadFailed] = useState(false)
-  const [downloadUrl, setDownloadUrl] = useState<string | null>(null)
-
-  // Revoke the previous download's object URL whenever the panel changes.
-  useEffect(() => {
-    return () => {
-      if (downloadUrl) URL.revokeObjectURL(downloadUrl)
-    }
-  }, [downloadUrl])
-
-  useEffect(() => {
-    // No material selected: nothing to fetch, and the panel below renders the
-    // select note instead of stale content.
-    if (!selected) return
-    // OKF has no backend endpoint: the tab renders its placeholder and never
-    // fetches. Anything else reads the content contract.
-    if (!isFetchableFormat(tab)) return
-    let cancelled = false
-    void fetchDocumentContent(selected.id, tab)
-      .then((text) => {
-        if (!cancelled) {
-          setContent(text)
-          setLoadFailed(false)
-        }
-      })
-      .catch((error) => {
-        console.error('Failed to load the material content:', error)
-        if (!cancelled) {
-          setContent(null)
-          setLoadFailed(true)
-        }
-      })
-
-    return () => {
-      cancelled = true
-    }
-  }, [selected, tab])
-
-  const handleDownload = async (): Promise<void> => {
-    if (!selected) return
-    const url = await downloadDocumentContent(
-      selected.id,
-      selected.file_path.split('/').pop() || selected.id
-    )
-    if (url) setDownloadUrl(url)
-  }
 
   if (!workspace) {
     return (
@@ -93,83 +50,216 @@ export default function AnalysisPage() {
   }
 
   return (
-    <div className="flex h-full flex-col gap-3 p-4 md:p-6">
-      <div className="flex min-h-0 grow gap-3">
-        <div className="min-w-0 grow">
-          <CaseDocumentList onSelect={setSelected} />
-        </div>
-
-        <aside className="flex w-full shrink-0 flex-col rounded-xl border border-border bg-card p-3 md:w-96 md:border-l-0 md:p-4">
-          {!selected ? (
-            <p className="py-10 text-center text-sm text-muted-foreground">
-              {t('board.analysis.selectMaterial')}
-            </p>
-          ) : (
-            <>
-              <div className="flex items-center gap-2">
-                <span className="min-w-0 grow truncate text-sm font-medium">
-                  {selected.file_path.split('/').pop() || selected.id}
-                </span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void handleDownload()}
-                  disabled={!content || tab === 'okf'}
-                >
-                  <DownloadIcon className="size-4" aria-hidden="true" />
-                  {t('board.analysis.download')}
-                </Button>
-              </div>
-
-              <div className="mt-2 flex gap-1 rounded-lg bg-secondary p-1" role="tablist">
-                {DATA_TABS.map(({ id, labelKey }) => (
-                  <button
-                    key={id}
-                    role="tab"
-                    aria-selected={tab === id}
-                    onClick={() => setTab(id)}
-                    className={[
-                      'rounded-md px-2.5 py-1 text-xs transition-colors',
-                      tab === id
-                        ? 'bg-card text-foreground'
-                        : 'text-muted-foreground hover:text-foreground'
-                    ].join(' ')}
-                  >
-                    {t(labelKey)}
-                  </button>
-                ))}
-              </div>
-
-              {tab === 'okf' ? (
-                <div className="mt-3 flex min-h-0 grow flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-secondary/40 p-6 text-center">
-                  <p className="text-sm text-muted-foreground">{t('board.analysis.okfPending')}</p>
-                </div>
-              ) : loadFailed ? (
-                <p className="mt-3 text-sm text-destructive" role="alert">
-                  {t('board.analysis.loadFailed')}
-                </p>
-              ) : (
-                <div className="mt-3 min-h-0 grow overflow-auto rounded-lg bg-secondary/40 p-3">
-                  {content === null ? (
-                    <div className="flex h-full items-center justify-center">
-                      <div className="border-primary size-6 animate-spin rounded-full border-4 border-t-transparent" role="status" aria-label="Loading" />
-                    </div>
-                  ) : (
-                    <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-card-foreground">
-                      {content}
-                    </pre>
-                  )}
-                </div>
-              )}
-            </>
-          )}
-        </aside>
+    <div className="flex h-full gap-3 overflow-hidden p-2 md:p-4">
+      <div className="min-w-0 grow">
+        <WorkspaceQueryView />
       </div>
-
-      <div className="flex shrink-0 items-center gap-2 rounded-xl border border-dashed border-border bg-card px-4 py-6 text-sm text-muted-foreground">
-        <MessageSquareIcon className="size-4 shrink-0" aria-hidden="true" />
-        {t('board.analysis.chatPlaceholder')}
-      </div>
+      <aside className="flex w-full shrink-0 flex-col gap-3 overflow-auto md:w-80 md:border-l md:border-border md:p-0">
+        <TimelinePanel caseId={workspace} />
+        <ProvenancePanel />
+        <PromptPanel />
+      </aside>
     </div>
+  )
+}
+
+/** The case's event chain: extracted on demand, retryable on failure. */
+function TimelinePanel({ caseId }: { caseId: string }) {
+  const { t } = useTranslation()
+  const [cases, setCases] = useState<CaseSummary[]>([])
+  const [timeline, setTimeline] = useState<TimelineEntry[]>([])
+  const [extracting, setExtracting] = useState(false)
+  const [extractFailed, setExtractFailed] = useState(false)
+
+  const extract = useCallback(async (): Promise<void> => {
+    setExtracting(true)
+    setExtractFailed(false)
+    try {
+      setTimeline((await extractCaseTimeline(caseId)).timeline)
+    } catch (error) {
+      console.error('Failed to extract the case timeline:', error)
+      setExtractFailed(true)
+    } finally {
+      setExtracting(false)
+    }
+  }, [caseId])
+
+  useEffect(() => {
+    let cancelled = false
+    void getCases()
+      .then((response) => {
+        if (!cancelled) setCases(response.cases)
+      })
+      .catch((error) => {
+        console.error('Failed to load the case list:', error)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  return (
+    <section className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <TimerIcon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+        <h2 className="text-sm font-medium">{t('board.analysis.timeline')}</h2>
+        <select
+          className="ml-auto rounded-lg border border-border bg-secondary px-2 py-1 text-xs"
+          value={caseId}
+          onChange={(event) => {
+            // The rail edits the board's current case; every request carries
+            // the workspace header, so the query view follows automatically.
+            useWorkspaceStore.getState().setWorkspace(event.target.value)
+          }}
+          aria-label={t('board.analysis.caseLabel')}
+        >
+          {cases.length === 0 ? (
+            <option value={caseId}>{caseId}</option>
+          ) : (
+            cases.map((entry) => (
+              <option key={entry.case_id} value={entry.case_id}>
+                {entry.title || entry.case_id}
+              </option>
+            ))
+          )}
+        </select>
+      </div>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => void extract()}
+        disabled={extracting}
+      >
+        {extracting ? (
+          <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
+        ) : (
+          <SparklesIcon className="size-4" aria-hidden="true" />
+        )}
+        {extracting ? t('board.analysis.extracting') : t('board.analysis.extractTimeline')}
+      </Button>
+      {extractFailed ? (
+        <p className="text-sm text-destructive" role="alert">
+          {t('board.analysis.timelineFailed')}{' '}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => void extract()}
+            disabled={extracting}
+          >
+            {t('board.ontology.retry')}
+          </button>
+        </p>
+      ) : null}
+      {timeline.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t('board.analysis.timelineEmpty')}</p>
+      ) : null}
+      {timeline.length > 0 ? (
+        <ol className="flex flex-col gap-1.5">
+          {timeline.map((entry, index) => (
+            <li key={`${entry.time}-${index}`} className="contents sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] sm:gap-2">
+              <span className="font-mono text-xs text-muted-foreground">{entry.time || '—'}</span>
+              <span className="text-xs">{entry.event}</span>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </section>
+  )
+}
+
+/** Evidence provenance: source bucket + chunk-type buckets into /query. */
+function ProvenancePanel() {
+  const { t } = useTranslation()
+  const querySettings = useQuerySettingsStore.use.querySettings()
+  const updateQuerySettings = useQuerySettingsStore.use.updateQuerySettings()
+
+  const setSourceFilter = useCallback(
+    (source: 'raw' | 'markdown' | 'okf' | undefined) => {
+      updateQuerySettings({ source_filter: source })
+    },
+    [updateQuerySettings]
+  )
+
+  const toggleChunkType = useCallback(
+    (chunkType: string) => {
+      const selected = querySettings.chunk_type ?? []
+      const next = selected.includes(chunkType)
+        ? selected.filter((type) => type !== chunkType)
+        : [...selected, chunkType]
+      updateQuerySettings({ chunk_type: next })
+    },
+    [querySettings.chunk_type, updateQuerySettings]
+  )
+
+  return (
+    <section className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
+      <h2 className="text-sm font-medium">{t('board.analysis.provenance')}</h2>
+      <div className="flex flex-wrap gap-1" role="group" aria-label={t('board.analysis.provenance')}>
+        {SOURCE_FILTERS.map(({ id, labelKey }) => (
+          <button
+            key={labelKey}
+            type="button"
+            aria-pressed={querySettings.source_filter === id}
+            onClick={() => setSourceFilter(id)}
+            className={[
+              'rounded-full border px-2 py-0.5 text-xs transition-colors',
+              querySettings.source_filter === id
+                ? 'border-primary bg-primary text-primary-foreground'
+                : 'border-border text-muted-foreground hover:text-foreground'
+            ].join(' ')}
+          >
+            {t(labelKey)}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-1" role="group" aria-label={t('board.analysis.chunkTypes')}>
+        {CHUNK_TYPES.map((chunkType) => {
+          const selected = (querySettings.chunk_type ?? []).includes(chunkType)
+          return (
+            <button
+              key={chunkType}
+              type="button"
+              aria-pressed={selected}
+              onClick={() => toggleChunkType(chunkType)}
+              className={[
+                'rounded-full border px-2 py-0.5 font-mono text-xs capitalize transition-colors',
+                selected
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'border-border text-muted-foreground hover:text-foreground'
+              ].join(' ')}
+            >
+              {chunkType}
+            </button>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+/** The case-analysis prompt template sent as /query's user_prompt. */
+function PromptPanel() {
+  const { t } = useTranslation()
+  const querySettings = useQuerySettingsStore.use.querySettings()
+  const updateQuerySettings = useQuerySettingsStore.use.updateQuerySettings()
+
+  const handleChange = useCallback(
+    (event: ChangeEvent<HTMLTextAreaElement>) => {
+      updateQuerySettings({ user_prompt: event.target.value })
+    },
+    [updateQuerySettings]
+  )
+
+  return (
+    <section className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
+      <h2 className="text-sm font-medium">{t('board.analysis.prompt')}</h2>
+      <textarea
+        className="h-24 resize-none rounded-lg border border-border bg-secondary/40 p-2 font-mono text-xs leading-relaxed"
+        placeholder={t('board.analysis.promptPlaceholder')}
+        value={querySettings.user_prompt}
+        onChange={handleChange}
+        aria-label={t('board.analysis.prompt')}
+      />
+    </section>
   )
 }

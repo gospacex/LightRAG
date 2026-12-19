@@ -6,7 +6,6 @@ import {
   FileTextIcon,
   KanbanSquareIcon,
   LayoutDashboardIcon,
-  MessageSquareIcon,
   NetworkIcon,
   SearchIcon,
   SettingsIcon
@@ -69,17 +68,13 @@ const BOARD_MODULES: readonly BoardModule[] = [
     icon: BoxesIcon
   },
   {
+    // The 分析 (analysis) entry is the query view: case chat + timeline +
+    // evidence progress + provenance-filtered /query (law-case-workbench).
+    // The former case-detail page's content is folded into this module.
     path: '/analysis',
     labelKey: 'board.nav.analysis',
     titleKey: 'board.title.analysis',
     subtitleKey: 'board.subtitle.analysis',
-    icon: MessageSquareIcon
-  },
-  {
-    path: '/search',
-    labelKey: 'board.nav.search',
-    titleKey: 'board.title.search',
-    subtitleKey: 'board.subtitle.search',
     icon: SearchIcon
   },
   {

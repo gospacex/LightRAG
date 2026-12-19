@@ -1,27 +1,26 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  KeyRoundIcon,
-  Loader2Icon,
-  ServerCogIcon,
-  UserRoundIcon,
-  UsersIcon
-} from 'lucide-react'
+import { KeyRoundIcon, Loader2Icon, PlugIcon, ServerCogIcon, UsersIcon } from 'lucide-react'
 import Button from '@/components/ui/Button'
-import { fetchUICustomization, type UICustomization } from '@/api/customization'
+import {
+  getConfig,
+  testConnection,
+  type ConfigGroup,
+  type ConnectionTestResponse
+} from '@/api/lightrag'
 
 type SettingsTab = 'llm' | 'members' | 'permissions'
 
 /**
- * The deployment's UI customization (GET /ui/customization); null when the
+ * The workspace entry's deployment configuration (GET /config). Null when the
  * request fails. Module level so the effect below never reaches a setState
  * synchronously (the react-hooks set-state-in-effect rule).
  */
-const fetchCustomization = async (): Promise<UICustomization | null> => {
+const fetchConfig = async (): Promise<ConfigGroup[] | null> => {
   try {
-    return await fetchUICustomization(null)
+    return (await getConfig()).groups
   } catch (error) {
-    console.error('Failed to load the UI customization:', error)
+    console.error('Failed to load the deployment configuration:', error)
     return null
   }
 }
@@ -31,9 +30,10 @@ const fetchCustomization = async (): Promise<UICustomization | null> => {
  * per owner's 2026-12-19 instruction; case management lives on the board's
  * header switcher + 新建案件 button already).
  *
- * - LLM: the deployment's UI customization (GET /ui/customization) — customized
- *   flag, brand identity (title / description / logo), locale. Read-only by
- *   design: the WebUI never writes deployment branding.
+ * - LLM: the deployment's configuration (GET /config) — read-only field
+ *   groups driven by the env.example keys, values aligned with the live .env,
+ *   plus the POST /config/test connectivity probe (LLM + Embedding).
+ *   The WebUI never writes deployment configuration.
  * - Members / permissions: explicit read-only shells — the backend does not
  *   model per-workspace membership or roles yet, so writing here would be a
  *   fiction; the badge says so instead of a form that pretends to work.
@@ -72,53 +72,138 @@ export default function SettingsPage() {
 
       <div className="min-h-0 grow">
         {tab === 'llm' ? <LlmSettings /> : null}
-        {tab === 'members' ? <ReadOnlyShell icon={UserRoundIcon} /> : null}
+        {tab === 'members' ? <ReadOnlyShell icon={UsersIcon} /> : null}
         {tab === 'permissions' ? <ReadOnlyShell icon={KeyRoundIcon} /> : null}
       </div>
     </div>
   )
 }
 
-/** The deployment's UI customization (GET /ui/customization), fetched once. */
+/** One probe result row inside the connectivity results panel. */
+function ProbeResult({
+  title,
+  result,
+  showDimensions
+}: {
+  title: string
+  result: ConnectionTestResponse['llm']
+  showDimensions?: boolean
+}) {
+  const { t } = useTranslation()
+  const label = result.connected
+    ? [t('board.settings.test.connected'), 'text-emerald-600 dark:text-emerald-400']
+    : [t('board.settings.test.notConnected'), 'text-destructive']
+
+  return (
+    <div className="flex flex-col gap-1 rounded-lg border border-border bg-secondary/40 p-3">
+      <div className="flex items-center gap-2">
+        <span className="text-sm font-medium">{title}</span>
+        <span
+          className={[
+            'rounded-full border px-2 py-0.5 text-xs',
+            result.connected
+              ? 'border-emerald-600/40 bg-emerald-600/10'
+              : 'border-destructive/40 bg-destructive/10'
+          ].join(' ')}
+          role="status"
+        >
+          {label}
+        </span>
+      </div>
+      <dl className="grid gap-x-6 gap-y-1 font-mono text-xs">
+        <div className="contents sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] sm:gap-2 sm:py-0.5">
+          <dt className="text-muted-foreground">{t('board.settings.test.model')}</dt>
+          <dd className="truncate">{result.model || '—'}</dd>
+        </div>
+        <div className="contents sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] sm:gap-2 sm:py-0.5">
+          <dt className="text-muted-foreground">{t('board.settings.test.latency')}</dt>
+          <dd>{result.connected ? `${result.latency_ms} ms` : '—'}</dd>
+        </div>
+        {showDimensions ? (
+          <div className="contents sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] sm:gap-2 sm:py-0.5">
+            <dt className="text-muted-foreground">{t('board.settings.test.dimensions')}</dt>
+            <dd>{result.dimensions ? `${result.dimensions}` : '—'}</dd>
+          </div>
+        ) : null}
+        {!result.connected && result.error ? (
+          <p className="text-destructive">{result.error}</p>
+        ) : null}
+      </dl>
+    </div>
+  )
+}
+
+/** The deployment's configuration (GET /config), read-only, + /config/test. */
 function LlmSettings() {
   const { t } = useTranslation()
-  const [customization, setCustomization] = useState<UICustomization | null>(null)
+  const [groups, setGroups] = useState<ConfigGroup[] | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [testFailed, setTestFailed] = useState(false)
+  const [probe, setProbe] = useState<ConnectionTestResponse | null>(null)
 
   useEffect(() => {
     let cancelled = false
-    void fetchCustomization()
-      .then((customization) => {
-        if (!cancelled) {
-          setCustomization(customization)
-          setLoadFailed(customization === null)
+    void fetchConfig()
+      .then((loaded) => {
+        if (cancelled) return
+        if (loaded === null) {
+          setLoadFailed(true)
+          return
         }
+        setGroups(loaded)
+      })
+      .catch((error) => {
+        console.error('Failed to load the configuration:', error)
+        if (!cancelled) setLoadFailed(true)
       })
     return () => {
       cancelled = true
     }
   }, [])
 
-  const load = useCallback(async (): Promise<void> => {
-    await fetchCustomization()
-      .then((customization) => {
-        setCustomization(customization)
-        setLoadFailed(customization === null)
-      })
+  const runTest = useCallback(async (): Promise<void> => {
+    setTesting(true)
+    setTestFailed(false)
+    try {
+      setProbe(await testConnection())
+    } catch (error) {
+      console.error('Failed to run the connectivity test:', error)
+      setTestFailed(true)
+    } finally {
+      setTesting(false)
+    }
   }, [])
 
   if (loadFailed) {
     return (
       <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
         <p className="text-sm text-destructive">{t('board.settings.llm.loadFailed')}</p>
-        <Button size="sm" variant="outline" onClick={() => void load()}>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            void fetchConfig()
+              .then((loaded) => {
+                if (loaded === null) {
+                  setLoadFailed(true)
+                  return
+                }
+                setGroups(loaded)
+              })
+              .catch((error) => {
+                console.error('Failed to load the configuration:', error)
+                setLoadFailed(true)
+              })
+          }}
+        >
           {t('board.settings.llm.retry')}
         </Button>
       </div>
     )
   }
 
-  if (!customization) {
+  if (!groups) {
     return (
       <div className="flex items-center justify-center py-10">
         <Loader2Icon className="size-6 animate-spin text-muted-foreground" aria-hidden="true" />
@@ -126,41 +211,73 @@ function LlmSettings() {
     )
   }
 
-  const { brand } = customization
-  const rows: { labelKey: string; value: string }[] = [
-    { labelKey: 'board.settings.llm.customized', value: String(customization.customized) },
-    { labelKey: 'board.settings.llm.brandTitle', value: brand.title ?? '' },
-    { labelKey: 'board.settings.llm.brandDescription', value: brand.description ?? '' },
-    { labelKey: 'board.settings.llm.logoUrl', value: brand.logo_url ?? '' },
-    { labelKey: 'board.settings.llm.locale', value: customization.locale ?? '' },
-    { labelKey: 'board.settings.llm.requestedLocale', value: customization.requested_locale ?? '' },
-    { labelKey: 'board.settings.llm.direction', value: customization.direction ?? '' }
-  ]
-
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
-      <p className="text-xs text-muted-foreground">{t('board.settings.llm.description')}</p>
-      {brand.logo_url && (
-        <img
-          src={brand.logo_url}
-          alt={brand.logo_alt || brand.title || 'logo'}
-          className="h-12 w-auto self-start"
-        />
-      )}
-      <dl className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
-        {rows.map((row) => (
-          <div key={row.labelKey} className="contents sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] sm:gap-2 sm:py-1">
-            <dt className="text-sm text-muted-foreground">{t(row.labelKey)}</dt>
-            <dd className="min-w-0 truncate font-mono text-sm">{row.value || '—'}</dd>
-          </div>
-        ))}
-      </dl>
+    <div className="flex flex-col gap-4 overflow-auto">
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">
+        <p className="text-xs text-muted-foreground">{t('board.settings.llm.configDescription')}</p>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => void runTest()}
+          disabled={testing}
+          className="ml-auto"
+        >
+          {testing ? (
+            <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <PlugIcon className="size-4" aria-hidden="true" />
+          )}
+          {testing ? t('board.settings.test.testing') : t('board.settings.test.run')}
+        </Button>
+      </div>
+
+      {probe ? (
+        <div className="flex flex-col gap-3">
+          {testFailed ? (
+            <p className="text-sm text-destructive" role="alert">
+              {t('board.settings.test.failed')}
+            </p>
+          ) : null}
+          <ProbeResult title={t('board.settings.test.llm')} result={probe.llm} />
+          <ProbeResult
+            title={t('board.settings.test.embedding')}
+            result={probe.embedding}
+            showDimensions
+          />
+        </div>
+      ) : testFailed ? (
+        <p className="text-sm text-destructive" role="alert">
+          {t('board.settings.test.failed')}
+        </p>
+      ) : null}
+
+      {groups.map((group) => (
+        <div key={group.group} className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
+          <p className="text-sm font-medium">{t(`board.settings.groups.${group.group}`)}</p>
+          <dl className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+            {group.fields.map((field) => (
+              <div
+                key={field.key}
+                className="contents sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1.4fr)] sm:gap-2 sm:py-1"
+              >
+                <dt className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={field.key}>
+                  {field.key}
+                </dt>
+                <dd className="min-w-0 truncate font-mono text-xs">{field.value || '—'}</dd>
+                <dd className="min-w-0 truncate font-mono text-[10px] text-muted-foreground/70">
+                  {t('board.settings.llm.default')}: {field.default || '—'}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      ))}
     </div>
   )
 }
 
 /** Members / permissions shells: no backend model yet, so the page says so. */
-function ReadOnlyShell({ icon: Icon }: { icon: typeof UserRoundIcon }) {
+function ReadOnlyShell({ icon: Icon }: { icon: typeof UsersIcon }) {
   const { t } = useTranslation()
   return (
     <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
