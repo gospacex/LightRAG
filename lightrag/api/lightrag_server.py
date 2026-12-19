@@ -74,6 +74,7 @@ from lightrag.parser.routing import (
 from lightrag.parser.external.mineru.cache import MinerUParserOptions
 from lightrag.api.routers.query_routes import create_query_routes
 from lightrag.api.routers.graph_routes import create_graph_routes
+from lightrag.api.ontology_routes import create_ontology_routes
 from lightrag.api.routers.ollama_api import OllamaAPI
 from lightrag.api.routers.openai_api import OpenAIAPI
 from lightrag.api.routers.settings_routes import create_settings_routes
@@ -2860,6 +2861,7 @@ def create_app(args):
     # store (per worker, constructed in the lifespan), so not workspace
     # isolated; the single-worker deployment constraint is documented.
     app.include_router(create_member_routes(api_key))
+    app.include_router(create_ontology_routes(rag, api_key))
     # Public read-only customization surface — registered unconditionally:
     # without a bundle it answers 200 {"customized": false, ...}.
     app.include_router(
