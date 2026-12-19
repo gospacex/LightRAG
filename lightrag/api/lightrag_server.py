@@ -62,6 +62,7 @@ from lightrag.api.routers.document_routes import (
     DocumentManager,
     create_document_routes,
 )
+from lightrag.api.document_ext_routes import create_document_ext_routes
 from lightrag.parser.docx.smart_heading.nlp import SmartHeadingNLPError
 from lightrag.parser.plugins import load_third_party_parsers
 from lightrag.chunker.plugins import load_and_resolve_chunker
@@ -2879,12 +2880,12 @@ def create_app(args):
     # (after these calls), which is why the factories read it from app.state
     # rather than taking it as an argument here.
     app.include_router(create_document_routes(rag, doc_manager, api_key))
-    # Law-case-workbench source page extensions (stats / okf_summary /
-    # preview / download / markdown read+edit / versions): same per-request
-    # workspace resolution as the document router. Its /download duplicates
-    # the document router's richer endpoint and is shadowed by registration
-    # order (the document router is mounted first); kept here so the module
-    # stays a self-contained contract surface.
+    # Document extension surface (stats, preview, download, markdown read+edit,
+    # versions, okf_summary): same per-request workspace resolution as the
+    # document router. Its /download duplicates the document router's richer
+    # endpoint and is shadowed by registration order (the document router is
+    # mounted first); kept here so the module stays a self-contained contract
+    # surface.
     app.include_router(create_document_ext_routes(rag, api_key))
     app.include_router(create_query_routes(rag, api_key, args.top_k))
     app.include_router(create_graph_routes(rag, api_key))
