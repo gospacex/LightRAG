@@ -25,6 +25,7 @@ from lightrag.utils import (
     performance_timing_log,
     safe_log_value,
     validate_workspace,
+    workspace_storage_dirname,
     _consume_future_exception,
     _wait_deferring_cancellation,
     retract_cancellation_deferred,
@@ -33,6 +34,12 @@ import aiofiles
 import traceback
 from datetime import datetime, timezone
 from pathlib import Path
+from lightrag.api.workspace_registry import (
+    WORKSPACE_HEADER,
+    InvalidWorkspaceError,
+    resolve_workspace,
+    workspace_rejection,
+)
 from typing import (
     Annotated,
     Awaitable,
@@ -57,6 +64,7 @@ from fastapi import (
     Response,
     UploadFile,
 )
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -73,6 +81,7 @@ from lightrag.base import (
     CURSOR_START,
     CursorAfter,
     CursorPosition,
+    DocProcessingStatus,
     DocStatus,
     SourceAbsent,
     SourceConflict,
@@ -188,6 +197,12 @@ def format_datetime(dt: Any) -> Optional[str]:
 # create_app for different `--api-prefix` values — would re-decorate the
 # same router each time, accumulating duplicate routes and triggering
 # FastAPI's "Duplicate Operation ID" warnings.
+#
+# Multi-workspace (Plan B): the router stays ONE per factory call — there is
+# no per-workspace route registration. A request's workspace is resolved
+# per request instead, by ``resolve_document_workspace`` (a Depends
+# parameter on every handler), after auth and before any handler-body
+# await; the handlers then serve that workspace's (rag, doc_manager) pair.
 
 UNKNOWN_FILE_SOURCE = "unknown_source"
 LEGACY_EMPTY_FILE_PATH_SENTINELS = {"", "no-file-path"}
@@ -1160,6 +1175,70 @@ _INTERNAL_METADATA_KEYS = frozenset(
     {"smartheading_llm_cache_ids", SOURCE_LOCATION_METADATA_KEY}
 )
 
+KANBAN_LANE_STATUS_KEY = "kanban_lane"
+"""doc_status.metadata key holding the operator-assigned kanban lane.
+
+The kanban board's lanes (pending / investigating / trial / closed) are a
+workspace-level aggregation over pipeline statuses, and a per-document drag
+needs a place to record the lane an operator moved a document INTO without
+pretending the pipeline status vocabulary grew four members: writing a lane
+name into ``doc_status.status`` would make every status-driven surface (status
+filters, scheduling sweeps, the case-lane aggregation) read a status it does
+not know. The lane is an overlay the document-level board reads from here; the
+pipeline status column keeps its meaning. A document with no key has never
+been dragged — the board derives its lane from its pipeline status then.
+"""
+
+KANBAN_LANE_VERSION_KEY = "kanban_lane_version"
+"""Monotonic transition counter maintained by PATCH /documents/{doc_id}/status.
+
+The optimistic-concurrency token read when a client sends ``version``; every
+successful lane change increments it. Absent (never-dragged document) reads as
+0. It lives in metadata because doc_status has no version column — written
+through the same metadata read-merge-write the pipeline's own metadata writers
+use, so a racing writer's lost update heals on the next write.
+"""
+
+
+class KanbanLaneStatus(str, Enum):
+    """The kanban swimlane vocabulary (mirrors kanbanAggregation.ts).
+
+    PENDING: nothing filed yet; INVESTIGATING: materials under processing;
+    TRIAL: open work needing attention; CLOSED: every material ingested.
+    Lane names, never pipeline statuses: they are written to
+    ``doc_status.metadata[KANBAN_LANE_STATUS_KEY]``, never to ``status``.
+    """
+
+    PENDING = "pending"
+    INVESTIGATING = "investigating"
+    TRIAL = "trial"
+    CLOSED = "closed"
+
+
+class DocumentStatusUpdateRequest(BaseModel):
+    """Body of PATCH /documents/{doc_id}/status (kanban lane dragging).
+
+    ``status`` is the lane the document is dragged to. ``version`` and
+    ``updated_at`` are the client's last-seen optimistic-concurrency tokens:
+    send either (or both) to have the endpoint refuse (409) a document that
+    changed since; send neither to overwrite unconditionally.
+    """
+
+    status: KanbanLaneStatus = Field(
+        description="The kanban swimlane to move the document to"
+    )
+    version: Optional[int] = Field(
+        default=None,
+        ge=0,
+        description="Last-seen kanban_lane_version; 409 when it is stale",
+    )
+    updated_at: Optional[str] = Field(
+        default=None,
+        description=(
+            "Last-seen updated_at as echoed by the API; 409 when it is stale"
+        ),
+    )
+
 
 class DocStatusResponse(BaseModel):
     id: str = Field(description="Document identifier")
@@ -1602,9 +1681,13 @@ class DocumentManager:
         self.indexed_files = set()
 
         # Create workspace-specific input directory
-        # If workspace is provided, create a subdirectory for data isolation
+        # If workspace is provided, create a subdirectory for data isolation.
+        # The directory name is the storage-safe spelling of the workspace
+        # (workspace_storage_dirname), so a name carrying Unicode keeps its
+        # data on filesystems that cannot hold non-ASCII paths; the
+        # workspace's own name stays what the API reports.
         if workspace:
-            self.input_dir = self.base_input_dir / workspace
+            self.input_dir = self.base_input_dir / workspace_storage_dirname(workspace)
         else:
             self.input_dir = self.base_input_dir
 
@@ -1743,6 +1826,27 @@ class DocumentManager:
             else resolve_file_parser_engine(filename)
         )
         return parser_engine_supports_suffix(engine, parser_suffix(filename))
+
+
+WORKSPACE_HEADER = "LIGHTRAG-WORKSPACE"
+"""The request header naming the target workspace (the workspace registry
+contract: a missing header falls back to the server's default workspace,
+a present one must be a legal name)."""
+
+
+class DocumentWorkspaceContext(NamedTuple):
+    """One request's resolved document context: a workspace's (rag, doc_manager) pair.
+
+    Both halves come from ONE resolution — a registry entry, whose rag and
+    doc_manager were built together and never rebound, or the factory's
+    closure-bound pair — so a dual-dependency handler can never serve one
+    workspace's documents with another workspace's rag. ``workspace`` names
+    what the pair serves; the handlers keep deriving it from ``rag.workspace``.
+    """
+
+    rag: LightRAG
+    doc_manager: DocumentManager
+    workspace: str
 
 
 def get_doc_status_value(doc_status: Any) -> str:
@@ -3595,6 +3699,95 @@ async def _row_source_file(rag: LightRAG, doc_id: str) -> str | None:
     return read_source_file_basename(getattr(row, "metadata", None) or {})
 
 
+async def _hydrate_doc_record(rag: LightRAG, doc_id: str) -> DocProcessingStatus | None:
+    """Hydrate one document's full doc_status row, confirming it exists.
+
+    ``get_full_docs_by_ids(strict=True)`` fails loud on a storage error (never
+    reads one as absence) and omits only ids positively confirmed gone, so a
+    ``None`` here is a genuine "no such document" (404-worthy) while an
+    exception is a storage failure (500-worthy). The record carries the
+    canonical ``file_path`` the content/download endpoints resolve.
+    """
+    rows = await rag.doc_status.get_full_docs_by_ids([doc_id], strict=True)
+    return rows.get(doc_id)
+
+
+def _archived_source_variants(parsed_dir: Path, file_path: str) -> list[Path]:
+    """Numbered archive copies of ``file_path`` under ``__parsed__``.
+
+    Consulted only when the exact basename is missing: a processed document's
+    source was moved there under its own name, and
+    ``move_file_to_parsed_dir`` renames it to ``name_001.ext`` /
+    ``name_0100000000.ext`` only when the name is taken. ``_archive_index``
+    maps BOTH readings of a numbered name (``report_001.pdf`` is listed under
+    ``report.pdf`` and itself), so one lone variant is the document's renamed
+    source and several are ambiguous — source_check's lone-copy trust rule.
+    """
+    variants: list[Path] = []
+    for name in _archive_index(parsed_dir).get(file_path, []):
+        if name == file_path:
+            continue
+        candidate = parsed_dir / name
+        if candidate.is_file():
+            variants.append(candidate)
+    return variants
+
+
+async def _resolve_document_source_file(
+    doc_manager: DocumentManager, file_path: str
+) -> Path:
+    """Locate the physical source file of one document under ``__parsed__``.
+
+    Read-only resolution shared by ``/documents/{doc_id}/content`` (raw) and
+    ``/documents/{doc_id}/download``: the exact basename first, then the
+    archived variants. ``409`` when several copies may be the document's
+    source (which one owns it cannot be told — repair first, mirroring
+    source_check's refusal to trust a multi-copy archive), ``404`` when no
+    file can be found at all.
+    """
+    parsed_dir = doc_manager.input_dir / PARSED_DIR_NAME
+    exact = parsed_dir / file_path
+    if exact.is_file():
+        return exact
+    variants = await asyncio.to_thread(_archived_source_variants, parsed_dir, file_path)
+    if len(variants) == 1:
+        return variants[0]
+    if variants:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"{PARSED_DIR_NAME} holds {len(variants)} files that may be the "
+                f"archived source of '{file_path}' "
+                f"({', '.join(sorted(v.name for v in variants))}); which one "
+                "this document owns cannot be told, so reading it is refused — "
+                "repair the ambiguity (rename or remove the extra copies) first"
+            ),
+        )
+    raise HTTPException(
+        status_code=404,
+        detail=f"No source file found for '{file_path}' in {PARSED_DIR_NAME}.",
+    )
+
+
+async def _read_full_docs_content(rag: LightRAG, doc_id: str) -> str | None:
+    """The document's stored full-content text, or ``None`` when none is stored.
+
+    ``full_docs`` is the only store holding document text and no HTTP path
+    read it before the content endpoint's markdown format. A strict point read
+    fails loud on a storage error (never a miss); a backend without strict
+    reads falls back to the best-effort read. ``None`` covers a missing row, a
+    pending-parse stub and records whose content is not text.
+    """
+    store = rag.full_docs
+    if getattr(store, "supports_strict_point_reads", False):
+        record = await store.get_by_id_strict(doc_id)
+    else:
+        record = await store.get_by_id(doc_id)
+    if isinstance(record, dict) and isinstance(record.get("content"), str):
+        return record["content"]
+    return None
+
+
 async def classify_scan_file(
     rag: LightRAG, file_path: Path, canonical_source_key: str
 ) -> _ScanFileDecision:
@@ -3773,9 +3966,12 @@ def _scan_spool_base_dir(rag: LightRAG) -> Path | None:
     workspace = getattr(rag, "workspace", "") or ""
     if not workspace:
         return base / "unnamed"
-    # Reuses the storage layer's rule rather than sanitizing: a workspace that
-    # could escape its directory is a configuration error everywhere else too.
-    return base / "named" / validate_workspace(workspace)
+    # Reuses the storage layer's directory-name rule rather than
+    # sanitizing: a workspace that could escape its directory is a
+    # configuration error everywhere else too. The name is validated
+    # first (fail-closed), then mapped to its ASCII-only storage spelling.
+    validate_workspace(workspace)
+    return base / "named" / workspace_storage_dirname(workspace)
 
 
 class _ScanCandidateSpool:
@@ -5083,11 +5279,77 @@ def create_document_routes(
     # Create combined auth dependency for document routes
     combined_auth = get_combined_auth_dependency(api_key)
 
+    async def resolve_document_workspace(
+        request: Request,
+    ) -> DocumentWorkspaceContext:
+        """Resolve this request's (rag, doc_manager) pair for its workspace, once.
+
+        Runs after auth (decorator dependencies resolve before the handler's
+        own parameters) and before any handler-body await, so ingress and
+        namespace handles are never lazily resolved inside a lock critical
+        section.
+
+        The registry is the workspace registry (Wave 1), read from
+        ``app.state``: ``get_or_create(workspace)`` returns the entry whose
+        rag and doc_manager were built together and never rebound — the
+        same-workspace guarantee the dual-dependency handlers need — and a
+        legal but never-seen workspace is created transparently (the data
+        endpoints' lazy auto-create; an unknown workspace is never a 404).
+        When the registry is not wired (single-workspace servers, old
+        callers, test rigs), the factory's closure-bound pair serves every
+        request: the previous single-workspace behavior, unchanged.
+        """
+        default_workspace = getattr(rag, "workspace", "")
+        header = request.headers.get(WORKSPACE_HEADER)
+        if header is None or not header.strip():
+            workspace = default_workspace
+        else:
+            try:
+                workspace = resolve_workspace(header, default_workspace)
+            except InvalidWorkspaceError as exc:
+                raise workspace_rejection(exc) from exc
+
+        registry = getattr(request.app.state, "registry", None)
+        if registry is None:
+            # Registry not wired: single-workspace mode. The header above
+            # is still validated when present (an illegal name is refused
+            # fail-closed, never silently ignored), but the closure pair
+            # serves the request.
+            return DocumentWorkspaceContext(
+                rag=rag, doc_manager=doc_manager, workspace=default_workspace
+            )
+        try:
+            entry = await registry.get_or_create(workspace)
+        except ValueError as exc:
+            # The registry re-validates the name fail-closed; its
+            # InvalidWorkspaceError (a ValueError) maps to the same 400.
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return DocumentWorkspaceContext(
+            rag=entry.rag, doc_manager=entry.doc_manager, workspace=workspace
+        )
+
+    def _adopt_workspace_pair(workspace_ctx: Any) -> DocumentWorkspaceContext:
+        """Normalize a handler's ``workspace_ctx`` parameter.
+
+        Through FastAPI the parameter is the resolved context. A DIRECT
+        call of the endpoint function (test rigs resolve no dependencies)
+        leaves the ``Depends`` default in place, and that call is served
+        the factory's closure pair — the single-workspace behavior.
+        """
+        if not isinstance(workspace_ctx, DocumentWorkspaceContext):
+            return DocumentWorkspaceContext(
+                rag=rag,
+                doc_manager=doc_manager,
+                workspace=getattr(rag, "workspace", ""),
+            )
+        return workspace_ctx
+
     @router.post(
         "/scan", response_model=ScanResponse, dependencies=[Depends(combined_auth)]
     )
     async def scan_for_new_documents(
         managed_tasks: set = Depends(get_managed_background_tasks),
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
     ):
         """
         Trigger the scanning process for new documents.
@@ -5141,6 +5403,11 @@ def create_document_routes(
                 (all records are valid RUNNING jobs), 409 on a track-id
                 collision, 503 when the job store is unavailable.
         """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
+        doc_manager = workspace_ctx.doc_manager
         from lightrag.exceptions import PipelineNotInitializedError
         from lightrag.kg.pipeline_ingress import (
             ManualRetryPublishResult,
@@ -5457,7 +5724,10 @@ def create_document_routes(
         response_model=ScanJobStatusResponse,
         dependencies=[Depends(combined_auth)],
     )
-    async def get_scan_job_status(track_id: str):
+    async def get_scan_job_status(
+        track_id: str,
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
+    ):
         """
         Report the bounded status of one scan job (LR2 §8.6).
 
@@ -5476,6 +5746,10 @@ def create_document_routes(
             HTTPException: 404 when no job record exists for ``track_id``; 503
                 when the job store is unavailable.
         """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
         store = _resolve_scan_job_store(rag)
         if store is None:
             raise HTTPException(
@@ -5509,6 +5783,7 @@ def create_document_routes(
         cursor: Optional[str] = Query(
             None, description="next_cursor from a previous page (opaque)"
         ),
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
     ):
         """
         List canonical source keys claimed by more than one primary document.
@@ -5530,6 +5805,10 @@ def create_document_routes(
                 resolution); 503 when the storage control plane is unavailable
                 (e.g. a derived index still rebuilding).
         """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
         position = _decode_source_conflict_cursor(cursor)
         try:
             page = await rag.doc_status.list_source_conflicts_page(
@@ -5577,6 +5856,7 @@ def create_document_routes(
     async def repair_source_conflict(
         payload: SourceConflictRepairRequest,
         http_request: Request,
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
     ):
         """
         Settle one source conflict by naming the document that keeps the source.
@@ -5618,6 +5898,10 @@ def create_document_routes(
                 cannot repair conflicts; 503 when storage is unavailable; 422
                 when a commit omits the CAS tokens.
         """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
         actor = http_request.client.host if http_request.client else "unknown"
         audit_key = safe_log_value(payload.canonical_source_key)
         audit_primary = safe_log_value(payload.primary_doc_id)
@@ -5805,6 +6089,7 @@ def create_document_routes(
         managed_tasks: set = Depends(get_managed_background_tasks),
         file: UploadFile = File(...),
         http_request: Request = None,
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
     ):
         """
         Upload a file to the input directory and index it.
@@ -5882,6 +6167,11 @@ def create_document_routes(
                 chunking configuration (an explicit ``C`` selector without a
                 custom ``LightRAG.chunking_func``), 500 other errors.
         """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
+        doc_manager = workspace_ctx.doc_manager
         from lightrag.kg.shared_storage import start_reserved_background_task
 
         enqueue_token, admission_adopted = _adopt_or_new_enqueue_token(http_request)
@@ -6196,6 +6486,7 @@ def create_document_routes(
         request: InsertTextRequest,
         managed_tasks: set = Depends(get_managed_background_tasks),
         http_request: Request = None,
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
     ):
         """
         Insert text into the RAG system.
@@ -6226,6 +6517,10 @@ def create_document_routes(
                 or scan/destructive job in flight, 413 text over
                 ``MAX_DOCUMENT_TEXT_BYTES``, 500 other errors.
         """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
         from lightrag.kg.shared_storage import start_reserved_background_task
 
         enqueue_token, admission_adopted = _adopt_or_new_enqueue_token(http_request)
@@ -6331,6 +6626,7 @@ def create_document_routes(
         request: InsertTextsRequest,
         managed_tasks: set = Depends(get_managed_background_tasks),
         http_request: Request = None,
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
     ):
         """
         Insert multiple texts into the RAG system.
@@ -6362,6 +6658,10 @@ def create_document_routes(
                 than ``MAX_TEXTS_PER_REQUEST`` allows or a text over
                 ``MAX_DOCUMENT_TEXT_BYTES``, 500 other errors.
         """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
         from lightrag.kg.shared_storage import start_reserved_background_task
 
         enqueue_token, admission_adopted = _adopt_or_new_enqueue_token(http_request)
@@ -6515,6 +6815,7 @@ def create_document_routes(
                 )
             ),
         ] = False,
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
     ):
         """
         Clear all documents from the RAG system.
@@ -6584,6 +6885,11 @@ def create_document_routes(
             HTTPException: Raised when a serious error occurs during the clearing process,
                           with status code 500 and error details in the detail field.
         """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
+        doc_manager = workspace_ctx.doc_manager
         from lightrag.kg.shared_storage import (
             get_namespace_data,
             get_namespace_lock,
@@ -7124,6 +7430,7 @@ def create_document_routes(
                 )
             ),
         ] = None,
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
     ):
         """
         Clear the query-answer cache without touching documents.
@@ -7149,6 +7456,10 @@ def create_document_routes(
                 commit landed only in part. The cache may be partly cleared;
                 re-run to finish it.
         """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
         types = sorted(set(cache_type or ("query", "keywords")))
         try:
             deleted = await rag.aclear_query_cache(types)
@@ -7168,7 +7479,9 @@ def create_document_routes(
         dependencies=[Depends(combined_auth)],
         response_model=PipelineStatusResponse,
     )
-    async def get_pipeline_status() -> PipelineStatusResponse:
+    async def get_pipeline_status(
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
+    ) -> PipelineStatusResponse:
         """
         Get the current status of the document indexing pipeline.
 
@@ -7190,6 +7503,10 @@ def create_document_routes(
         Raises:
             HTTPException: If an error occurs while retrieving pipeline status (500)
         """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
         try:
             from lightrag.kg.shared_storage import (
                 get_namespace_data,
@@ -7293,6 +7610,7 @@ def create_document_routes(
     async def delete_document(
         delete_request: DeleteDocRequest,
         managed_tasks: set = Depends(get_managed_background_tasks),
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
     ) -> DeleteDocByIdResponse:
         """
         Delete documents and all their associated data by their IDs using background processing.
@@ -7339,6 +7657,11 @@ def create_document_routes(
             HTTPException:
               - 500: If an unexpected internal error occurs during initialization.
         """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
+        doc_manager = workspace_ctx.doc_manager
         from lightrag.kg.shared_storage import start_reserved_background_task
 
         doc_ids = delete_request.doc_ids
@@ -7426,7 +7749,10 @@ def create_document_routes(
         response_model=TrackStatusResponse,
         dependencies=[Depends(combined_auth)],
     )
-    async def get_track_status(track_id: str) -> TrackStatusResponse:
+    async def get_track_status(
+        track_id: str,
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
+    ) -> TrackStatusResponse:
         """
         Get the processing status of documents by tracking ID.
 
@@ -7445,6 +7771,10 @@ def create_document_routes(
         Raises:
             HTTPException: If track_id is invalid (400) or an error occurs (500).
         """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
         try:
             # Validate track_id
             if not track_id or not track_id.strip():
@@ -7494,6 +7824,258 @@ def create_document_routes(
             logger.error(traceback.format_exc())
             raise internal_server_error(e)
 
+    @router.get(
+        "/{doc_id}/content",
+        dependencies=[Depends(combined_auth)],
+    )
+    async def get_document_content(
+        doc_id: str,
+        format: Literal["raw", "markdown"] = Query(default="raw"),
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
+    ) -> Response:
+        """
+        Read one document's content: its raw source file (``format=raw``,
+        default) or its stored text (``format=markdown``).
+
+        ``raw`` serves the physical source file the workspace's pipeline
+        archived under ``__parsed__`` (post-processing the source is moved
+        there by ``move_file_to_parsed_dir``): the exact recorded basename
+        first, then its numbered archive variants. The response is
+        ``text/plain`` and preview-friendly — byte-exact downloads of binary
+        files are the job of ``/documents/{doc_id}/download``, which shares
+        this endpoint's file-resolution rules.
+
+        ``markdown`` reads the content stored in the workspace's ``full_docs``
+        store — the document text itself, of which no HTTP path read before —
+        as ``application/json`` ``{"content", "format", "doc_id"}``.
+
+        Raises:
+            HTTPException: 400 for an empty document id, 404 when the document,
+                its content or its source file cannot be found, 409 when several
+                archived copies make the source ambiguous, 422 for an unknown
+                format, 500 on a storage error.
+        """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
+        doc_manager = workspace_ctx.doc_manager
+        if not doc_id or not doc_id.strip():
+            raise HTTPException(status_code=400, detail="Document ID cannot be empty")
+        doc_id = doc_id.strip()
+        try:
+            record = await _hydrate_doc_record(rag, doc_id)
+            if record is None:
+                raise HTTPException(
+                    status_code=404, detail=f"Document {doc_id} not found"
+                )
+
+            if format == "markdown":
+                content = await _read_full_docs_content(rag, doc_id)
+                if content is None:
+                    raise HTTPException(
+                        status_code=404,
+                        detail=f"Document {doc_id} has no stored content",
+                    )
+                return JSONResponse(
+                    {"content": content, "format": "markdown", "doc_id": doc_id},
+                    headers={"Vary": WORKSPACE_HEADER},
+                )
+
+            file_path = normalize_file_path(record.file_path)
+            if file_path == UNKNOWN_FILE_SOURCE:
+                raise HTTPException(
+                    status_code=404,
+                    detail=(
+                        f"Document {doc_id} has no recorded source file, so no "
+                        f"raw content can be read"
+                    ),
+                )
+            source = await _resolve_document_source_file(doc_manager, file_path)
+            payload = await asyncio.to_thread(source.read_bytes)
+            return PlainTextResponse(
+                payload.decode("utf-8", errors="replace"),
+                headers={"Vary": WORKSPACE_HEADER},
+            )
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.error(f"Error getting content for document {doc_id}: {str(e)}")
+            logger.error(traceback.format_exc())
+            raise internal_server_error(e)
+
+    @router.get(
+        "/{doc_id}/download",
+        dependencies=[Depends(combined_auth)],
+    )
+    async def download_document_source(
+        doc_id: str,
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
+    ) -> FileResponse:
+        """
+        Download one document's raw source file as an attachment.
+
+        Byte-exact, binary-safe streaming of the physical source file the
+        workspace's pipeline archived under ``__parsed__`` — the same
+        file-resolution rules as ``/documents/{doc_id}/content`` with
+        ``format=raw`` (exact recorded basename first, then numbered archive
+        variants; ambiguous copies are a 409, a missing file a 404). The
+        ``Content-Disposition`` filename is the recorded basename.
+
+        Raises:
+            HTTPException: 400 for an empty document id, 404 when the document
+                or its source file cannot be found, 409 when several archived
+                copies make the source ambiguous, 500 on a storage error.
+        """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
+        doc_manager = workspace_ctx.doc_manager
+        if not doc_id or not doc_id.strip():
+            raise HTTPException(status_code=400, detail="Document ID cannot be empty")
+        doc_id = doc_id.strip()
+        try:
+            record = await _hydrate_doc_record(rag, doc_id)
+            if record is None:
+                raise HTTPException(
+                    status_code=404, detail=f"Document {doc_id} not found"
+                )
+            file_path = normalize_file_path(record.file_path)
+            if file_path == UNKNOWN_FILE_SOURCE:
+                raise HTTPException(
+                    status_code=404,
+                    detail=(
+                        f"Document {doc_id} has no recorded source file, so no "
+                        f"file can be downloaded"
+                    ),
+                )
+            source = await _resolve_document_source_file(doc_manager, file_path)
+            return FileResponse(
+                source,
+                filename=Path(file_path).name,
+                headers={"Vary": WORKSPACE_HEADER},
+            )
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.error(f"Error downloading source for document {doc_id}: {str(e)}")
+            logger.error(traceback.format_exc())
+            raise internal_server_error(e)
+
+    @router.patch(
+        "/{doc_id}/status",
+        response_model=DocStatusResponse,
+        dependencies=[Depends(combined_auth)],
+    )
+    async def update_document_status(
+        doc_id: str,
+        payload: DocumentStatusUpdateRequest,
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
+    ) -> DocStatusResponse:
+        """Move one document to a kanban swimlane (the board's drag-and-drop).
+
+        ``status`` is a lane name (pending / investigating / trial / closed),
+        NOT a pipeline status: the lane is recorded in
+        ``doc_status.metadata[KANBAN_LANE_STATUS_KEY]`` so the pipeline status
+        column keeps its meaning for status filters, scheduling sweeps and
+        the case-lane aggregation. The document's pipeline status is left
+        untouched — a lane move is an operator annotation, not a pipeline
+        command.
+
+        Optimistic concurrency: send ``version`` (the last-seen
+        ``kanban_lane_version``) and/or ``updated_at`` (the last-seen
+        ``updated_at`` as echoed by the API) to have the endpoint refuse a
+        document that changed since (409). Send neither to overwrite
+        unconditionally. Every successful lane change increments the lane
+        version, so a client that keeps echoing it never overwrites a
+        concurrent drag.
+
+        Raises:
+            HTTPException: 400 for an empty document id; 404 when the
+                document is not in this workspace; 409 on a stale version
+                or updated_at; 422 for an unknown lane (rejected by the
+                request model before the handler runs); 500 on a storage
+                error.
+        """
+        # This request's workspace pair: resolved after auth and before
+        # any handler-body await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
+        if not doc_id or not doc_id.strip():
+            raise HTTPException(status_code=400, detail="Document ID cannot be empty")
+        doc_id = doc_id.strip()
+        try:
+            record = await _hydrate_doc_record(rag, doc_id)
+            if record is None:
+                raise HTTPException(
+                    status_code=404, detail=f"Document {doc_id} not found"
+                )
+
+            metadata = dict(record.metadata or {})
+            current_version = metadata.get(KANBAN_LANE_VERSION_KEY, 0)
+            if not isinstance(current_version, int) or isinstance(
+                current_version, bool
+            ):
+                current_version = 0
+
+            if payload.version is not None and payload.version != current_version:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"Document {doc_id} was moved by another request "
+                        f"(kanban_lane_version {current_version}); refresh "
+                        "and retry"
+                    ),
+                )
+            if payload.updated_at is not None and payload.updated_at != (
+                record.updated_at or ""
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"Document {doc_id} was changed by another request "
+                        f"(updated_at {record.updated_at}); refresh and retry"
+                    ),
+                )
+
+            metadata[KANBAN_LANE_STATUS_KEY] = payload.status.value
+            metadata[KANBAN_LANE_VERSION_KEY] = current_version + 1
+            await rag.doc_status.update_doc_status_fields(
+                doc_id,
+                {"metadata": metadata},
+            )
+
+            updated = await _hydrate_doc_record(rag, doc_id)
+            if updated is None:
+                # The storage accepted the write but no longer reads the
+                # document back: fail loud rather than report a move that
+                # cannot be evidenced.
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"Document {doc_id} could not be read back after update",
+                )
+
+            return DocStatusResponse(
+                id=doc_id,
+                content_summary=updated.content_summary,
+                content_length=updated.content_length,
+                status=updated.status,
+                created_at=format_datetime(updated.created_at),
+                updated_at=format_datetime(updated.updated_at),
+                track_id=updated.track_id,
+                chunks_count=updated.chunks_count,
+                error_msg=updated.error_msg,
+                metadata=updated.metadata,
+                file_path=normalize_file_path(updated.file_path),
+            )
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.error(f"Error updating status for document {doc_id}: {str(e)}")
+            logger.error(traceback.format_exc())
+            raise internal_server_error(e)
+
     @router.post(
         "/paginated",
         response_model=PaginatedDocsResponse,
@@ -7501,6 +8083,7 @@ def create_document_routes(
     )
     async def get_documents_paginated(
         request: DocumentsRequest,
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
     ) -> PaginatedDocsResponse:
         """
         Get documents with pagination support.
@@ -7521,6 +8104,10 @@ def create_document_routes(
         Raises:
             HTTPException: If an error occurs while retrieving documents (500).
         """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
         trace_id = uuid4().hex[:8]
         request_start = time.perf_counter()
         status_filter_value = (
@@ -7680,7 +8267,9 @@ def create_document_routes(
         response_model=StatusCountsResponse,
         dependencies=[Depends(combined_auth)],
     )
-    async def get_document_status_counts() -> StatusCountsResponse:
+    async def get_document_status_counts(
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
+    ) -> StatusCountsResponse:
         """
         Get counts of documents by status.
 
@@ -7693,6 +8282,10 @@ def create_document_routes(
         Raises:
             HTTPException: If an error occurs while retrieving status counts (500).
         """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
         try:
             status_counts = await rag.doc_status.get_all_status_counts()
             return StatusCountsResponse(status_counts=status_counts)
@@ -7709,6 +8302,7 @@ def create_document_routes(
     )
     async def get_supported_file_types(
         response: Response,
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
     ) -> SupportedFileTypesResponse:
         """
         Get the upload allowlist and the parser capability matrix.
@@ -7727,6 +8321,10 @@ def create_document_routes(
         ``Vary`` header, declared ahead of time so caches never reuse a
         response across workspaces).
         """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        doc_manager = workspace_ctx.doc_manager
         response.headers["Cache-Control"] = "no-store"
         response.headers["Vary"] = "LIGHTRAG-WORKSPACE"
         return SupportedFileTypesResponse(
@@ -7741,6 +8339,7 @@ def create_document_routes(
     )
     async def check_document_sources(
         request: SourceCheckRequest,
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
     ) -> SourceCheckResponse:
         """
         Tell, per file name and SHA-256, whether the workspace holds that file.
@@ -7764,6 +8363,11 @@ def create_document_routes(
             HTTPException: 400 for a path or unsafe name (as on upload), 422
                 for a malformed request, 500 on a storage error.
         """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
+        doc_manager = workspace_ctx.doc_manager
         input_dir = doc_manager.input_dir
         parsed_dir = input_dir / PARSED_DIR_NAME
         names = [sanitize_filename(entry.name, input_dir) for entry in request.files]
@@ -7921,6 +8525,7 @@ def create_document_routes(
     )
     async def reprocess_failed_documents(
         managed_tasks: set = Depends(get_managed_background_tasks),
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
     ):
         """
         Reprocess existing failed, pending, or interrupted document records
@@ -7955,6 +8560,10 @@ def create_document_routes(
                 required, or a clear/delete is dropping storages); 500 on
                 unexpected errors while initiating reprocessing.
         """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
         from lightrag.exceptions import PipelineNotInitializedError
         from lightrag.kg.shared_storage import (
             ManualIntentRefused,
@@ -8070,6 +8679,7 @@ def create_document_routes(
     )
     async def force_reset_recovery(
         request: ForceResetRecoveryRequest,
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
     ) -> ForceResetRecoveryResponse:
         """Force-clear a ``recovery_required`` fence (UNSAFE, manual).
 
@@ -8114,6 +8724,10 @@ def create_document_routes(
         which a retry completes; the opposite order would admit "fence down,
         intents still queued", where ``/scan`` stays refused and nothing says so.
         """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
         from lightrag.exceptions import PipelineNotInitializedError
         from lightrag.kg.shared_storage import (
             ENQUEUE_RESERVATION_KIND,
@@ -8369,7 +8983,9 @@ def create_document_routes(
         response_model=CancelPipelineResponse,
         dependencies=[Depends(combined_auth)],
     )
-    async def cancel_pipeline():
+    async def cancel_pipeline(
+        workspace_ctx: DocumentWorkspaceContext = Depends(resolve_document_workspace),
+    ):
         """
         Request cancellation of the currently running pipeline.
 
@@ -8390,6 +9006,10 @@ def create_document_routes(
         Raises:
             HTTPException: If an error occurs while setting cancellation flag (500).
         """
+        # This request's workspace pair: resolved after auth and before
+        # any namespace lock await (see resolve_document_workspace).
+        workspace_ctx = _adopt_workspace_pair(workspace_ctx)
+        rag = workspace_ctx.rag
         try:
             from lightrag.kg.shared_storage import (
                 get_namespace_data,

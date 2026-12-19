@@ -7,12 +7,19 @@ import asyncio
 import hmac
 import logging
 import os
+import re
 import sys
 import time
 import uuid
 from collections import OrderedDict
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import Any, Mapping, Optional, List, Tuple
+from urllib.parse import unquote
+
+from lightrag.api.workspace_registry import (
+    InvalidWorkspaceError,
+    validate_workspace_name,
+)
 
 import anyio
 from ascii_colors import ASCIIColors
@@ -813,6 +820,95 @@ def get_combined_auth_dependency(
         )
 
     return combined_dependency
+
+
+def normalize_request_workspace(header_value: Optional[str]) -> Optional[str]:
+    """The workspace the ``LIGHTRAG-WORKSPACE`` request header names, or ``None`` for the default.
+
+    Header spelling rule (workspace contract), mirroring what the server
+    applies to ``WORKSPACE`` at startup:
+
+      - stripped; an empty result is the default workspace (``None``),
+      - percent-decoded (header values are ASCII on the wire, so a name
+        in another script such as ``工作区`` arrives encoded), then
+        validated fail-closed: a name the workspace rules reject is
+        refused, never silently rewritten -- a rewrite could scatter one
+        caller's data across two workspaces.
+
+    A header naming an illegal workspace raises ``InvalidWorkspaceError``
+    (the dependency maps it to 400).
+    """
+    workspace = (header_value or "").strip()
+    if not workspace:
+        return None
+    try:
+        return validate_workspace_name(unquote(workspace))
+    except InvalidWorkspaceError:
+        raise
+
+
+def get_workspace_rag_dependency(
+    rag: Any,
+    rag_factory: Optional[Callable[[str], Awaitable[Any]]] = None,
+) -> Callable[..., Awaitable[Any]]:
+    """Build the per-request ``rag`` dependency for workspace-aware routes.
+
+    One resolver shared by every workspace-aware router family (query,
+    graph, document): each handler takes ``rag = Depends(...)`` instead of
+    closing over the factory's ``rag``, so the ``LIGHTRAG-WORKSPACE`` header
+    decides which LightRAG instance -- and therefore which workspace's
+    data -- a request touches. Resolution rules (Wave 0 workspace contract):
+
+      - No header, or the header naming the server's default workspace:
+        the injected ``rag`` itself. This keeps
+        ``create_*_routes(rag, api_key=...)`` callable as before for
+        single-workspace callers and test rigs.
+      - A legal workspace with no instance yet: lazily construct one through
+        ``rag_factory`` and cache it, so a data endpoint never answers
+        404/400 merely because the workspace has not been used before.
+        Instances are cached per dependency closure; concurrent first
+        requests for one workspace share a single construction.
+      - ``rag_factory`` is ``None`` and the header names a different
+        workspace: HTTP 500. Serving that workspace is impossible without a
+        builder, and silently answering from another workspace's data is
+        exactly what the header must never do.
+
+    The response carries ``Vary: LIGHTRAG-WORKSPACE`` so caches never reuse
+    one workspace's body for another's.
+    """
+    instances: dict[str, Any] = {}
+    lock: Optional[asyncio.Lock] = None
+
+    async def resolve_workspace_rag(request: Request, response: Response) -> Any:
+        try:
+            workspace = normalize_request_workspace(
+                request.headers.get("LIGHTRAG-WORKSPACE")
+            )
+        except InvalidWorkspaceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        response.headers["Vary"] = "LIGHTRAG-WORKSPACE"
+        if workspace is None or workspace == getattr(rag, "workspace", ""):
+            return rag
+        if rag_factory is None:
+            raise HTTPException(
+                status_code=500,
+                detail=(
+                    f"No LightRAG builder is configured for workspace "
+                    f"'{workspace}'; refusing to answer from another "
+                    "workspace's data."
+                ),
+            )
+        nonlocal lock
+        if workspace in instances:
+            return instances[workspace]
+        if lock is None:
+            lock = asyncio.Lock()
+        async with lock:
+            if workspace not in instances:
+                instances[workspace] = await rag_factory(workspace)
+            return instances[workspace]
+
+    return resolve_workspace_rag
 
 
 def get_auth_status_dependency(api_key: Optional[str] = None):

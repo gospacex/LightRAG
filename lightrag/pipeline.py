@@ -135,6 +135,7 @@ from lightrag.utils import (
     cancel_and_drain_tasks,
     tolerant_load_json_dict,
     validate_file_path_security,
+    workspace_storage_dirname,
 )
 from lightrag.utils_pipeline import (
     # Re-exported through the pipeline namespace (not used by this module
@@ -6896,13 +6897,20 @@ class _PipelineMixin:
         workspace = getattr(self, "workspace", "") or ""
         cwd = Path.cwd()
         if workspace:
-            # The second base is the API server's local default.
-            for base in (input_path / workspace, cwd / DEFAULT_INPUT_DIR / workspace):
+            # The second base is the API server's local default. The
+            # subdirectory is the storage-safe spelling of the workspace
+            # (workspace_storage_dirname), matching DocumentManager's input
+            # directory, which is derived the same way.
+            workspace_dir_name = workspace_storage_dirname(workspace)
+            for base in (
+                input_path / workspace_dir_name,
+                cwd / DEFAULT_INPUT_DIR / workspace_dir_name,
+            ):
                 candidates.append(base / name)
                 candidates.append(base / PARSED_DIR_NAME / name)
                 roots.append(base)
                 roots.append(base / PARSED_DIR_NAME)
-        if not workspace or not (input_path / workspace).is_dir():
+        if not workspace or not (input_path / workspace_storage_dirname(workspace)).is_dir():
             candidates.append(input_path / name)
             candidates.append(input_path / PARSED_DIR_NAME / name)
             roots.append(input_path)
