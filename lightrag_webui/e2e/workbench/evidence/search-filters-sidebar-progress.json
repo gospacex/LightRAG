@@ -1,0 +1,95 @@
+{
+  "spec": "search-filters-sidebar-progress",
+  "started_at": "2026-12-19T18:38:18.152Z",
+  "base_url": "http://localhost:9701/workspace",
+  "items": [
+    {
+      "item": "16 过滤器下拉（source filter / doc_ids / chunk type / include_chunk_content）",
+      "request": {
+        "method": "GET",
+        "url": "(UI-only row)"
+      },
+      "ui_assertion": "filter dropdowns rendered on the search panel",
+      "pass": true
+    },
+    {
+      "item": "16b 非法值拒绝（source_filter / chunk_type）",
+      "request": {
+        "method": "POST",
+        "url": "/query",
+        "body": [
+          {
+            "source_filter": "definitely-not-a-real-source"
+          },
+          {
+            "chunk_type": "not-a-chunk-type"
+          }
+        ]
+      },
+      "response_status": "400/422",
+      "ui_assertion": "QueryRequest validation refuses illegal source_filter and chunk_type with a 4xx (422 literal_error) before any processing — the acceptance plan wording said 400; the deployed contract is 422",
+      "pass": true
+    },
+    {
+      "item": "16c 缺省兼容（filters omitted — no validation refusal）",
+      "request": {
+        "method": "POST",
+        "url": "/query",
+        "body": {
+          "query": "test",
+          "mode": "mix"
+        }
+      },
+      "response_status": 500,
+      "ui_assertion": "omitted filters pass validation (status 500; execution beyond validation is environment-blocked)",
+      "pass": true,
+      "classification": "环境"
+    },
+    {
+      "item": "16d full query execution without embeddings",
+      "request": {
+        "method": "POST",
+        "url": "/query",
+        "body": {
+          "query": "test",
+          "mode": "mix"
+        }
+      },
+      "response_status": 500,
+      "ui_assertion": "the local acceptance deployment has no callable embedding endpoint — /query refuses before retrieval; environment, not product",
+      "pass": false,
+      "classification": "环境"
+    },
+    {
+      "item": "17 涉案实体侧栏",
+      "request": {
+        "method": "GET",
+        "url": "/cases/{id}/entities"
+      },
+      "ui_assertion": "no involved-entities sidebar shipped; its data source GET /cases/{id}/entities is also unimplemented on the backend",
+      "pass": false,
+      "classification": "前端"
+    },
+    {
+      "item": "17b GET /cases/{id}/entities 后端契约",
+      "request": {
+        "method": "GET",
+        "url": "/cases/task4-case/entities"
+      },
+      "response_status": 404,
+      "ui_assertion": "GET /cases/{id}/entities is not routed on fork main (404) — the sidebar cannot be built on a shipped backend",
+      "pass": false,
+      "classification": "后端"
+    },
+    {
+      "item": "18 证据进度条",
+      "request": {
+        "method": "GET",
+        "url": "(UI-only row)"
+      },
+      "ui_assertion": "no evidence progress bar shipped; the shared session renders an inline progress text line only",
+      "pass": false,
+      "classification": "前端"
+    }
+  ]
+}

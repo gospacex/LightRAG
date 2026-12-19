@@ -1,0 +1,38 @@
+{
+  "spec": "analysis-conversation",
+  "started_at": "2026-12-19T18:38:27.079Z",
+  "base_url": "http://localhost:9701/workspace",
+  "items": [
+    {
+      "item": "15 对话发送（include_chunk_content 溯源字段断言）",
+      "request": {
+        "method": "POST",
+        "url": "/query",
+        "body": {
+          "query": "Who paid whom in case 2024-111?",
+          "mode": "mix",
+          "include_references": true,
+          "include_chunk_content": true
+        }
+      },
+      "response_status": 500,
+      "ui_assertion": "analysis panel renders the W5 placeholder note \"Ask the case's knowledge base — this chat panel lands in W5.\" — the conversation UI is not shipped",
+      "pass": false,
+      "classification": "前端"
+    },
+    {
+      "item": "15b include_chunk_content provenance response content",
+      "request": {
+        "method": "POST",
+        "url": "/query",
+        "body": {
+          "include_chunk_content": true
+        }
+      },
+      "response_status": 500,
+      "ui_assertion": "the local acceptance deployment has no callable embedding endpoint, so the query cannot reach chunk content; request field accepted, response blocked",
+      "pass": false,
+      "classification": "环境"
+    }
+  ]
+}

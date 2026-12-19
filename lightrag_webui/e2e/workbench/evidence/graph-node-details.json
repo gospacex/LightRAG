@@ -1,0 +1,24 @@
+{
+  "spec": "graph-node-details",
+  "started_at": "2026-12-19T18:38:19.056Z",
+  "base_url": "http://localhost:9701/workspace",
+  "items": [
+    {
+      "item": "12b 节点详情（选中节点 → PropertiesView）",
+      "request": {
+        "method": "POST",
+        "url": "/graph/entity/create",
+        "body": {
+          "entity_name": "Alpha Corp",
+          "entity_data": {
+            "description": "Plaintiff company"
+          }
+        }
+      },
+      "response_status": 500,
+      "ui_assertion": "node seeding blocked (HTTP 500, PendingEmbeddingError) — no nodes to select, PropertiesView unreachable; GraphViewer shell mounts (yes)",
+      "pass": false,
+      "classification": "环境"
+    }
+  ]
+}
