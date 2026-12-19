@@ -11,10 +11,27 @@ import type { DocStatus, WorkspaceInfo } from '@/api/lightrag'
  * vocabulary has no "closed" member, so the lane is a convention over the
  * real states (documented per rule below).
  */
-export type KanbanLane = 'pending' | 'investigating' | 'trial' | 'closed'
+export type KanbanLane =
+  | 'pending'
+  | 'investigating'
+  | 'trial'
+  | 'closed'
+  | 'archived'
 
-/** Lane display order, left to right. */
-export const KANBAN_LANES: readonly KanbanLane[] = ['pending', 'investigating', 'trial', 'closed']
+/** Display order, left to right. Five lanes mirroring the backend case
+ *  registry's CASE_STATUSES (待立案/调查中/审理中/已结案/已归档): the archived
+ *  lane is terminal — a case there is withdrawn from active review but never
+ *  deleted (backend CaseRegistry.archive / unarchive). The document-level
+ *  swimlane's fifth member (KanbanLaneStatus ARCHIVED, PR #16) mirrors
+ *  client-side as KanbanLaneStatus in api/lightrag.ts for PATCH
+ *  /documents/{doc_id}/status; it stays outside this case-lane vocabulary. */
+export const KANBAN_LANES: readonly KanbanLane[] = [
+  'pending',
+  'investigating',
+  'trial',
+  'closed',
+  'archived'
+]
 
 /** Statuses that mean the pipeline is actively working on the case. */
 const IN_FLIGHT_STATUSES: readonly DocStatus[] = [
@@ -49,7 +66,26 @@ export const laneFromCounts = (
   return 'pending'
 }
 
-export interface CaseCardData {
+/** Human-set case fields from the case registry (GET /cases), rendered by
+ *  the card per the prototype: number, title, 涉案金额 · 律师, 截止. All
+ *  optional — an unregistered case (or a registry outage) renders with what
+ *  the document counts give, never a blank card. */
+export interface CaseCardMeta {
+  caseNumber?: string
+  title?: string
+  leadLawyer?: string
+  amount?: string
+  deadline?: string
+  /** The case's last update from the registry: its close date for a closed
+   *  card (the prototype's 结案 date), since the case registry has no
+   *  dedicated closed_at column. */
+  closedAt?: string
+  /** The archive transition's timestamp for an archived card. */
+  archivedAt?: string
+  uploadedCount?: number
+}
+
+export interface CaseCardData extends CaseCardMeta {
   workspace: string
   lane: KanbanLane
   documents: number
@@ -62,13 +98,21 @@ export interface CaseCardData {
  * has no documents (nothing to have analysed). */
 export const buildCaseCard = (
   workspace: WorkspaceInfo,
-  counts: Record<string, number> | undefined
+  counts: Record<string, number> | undefined,
+  meta: CaseCardMeta = {}
 ): CaseCardData => {
   const documents = workspace.documents ?? 0
   const lane = laneFromCounts(counts, documents)
   const analysisPercent =
     documents > 0 ? Math.round(((counts?.['processed'] ?? 0) / documents) * 100) : 0
-  return { workspace: workspace.workspace, lane, documents, analysisPercent, counts: counts ?? {} }
+  return {
+    workspace: workspace.workspace,
+    lane,
+    documents,
+    analysisPercent,
+    counts: counts ?? {},
+    ...meta
+  }
 }
 
 export interface KanbanBoard {
@@ -103,17 +147,20 @@ const LANE_BY_CASE_STATUS: Record<string, KanbanLane> = {
   待立案: 'pending',
   调查中: 'investigating',
   审理中: 'trial',
-  已结案: 'closed'
+  已结案: 'closed',
+  已归档: 'archived'
 }
 
 /** The inverse map: the human-set status a lane move must persist on the
- *  case registry (PUT /cases/{case_id}). Kept next to its inverse so a new
- *  lane vocabulary can never drift from the status vocabulary. */
+ *  case registry (PUT /cases/{case_id}, or POST /cases/{id}/archive for the
+ *  terminal lane). Kept next to its inverse so a lane vocabulary can never
+ *  drift from the status vocabulary. */
 export const CASE_STATUS_BY_LANE: Record<KanbanLane, string> = {
   pending: '待立案',
   investigating: '调查中',
   trial: '审理中',
-  closed: '已结案'
+  closed: '已结案',
+  archived: '已归档'
 }
 
 /** Lane for a registered case's status; null when the case has no usable

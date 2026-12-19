@@ -609,6 +609,7 @@
       "laneInvestigating": "Investigating",
       "laneTrial": "Under review",
       "laneClosed": "Closed",
+      "laneArchived": "Đã lưu trữ",
       "laneEmpty": "No cases yet",
       "refresh": "Refresh",
       "createCase": "New case",
@@ -631,7 +632,11 @@
       "allCases": "All cases",
       "uploadedProgress": "Uploaded {{count}}/{{total}}",
       "deadline": "Due",
-      "moveTo": "Move to"
+      "moveTo": "Move to",
+      "amount": "Số tiền {{amount}} · {{lawyer}}",
+      "archived": "Đã lưu trữ",
+      "closedAt": "Kết thúc {{date}}",
+      "archivedDocs": "{{count}} tài liệu đã lưu trữ"
     },
     "documents": {
       "loadFailed": "Failed to load the materials",

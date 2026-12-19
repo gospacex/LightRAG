@@ -15,7 +15,8 @@ import {
   laneFromCaseStatus,
   type KanbanLane,
   type KanbanBoard,
-  type CaseCardData
+  type CaseCardData,
+  type CaseCardMeta
 } from '../kanbanAggregation'
 import {
   laneOverrideFor,
@@ -29,27 +30,31 @@ const laneLabelKey = (lane: KanbanLane): string =>
   `board.kanban.lane${lane.charAt(0).toUpperCase()}${lane.slice(1)}`
 
 /** Prototype's lane palette: slate pending, blue investigating, amber
- * trial, green closed. The CSS tokens are named after the *older* lane
- * semantics, so map each lane to the color the prototype actually shows. */
+ * trial, green closed, slate archived. The CSS tokens are named after the
+ * *older* lane semantics, so map each lane to the color the prototype
+ * actually shows; archived reuses the slate family of the terminal lanes. */
 const LANE_TONE: Record<KanbanLane, string> = {
   pending: 'bg-lane-closed',
   investigating: 'bg-lane-investigating',
   trial: 'bg-lane-pending',
-  closed: 'bg-lane-trial'
+  closed: 'bg-lane-trial',
+  archived: 'bg-lane-closed'
 }
 
 const LANE_HEADING: Record<KanbanLane, string> = {
   pending: 'text-foreground',
   investigating: 'text-lane-investigating',
   trial: 'text-lane-pending',
-  closed: 'text-lane-trial'
+  closed: 'text-lane-trial',
+  archived: 'text-lane-closed'
 }
 
 const LANE_BADGE: Record<KanbanLane, string> = {
   pending: 'bg-lane-closed/15 text-lane-closed border-lane-closed/40',
   investigating: 'bg-lane-investigating/15 text-lane-investigating border-lane-investigating/40',
   trial: 'bg-lane-pending/15 text-lane-pending border-lane-pending/40',
-  closed: 'bg-lane-trial/15 text-lane-trial border-lane-trial/40'
+  closed: 'bg-lane-trial/15 text-lane-trial border-lane-trial/40',
+  archived: 'bg-lane-closed/15 text-lane-closed border-lane-closed/40'
 }
 
 /** Prototype's four summary cards: total, under review, investigating, closed.
@@ -84,7 +89,7 @@ const fetchKanbanBoard = async (
   // Keep its card with empty counts instead of rejecting Promise.all, which
   // would flip the page into the load-failed branch and drop every lane.
   // An unavailable /cases registry degrades to the derived lane, never to
-  // an error: the board must keep four lanes on a fresh deployment.
+  // an error: the board must keep five lanes on a fresh deployment.
   const [counts, caseReply] = await Promise.all([
     Promise.all(
       workspaces.map((workspace) =>
@@ -97,9 +102,20 @@ const fetchKanbanBoard = async (
   ])
 
   const statuses = new Map<string, string>()
+  const caseMetas = new Map<string, CaseCardMeta>()
   for (const record of caseReply.cases) {
     if (record && typeof record.workspace === 'string') {
       statuses.set(record.workspace, record.status)
+      caseMetas.set(record.workspace, {
+        caseNumber: record.case_number,
+        title: record.title,
+        leadLawyer: record.lead_lawyer,
+        amount: record.amount,
+        deadline: record.deadline,
+        closedAt: record.updated_at,
+        archivedAt: record.archived_at,
+        uploadedCount: record.uploaded_count
+      })
     }
   }
 
@@ -108,7 +124,8 @@ const fetchKanbanBoard = async (
   const cards: CaseCardData[] = counts.map(([workspace, statusCounts]) => {
     const base = buildCaseCard(
       { ...workspace, documents: statusCounts['all'] ?? workspace.documents ?? 0 },
-      statusCounts
+      statusCounts,
+      caseMetas.get(workspace.workspace)
     )
     const lane =
       laneOverrideFor(overrides, base.workspace) ??
@@ -191,8 +208,8 @@ export default function KanbanPage() {
     setDraggedWorkspace(workspace)
     e.dataTransfer.effectAllowed = 'move'
     e.dataTransfer.setData('text/plain', workspace || DEFAULT_CASE_DRAG_KEY)
-    // A filtered board hides the other lanes: dragging must reveal all four
-    // drop targets, otherwise the card looks like it vanished on drop.
+    // A filtered board hides the other lanes: dragging must reveal every
+    // drop target, otherwise the card looks like it vanished on drop.
     setStatusFilter('all')
   }, [])
 
@@ -370,6 +387,14 @@ export default function KanbanPage() {
                   <div className="flex flex-col gap-2">
                     {visibleCards.map((card) => {
                       const moveId = `move-${lane}-${encodeURIComponent(card.workspace) || 'default'}`
+                      // Prototype's terminal-card treatment: the closed lane
+                      // and the archived lane (the prototype's "已归档" badge
+                      // and 结案 · 归档 bottom row) instead of the open
+                      // lanes' 截止 · 上传/AI 分析 row. Archived is the
+                      // backend's terminal lane beyond closed: still listed,
+                      // just no longer the focus.
+                      const isClosed = lane === 'closed'
+                      const isArchived = lane === 'archived'
                       return (
                         <div
                           key={card.workspace}
@@ -380,7 +405,10 @@ export default function KanbanPage() {
                             'animate-fade-in cursor-grab rounded-lg border border-border bg-card p-3 transition-colors hover:border-primary/60',
                             draggedWorkspace === card.workspace
                               ? 'opacity-50 ring-2 ring-primary/40'
-                              : ''
+                              : '',
+                            // Prototype dims the closed card: finished cases
+                            // are still listed, just no longer the focus.
+                            isClosed || isArchived ? 'opacity-80' : ''
                           ].join(' ')}
                         >
                           <Link
@@ -390,30 +418,63 @@ export default function KanbanPage() {
                             // without this a browser drags the <a> URL.
                             draggable={false}
                             className="block cursor-pointer"
-                            aria-label={`${card.workspace || t('board.shell.defaultCase')} · ${t('board.nav.source')}`}
+                            aria-label={`${card.title || card.workspace || t('board.shell.defaultCase')} · ${t('board.nav.source')}`}
                           >
+                            {/* Prototype card head: case number on the left,
+                                lane badge on the right; an archived case
+                                shows the prototype's 已归档 badge. */}
                             <div className="flex items-center justify-between gap-2">
                               <span className="truncate text-[10px] text-muted-foreground">
-                                {card.workspace || t('board.shell.defaultCase')}
+                                {card.caseNumber || card.workspace || t('board.shell.defaultCase')}
                               </span>
                               <span
-                                className={['shrink-0 rounded-full border px-1.5 py-0.5 text-[10px]', LANE_BADGE[lane]].join(' ')}
+                                className={[
+                                  'shrink-0 rounded-full border px-1.5 py-0.5 text-[10px]',
+                                  isArchived ? LANE_BADGE.archived : LANE_BADGE[lane]
+                                ].join(' ')}
                               >
-                                {t(laneLabelKey(lane))}
+                                {isArchived ? t('board.kanban.archived') : t(laneLabelKey(lane))}
                               </span>
                             </div>
                             <div className="mt-1.5 truncate text-sm font-semibold text-foreground">
-                              {card.workspace || t('board.shell.defaultCase')}
+                              {card.title || card.workspace || t('board.shell.defaultCase')}
                             </div>
-                            <div className="mt-1 truncate text-xs text-muted-foreground">
-                              {t('board.kanban.documents', { count: card.documents })}
-                            </div>
+                            {/* Prototype's 涉案 ¥X · Y律师 line; a case with no
+                                registry record (or a partial one) falls back to
+                                the document counts it does have. */}
+                            {card.amount || card.leadLawyer ? (
+                              <div className="mt-0.5 truncate text-xs text-muted-foreground">
+                                {t('board.kanban.amount', {
+                                  amount: card.amount || '—',
+                                  lawyer: card.leadLawyer || ''
+                                })}
+                              </div>
+                            ) : (
+                              <div className="mt-1 truncate text-xs text-muted-foreground">
+                                {t('board.kanban.documents', { count: card.documents })}
+                              </div>
+                            )}
                             <div className="mt-2 flex items-center justify-between gap-2 border-t border-border pt-2 text-[10px] text-muted-foreground">
                               <span className="truncate">
-                                {t('board.kanban.analysis', { percent: card.analysisPercent })}
+                                {isArchived
+                                  ? card.archivedAt
+                                    ? t('board.kanban.closedAt', { date: card.archivedAt })
+                                    : t('board.kanban.archived')
+                                  : isClosed
+                                    ? card.closedAt
+                                      ? t('board.kanban.closedAt', { date: card.closedAt })
+                                      : t('board.kanban.laneClosed')
+                                    : `${t('board.kanban.deadline')}${card.deadline ? ' ' + card.deadline : ''}`}
                               </span>
                               <span className="shrink-0">
-                                {t('board.kanban.documents', { count: card.documents })}
+                                {isClosed || isArchived
+                                  ? t('board.kanban.archivedDocs', { count: card.documents })
+                                  : card.uploadedCount !== undefined
+                                    ? t('board.kanban.uploadedProgress', {
+                                      count: card.uploadedCount,
+                                      total: card.documents
+                                    })
+                                    : t('board.kanban.analysis', { percent: card.analysisPercent })}
                               </span>
                             </div>
                           </Link>

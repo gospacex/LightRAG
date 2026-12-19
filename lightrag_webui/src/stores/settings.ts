@@ -97,8 +97,10 @@ interface SettingsState {
 const useSettingsStoreBase = create<SettingsState>()(
   persist(
     (set) => ({
-      theme: 'system',
-      language: 'en',
+      // The law-case workbench is dark-first and Chinese-first (the board
+      // prototype's language), so a fresh profile opens there.
+      theme: 'dark',
+      language: 'zh',
       languageUserSelected: false,
       showPropertyPanel: true,
       showNodeSearchBar: true,

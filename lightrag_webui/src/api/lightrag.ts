@@ -714,6 +714,49 @@ export const getDocumentStatusCounts = async (
 }
 
 /**
+ * The kanban swimlane vocabulary, mirroring the backend's
+ * KanbanLaneStatus (PR #16): a lane name an operator drags a document INTO.
+ * Lanes are an overlay in doc_status.metadata["kanban_lane"], never a
+ * pipeline status — the backend deliberately keeps the two vocabularies
+ * apart, so DocStatus above must not grow an `archived` member.
+ */
+export type KanbanLaneStatus =
+  | 'pending'
+  | 'investigating'
+  | 'trial'
+  | 'closed'
+  | 'archived'
+
+/** Body of PATCH /documents/{doc_id}/status (kanban lane dragging). */
+export type PatchDocumentStatusPayload = {
+  /** The swimlane to move the document to (a lane name, not a status). */
+  status: KanbanLaneStatus
+  /** Last-seen kanban_lane_version; the endpoint 409s when it is stale. */
+  version?: number
+  /** Last-seen updated_at as echoed by the API; 409s when stale. */
+  updated_at?: string
+}
+
+/**
+ * Move one document to a kanban swimlane (PATCH /documents/{doc_id}/status,
+ * backend PR #16). The lane lands in metadata, the pipeline status is left
+ * untouched. Send the last-seen version / updated_at tokens for optimistic
+ * concurrency; the endpoint refuses (409) a document changed since.
+ */
+export const patchDocumentStatus = async (
+  docId: string,
+  workspace: string,
+  payload: PatchDocumentStatusPayload
+): Promise<DocStatusResponse> => {
+  const response = await axiosInstance.patch(
+    `/documents/${encodeURIComponent(docId)}/status`,
+    payload,
+    { headers: workspaceHeaders(workspace) }
+  )
+  return response.data as DocStatusResponse
+}
+
+/**
  * Workspace-scoped board actions (same escape-hatch pattern as
  * getDocumentStatusCounts): the kanban drag targets ONE dragged case, not the
  * store-selected one, so each request skips the interceptor's entry-wide
@@ -926,7 +969,7 @@ export const extractCaseTimeline = async (
 /** A registered case's record (GET /cases). The case id IS the workspace
  *  name: the backend's `CaseRecord.to_dict()` uses `workspace`, not
  *  `case_id`, and carries the human-set `status` (one of 待立案/调查中/
- *  审理中/已结案) plus mirror statistics. */
+ *  审理中/已结案/已归档) plus mirror statistics. */
 export type CaseRecord = {
   workspace: string
   title: string
@@ -939,6 +982,11 @@ export type CaseRecord = {
   updated_at: string
   uploaded_count: number
   ai_analysis_ratio: number
+  /** The status held before archiving (empty while active); restore returns
+   *  the case to this lane. */
+  archived_from: string
+  /** ISO timestamp of the archived transition (empty while active). */
+  archived_at: string
 }
 
 export type CasesResponse = { cases: CaseRecord[] }
@@ -976,9 +1024,32 @@ export const updateCaseStatus = async (
 }
 
 /**
+ * Archive a case into the terminal 已归档 lane (POST /cases/{id}/archive).
+ * Idempotent server-side: archiving an already-archived case returns the
+ * current record. Only this dedicated transition records archived_from, so
+ * the archive lane must never be reached through a plain status edit.
+ */
+export const archiveCase = async (caseId: string): Promise<CaseRecord> => {
+  const response = await axiosInstance.post(`/cases/${encodeURIComponent(caseId)}/archive`)
+  return response.data
+}
+
+/** Restore an archived case to the lane it was archived from (POST
+ *  /cases/{id}/archive/restore). 404s both on a missing case and on a
+ *  non-archived one. */
+export const restoreCase = async (caseId: string): Promise<CaseRecord> => {
+  const response = await axiosInstance.post(`/cases/${encodeURIComponent(caseId)}/archive/restore`)
+  return response.data
+}
+
+/**
  * Persist a kanban lane move as the case's status. Idempotent: a workspace
  * that is not a registered case yet is created directly at the target
  * status, so a drag never needs a separate "create case" step.
+ *
+ * The archived lane is the one exception: it has its own idempotent
+ * transition (POST /archive) that records the archived_from lane, so a move
+ * INTO 已归档 goes there while every other move stays a plain status edit.
  *
  * The server-default case (empty workspace name) has no /cases record —
  * the registry refuses the default workspace on purpose — so its lane is
@@ -987,6 +1058,10 @@ export const updateCaseStatus = async (
 export const persistCaseLane = async (caseId: string, status: string): Promise<void> => {
   if (!caseId) return
   try {
+    if (status === '已归档') {
+      await archiveCase(caseId)
+      return
+    }
     await updateCaseStatus(caseId, status)
   } catch (error) {
     // The response interceptor wraps AxiosError into HttpRequestError (with

@@ -609,6 +609,7 @@
       "laneInvestigating": "调查中",
       "laneTrial": "审理中",
       "laneClosed": "已结案",
+      "laneArchived": "已归档",
       "laneEmpty": "暂无案件",
       "refresh": "刷新",
       "createCase": "新建案件",
@@ -631,7 +632,11 @@
       "allCases": "全部案件",
       "uploadedProgress": "上传 {{count}}/{{total}}",
       "deadline": "截止",
-      "moveTo": "移到"
+      "moveTo": "移到",
+      "amount": "涉案 {{amount}} · {{lawyer}}",
+      "archived": "已归档",
+      "closedAt": "结案 {{date}}",
+      "archivedDocs": "归档 {{count}} 份"
     },
     "documents": {
       "loadFailed": "加载材料失败",
