@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import {
   buildCaseCard,
   buildKanbanBoard,
+  groupByLane,
   laneFromCounts,
   KANBAN_LANES
 } from './kanbanAggregation'
@@ -60,5 +61,56 @@ describe('case cards and board grouping', () => {
     expect(board.lanes[2].cards).toEqual([])
     expect(board.lanes[3].cards.map((card) => card.workspace)).toEqual(['closed-case'])
     expect(board.totalCases).toBe(3)
+  })
+})
+
+describe('grouping cases by their case status', () => {
+  const caseEntry = (workspace: string, status: string) => ({ workspace, status })
+
+  test('each case status lands in its lane', () => {
+    const buckets = groupByLane([
+      caseEntry('a', '待立案'),
+      caseEntry('b', '调查中'),
+      caseEntry('c', '审理中'),
+      caseEntry('d', '已结案')
+    ])
+    expect(buckets.map((bucket) => bucket.lane)).toEqual([...KANBAN_LANES])
+    expect(buckets[0].cases.map((c) => c.workspace)).toEqual(['a'])
+    expect(buckets[1].cases.map((c) => c.workspace)).toEqual(['b'])
+    expect(buckets[2].cases.map((c) => c.workspace)).toEqual(['c'])
+    expect(buckets[3].cases.map((c) => c.workspace)).toEqual(['d'])
+  })
+
+  test('an unknown or missing status lands in pending, never closed', () => {
+    const buckets = groupByLane([
+      caseEntry('unknown', 'archived'),
+      caseEntry('missing-status', undefined as unknown as string)
+    ])
+    expect(buckets[0].cases.map((c) => c.workspace)).toEqual(['unknown', 'missing-status'])
+    expect(buckets[3].cases).toEqual([])
+  })
+
+  test('an empty list yields four empty buckets in lane order', () => {
+    expect(groupByLane([])).toEqual([
+      { lane: 'pending', cases: [] },
+      { lane: 'investigating', cases: [] },
+      { lane: 'trial', cases: [] },
+      { lane: 'closed', cases: [] }
+    ])
+  })
+
+  test('a mixed list keeps every case in exactly one bucket', () => {
+    const cases = [
+      caseEntry('one', '待立案'),
+      caseEntry('two', '已结案'),
+      caseEntry('three', '调查中'),
+      caseEntry('four', '待立案'),
+      caseEntry('five', '审理中')
+    ]
+    const buckets = groupByLane(cases)
+    expect(buckets.flatMap((bucket) => bucket.cases).map((c) => c.workspace).sort()).toEqual(
+      cases.map((c) => c.workspace).sort()
+    )
+    expect(buckets.map((bucket) => bucket.cases.length)).toEqual([2, 1, 1, 1])
   })
 })
