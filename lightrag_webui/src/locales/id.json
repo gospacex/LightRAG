@@ -825,7 +825,11 @@
       "unsaved": "Unsaved changes",
       "okfSummaryTitle": "OKF summary",
       "okfLoading": "Loading OKF summary…",
-      "discard": "Discard changes"
+      "discard": "Discard changes",
+      "versionLabel": "v{{version}}",
+      "versionsTitle": "Riwayat versi",
+      "versionsLoadFailed": "Riwayat versi tidak tersedia",
+      "versionsEmpty": "Belum ada versi yang disimpan"
     },
     "analysis": {
       "selectCase": "Select the current case on the left first.",

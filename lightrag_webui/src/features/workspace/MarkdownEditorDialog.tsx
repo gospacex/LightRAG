@@ -5,9 +5,10 @@ import { toast } from 'sonner'
 import Button from '@/components/ui/Button'
 import {
   getDocumentMarkdown,
-  saveDocumentContent,
+  saveDocumentMarkdown,
   type DocStatusResponse
 } from '@/api/lightrag'
+import MarkdownVersionPanel from './MarkdownVersionPanel'
 import { basename, markdownFilename } from './evidenceFiles'
 
 /**
@@ -15,9 +16,12 @@ import { basename, markdownFilename } from './evidenceFiles'
  * edit the converted Markdown in place. Only this stage writes — the 源证 and
  * OKF lists never mount this dialog, so raw/OKF artifacts stay read-only.
  *
- * GET /documents/{id}/content?format=markdown carries `updated_at`, the
- * optimistic-concurrency token sent back with the PUT; a 409 means the body
- * changed since it was read and is reported instead of silently overwritten.
+ * Read/save ride the PR #25 ext routes: GET /documents/{id}/markdown
+ * (text/plain body), PUT /documents/{id}/markdown {markdown} — last-write-
+ * wins, no CAS token; the version list is the audit trail and the dialog's
+ * version panel shows it (GET /documents/{id}/versions). A 409 can still
+ * arrive through the legacy content-endpoint fallback (older servers),
+ * where it means the body changed elsewhere.
  */
 export default function MarkdownEditorDialog({
   document,
@@ -31,22 +35,21 @@ export default function MarkdownEditorDialog({
   const { t } = useTranslation()
   const [content, setContent] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
-  const [token, setToken] = useState<string | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const [versionsTick, setVersionsTick] = useState(0)
 
   const filename = markdownFilename(document.file_path)
 
   useEffect(() => {
     let cancelled = false
     void getDocumentMarkdown(document.id)
-      .then((markdown) => {
+      .then((body) => {
         if (!cancelled) {
-          setContent(markdown.content)
-          setDraft(markdown.content)
-          setToken(markdown.updated_at)
+          setContent(body)
+          setDraft(body)
           setLoadFailed(false)
         }
       })
@@ -77,10 +80,12 @@ export default function MarkdownEditorDialog({
     setSaving(true)
     setError('')
     try {
-      const saved = await saveDocumentContent(document.id, draft, token)
-      setContent(saved.content)
-      setDraft(saved.content)
-      setToken(saved.updated_at)
+      await saveDocumentMarkdown(document.id, draft)
+      setContent(draft)
+      setDraft(draft)
+      // The write just appended a version entry; refresh the panel so the
+      // audit trail shows the revision this save produced.
+      setVersionsTick((tick) => tick + 1)
       toast.success(t('board.source.saved'))
       onSaved?.()
       onClose()
@@ -147,26 +152,29 @@ export default function MarkdownEditorDialog({
           </p>
         ) : null}
 
-        <div className="min-h-0 grow p-3">
-          {loadFailed ? (
-            <p className="text-sm text-destructive" role="alert">{t('board.source.loadFailed')}</p>
-          ) : content === null ? (
-            <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
-              <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
-              {t('board.source.loading')}
-            </div>
-          ) : (
-            <textarea
-              className="h-full w-full resize-none rounded-lg border border-border bg-secondary/40 p-3 font-mono text-xs leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              value={draft}
-              onChange={(event: ChangeEvent<HTMLTextAreaElement>) => {
-                setDraft(event.target.value)
-                setError('')
-              }}
-              aria-label={t('board.source.mdEditorTitle')}
-              spellCheck={false}
-            />
-          )}
+        <div className="flex min-h-0 grow">
+          <div className="min-w-0 grow p-3">
+            {loadFailed ? (
+              <p className="text-sm text-destructive" role="alert">{t('board.source.loadFailed')}</p>
+            ) : content === null ? (
+              <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
+                <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
+                {t('board.source.loading')}
+              </div>
+            ) : (
+              <textarea
+                className="h-full w-full resize-none rounded-lg border border-border bg-secondary/40 p-3 font-mono text-xs leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                value={draft}
+                onChange={(event: ChangeEvent<HTMLTextAreaElement>) => {
+                  setDraft(event.target.value)
+                  setError('')
+                }}
+                aria-label={t('board.source.mdEditorTitle')}
+                spellCheck={false}
+              />
+            )}
+          </div>
+          <MarkdownVersionPanel docId={document.id} reloadToken={versionsTick} />
         </div>
       </div>
     </div>

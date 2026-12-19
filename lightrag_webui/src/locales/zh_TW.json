@@ -825,7 +825,11 @@
       "unsaved": "Unsaved changes",
       "okfSummaryTitle": "OKF summary",
       "okfLoading": "Loading OKF summary…",
-      "discard": "Discard changes"
+      "discard": "Discard changes",
+      "versionLabel": "v{{version}}",
+      "versionsTitle": "版本歷史",
+      "versionsLoadFailed": "版本歷史不可用",
+      "versionsEmpty": "尚無已儲存的版本"
     },
     "analysis": {
       "selectCase": "Select the current case on the left first.",

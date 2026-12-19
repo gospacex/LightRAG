@@ -825,7 +825,11 @@
       "unsaved": "有未保存的修改",
       "okfSummaryTitle": "OKF 摘要",
       "okfLoading": "正在加载 OKF 摘要…",
-      "discard": "放弃修改"
+      "discard": "放弃修改",
+      "versionLabel": "v{{version}}",
+      "versionsTitle": "版本历史",
+      "versionsLoadFailed": "版本历史不可用",
+      "versionsEmpty": "暂无保存的版本"
     },
     "analysis": {
       "selectCase": "请先在左侧选择当前案件。",

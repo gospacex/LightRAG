@@ -57,6 +57,15 @@ const stubAdapter = () => {
         doc_id: 'doc-md',
         updated_at: 'token-1'
       }
+    } else if (config.url === '/documents/doc-md/markdown') {
+      data = '# 证言正文'
+    } else if (config.url === '/documents/doc-md/versions') {
+      data = {
+        doc_id: 'doc-md',
+        versions: [
+          { version: 1, timestamp: '2026-01-02T00:00:00', content_summary: '# 证言正文', size_bytes: 15 }
+        ]
+      }
     }
     return { data, status: 200, statusText: 'OK', headers: {}, config }
   })

@@ -514,7 +514,7 @@ describe('persistCaseLane (kanban drag persistence)', () => {
   })
 })
 
-describe('markdown content read/save (evidence cleaning)', () => {
+describe('markdown read/save + versions (evidence cleaning)', () => {
   type Call = { method?: string; url?: string; params?: unknown; data?: unknown }
 
   const ok = (data: unknown) => async (config: any) => ({
@@ -525,31 +525,24 @@ describe('markdown content read/save (evidence cleaning)', () => {
     config
   })
 
-  test('getDocumentMarkdown reads the JSON envelope without stringifying it', async () => {
+  test('getDocumentMarkdown reads the text/plain body as a raw string', async () => {
     const calls: Call[] = []
     apiModule.__setAxiosAdapterForTests(async (config: any) => {
-      calls.push({ method: config.method, url: config.url, params: config.params })
-      return ok({
-        content: '# 证据\n正文',
-        format: 'markdown',
-        doc_id: 'doc-1',
-        updated_at: '2026-12-20T01:00:00'
-      })(config)
+      calls.push({ method: config.method, url: config.url })
+      return ok('# 证据\n正文')(config)
     })
     try {
       const markdown = await apiModule.getDocumentMarkdown('doc-1')
-      expect(markdown.content).toBe('# 证据\n正文')
-      expect(markdown.updated_at).toBe('2026-12-20T01:00:00')
+      expect(markdown).toBe('# 证据\n正文')
       expect(calls[0].method).toBe('get')
-      expect(calls[0].url).toBe('/documents/doc-1/content')
-      expect(calls[0].params).toEqual({ format: 'markdown' })
+      expect(calls[0].url).toBe('/documents/doc-1/markdown')
     } finally {
       apiModule.__setAxiosAdapterForTests(undefined)
     }
   })
 
-  test('a malformed envelope is rejected rather than used as the editor body', async () => {
-    apiModule.__setAxiosAdapterForTests(ok('not an envelope'))
+  test('a non-string markdown body is rejected rather than used as the editor body', async () => {
+    apiModule.__setAxiosAdapterForTests(ok({ content: '# 证据' }))
     try {
       const failure = await apiModule
         .getDocumentMarkdown('doc-1')
@@ -561,10 +554,69 @@ describe('markdown content read/save (evidence cleaning)', () => {
     }
   })
 
-  test('saveDocumentContent sends the CAS token and echoes the new one', async () => {
+  test('a server without the ext route falls back to the legacy content envelope', async () => {
+    const calls: Call[] = []
+    apiModule.__setAxiosAdapterForTests(async (config: any) => {
+      calls.push({ method: config.method, url: config.url, params: config.params })
+      if (config.url === '/documents/doc-1/markdown') {
+        throw {
+          response: { status: 404, statusText: 'Not Found', data: {} },
+          config: { url: config.url }
+        }
+      }
+      return ok({
+        content: '# 证据\n正文',
+        format: 'markdown',
+        doc_id: 'doc-1',
+        updated_at: '2026-12-20T01:00:00'
+      })(config)
+    })
+    try {
+      const markdown = await apiModule.getDocumentMarkdown('doc-1')
+      expect(markdown).toBe('# 证据\n正文')
+      expect(calls[0].url).toBe('/documents/doc-1/markdown')
+      expect(calls[1].url).toBe('/documents/doc-1/content')
+      expect(calls[1].params).toEqual({ format: 'markdown' })
+    } finally {
+      apiModule.__setAxiosAdapterForTests(undefined)
+    }
+  })
+
+  test('saveDocumentMarkdown PUTs the markdown body to the ext route', async () => {
     const calls: Call[] = []
     apiModule.__setAxiosAdapterForTests(async (config: any) => {
       calls.push({ method: config.method, url: config.url, data: config.data })
+      return ok({
+        doc_id: 'doc-1',
+        version: 3,
+        timestamp: '2026-12-20T02:00:00',
+        content_summary: 'cleaned',
+        size_bytes: 7
+      })(config)
+    })
+    try {
+      const saved = await apiModule.saveDocumentMarkdown('doc-1', 'cleaned')
+      expect(saved.version).toBe(3)
+      expect(saved.timestamp).toBe('2026-12-20T02:00:00')
+      expect(saved.size_bytes).toBe(7)
+      expect(calls[0].method).toBe('put')
+      expect(calls[0].url).toBe('/documents/doc-1/markdown')
+      expect(JSON.parse(String(calls[0].data))).toEqual({ markdown: 'cleaned' })
+    } finally {
+      apiModule.__setAxiosAdapterForTests(undefined)
+    }
+  })
+
+  test('a server without the ext route falls back to the legacy unconditional PUT', async () => {
+    const calls: Call[] = []
+    apiModule.__setAxiosAdapterForTests(async (config: any) => {
+      calls.push({ method: config.method, url: config.url, data: config.data })
+      if (config.url === '/documents/doc-1/markdown') {
+        throw {
+          response: { status: 404, statusText: 'Not Found', data: {} },
+          config: { url: config.url }
+        }
+      }
       return ok({
         content: 'cleaned',
         format: 'markdown',
@@ -573,29 +625,68 @@ describe('markdown content read/save (evidence cleaning)', () => {
       })(config)
     })
     try {
-      const saved = await apiModule.saveDocumentContent('doc-1', 'cleaned', 'token-1')
-      expect(saved.updated_at).toBe('2026-12-20T02:00:00')
-      expect(calls[0].method).toBe('put')
-      expect(calls[0].url).toBe('/documents/doc-1/content')
-      expect(JSON.parse(String(calls[0].data))).toEqual({
-        content: 'cleaned',
-        updated_at: 'token-1'
-      })
+      const saved = await apiModule.saveDocumentMarkdown('doc-1', 'cleaned')
+      expect(saved.version).toBe(0)
+      expect(calls[0].url).toBe('/documents/doc-1/markdown')
+      expect(calls[1].url).toBe('/documents/doc-1/content')
+      expect(JSON.parse(String(calls[1].data))).toEqual({ content: 'cleaned' })
     } finally {
       apiModule.__setAxiosAdapterForTests(undefined)
     }
   })
 
-  test('without a token the save overwrites unconditionally (no updated_at key)', async () => {
-    const calls: Call[] = []
+  test('a 409 on the ext route surfaces instead of falling back', async () => {
     apiModule.__setAxiosAdapterForTests(async (config: any) => {
-      calls.push({ data: config.data })
-      return ok({ content: 'cleaned', format: 'markdown', doc_id: 'doc-1', updated_at: null })(config)
+      if (config.method === 'put') {
+        throw {
+          response: { status: 409, statusText: 'Conflict', data: { detail: 'stale' } },
+          config: { url: config.url }
+        }
+      }
+      return ok('body')(config)
     })
     try {
-      const saved = await apiModule.saveDocumentContent('doc-1', 'cleaned')
-      expect(saved.updated_at).toBeNull()
-      expect(JSON.parse(String(calls[0].data))).toEqual({ content: 'cleaned' })
+      const failure = await apiModule
+        .saveDocumentMarkdown('doc-1', 'cleaned')
+        .then(() => null)
+        .catch((error: unknown) => error as Error & { status?: number })
+      expect(failure?.status).toBe(409)
+    } finally {
+      apiModule.__setAxiosAdapterForTests(undefined)
+    }
+  })
+
+  test('getDocumentVersions maps the envelope to the entry array', async () => {
+    const calls: Call[] = []
+    apiModule.__setAxiosAdapterForTests(async (config: any) => {
+      calls.push({ method: config.method, url: config.url })
+      return ok({
+        doc_id: 'doc-1',
+        versions: [
+          { version: 1, timestamp: '2026-12-20T01:00:00', content_summary: 'first', size_bytes: 5 },
+          { version: 2, timestamp: '2026-12-20T02:00:00', content_summary: 'second', size_bytes: 6 }
+        ]
+      })(config)
+    })
+    try {
+      const versions = await apiModule.getDocumentVersions('doc-1')
+      expect(versions).toHaveLength(2)
+      expect(versions[1].version).toBe(2)
+      expect(calls[0].method).toBe('get')
+      expect(calls[0].url).toBe('/documents/doc-1/versions')
+    } finally {
+      apiModule.__setAxiosAdapterForTests(undefined)
+    }
+  })
+
+  test('a malformed versions envelope is rejected', async () => {
+    apiModule.__setAxiosAdapterForTests(ok({ doc_id: 'doc-1' }))
+    try {
+      const failure = await apiModule
+        .getDocumentVersions('doc-1')
+        .then(() => null)
+        .catch((error: unknown) => error as Error)
+      expect(failure?.message).toContain('Unexpected versions response')
     } finally {
       apiModule.__setAxiosAdapterForTests(undefined)
     }

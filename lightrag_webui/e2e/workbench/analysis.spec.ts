@@ -108,7 +108,7 @@ test.describe('workbench acceptance — analysis panel (items 14-15)', () => {
     // UI layer: the conversation composer is the W5 deliverable; the shipped
     // page renders the placeholder note instead.
     const composerShows = await pageShowsText(page, [
-      "this chat panel lands in W5",
+      'this chat panel lands in W5',
       'Ask the case',
     ])
 
