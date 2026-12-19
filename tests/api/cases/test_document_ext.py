@@ -31,6 +31,8 @@ import pytest
 from pathlib import Path
 from types import SimpleNamespace
 
+from lightrag.api.workspace_registry import WorkspaceEntry
+
 from lightrag.api.document_ext_routes import (
     DocumentStatsResponse,
     OKFSummaryResponse,
@@ -166,12 +168,12 @@ class TestDocumentStatsRoute:
         from fastapi.testclient import TestClient
 
         from lightrag.api.document_ext_routes import create_document_ext_routes
-        from lightrag.api.workspace_registry import WorkspaceEntry, WorkspaceRegistry
+        from lightrag.api.workspace_registry import WorkspaceRegistry
 
         docs = {
-            "d1": _make_doc("d1", status="processed", chunks_count=2),
-            "d2": _make_doc("d2", status="failed", chunks_count=0),
-            "d3": _make_doc("d3", status="pending", chunks_count=None, file_path="photo.jpg"),
+            "d1": _doc_row("d1", status="processed", chunks_count=2),
+            "d2": _doc_row("d2", status="failed", chunks_count=0),
+            "d3": _doc_row("d3", status="pending", chunks_count=None, file_path="photo.jpg"),
         }
         rag = SimpleNamespace(doc_status=_SingletonPagedDocStatus(docs))
         registry = WorkspaceRegistry(
@@ -346,3 +348,189 @@ class TestVersions:
         assert resp.doc_id == "doc_v1"
         assert len(resp.versions) == 1
         assert resp.versions[0].version == 1
+
+
+def _doc_row(
+    doc_id: str,
+    status: str = "processed",
+    chunks_count: int | None = 0,
+    file_path: str = "contract.pdf",
+) -> dict:
+    """A stored doc_status row, the shape JsonDocStatusStorage keeps."""
+    return {
+        "content_summary": f"{doc_id} summary",
+        "content_length": 10,
+        "file_path": file_path,
+        "status": status,
+        "created_at": "2024-01-01T00:00:00+00:00",
+        "updated_at": "2024-01-01T00:00:00+00:00",
+        "metadata": {},
+        "error_msg": None,
+        "chunks_count": chunks_count,
+    }
+
+
+class _DictRowDocStatus:
+    """doc_status whose rows are plain dicts (the dual-shape branch)."""
+
+    def __init__(self, docs):
+        self._rows = list(docs.items())
+
+    async def get_docs_paginated(
+        self, status_filter=None, status_filters=None, page=1, page_size=50,
+        sort_field="updated_at", sort_direction="desc",
+    ):
+        start = (page - 1) * 1
+        return self._rows[start : start + 1], len(self._rows)
+
+
+@pytest.fixture(autouse=True)
+def _shared_storage_backing():
+    from lightrag.kg.shared_storage import finalize_share_data, initialize_share_data
+
+    initialize_share_data()
+    yield
+    finalize_share_data()
+
+
+
+
+class _DummyEmbeddingFunc:
+    embedding_dim = 1
+    max_token_size = 1
+
+    async def __call__(self, texts, **kwargs):
+        return [[0.0] for _ in texts]
+
+
+@pytest.mark.offline
+class TestDocumentStatsRouteExtensions:
+    """#23 pinned the paginated walk; these drive the real storage."""
+
+    async def _real_storage(self, tmp_path, rows, workspace="default"):
+        from lightrag.kg.json_doc_status_impl import JsonDocStatusStorage
+
+        storage = JsonDocStatusStorage(
+            namespace="doc_status",
+            global_config={"working_dir": str(tmp_path)},
+            embedding_func=_DummyEmbeddingFunc(),
+            workspace=workspace,
+        )
+        await storage.initialize()
+        storage._data.update(rows)
+        return storage
+
+    def _client(self, default_rag, entries):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        from lightrag.api.document_ext_routes import create_document_ext_routes
+        from lightrag.api.workspace_registry import WorkspaceRegistry
+
+        registry = WorkspaceRegistry(
+            rag_factory=lambda ws: default_rag,
+            doc_manager_factory=lambda ws: None,
+            initial_entries=entries,
+        )
+        app = FastAPI()
+        app.state.registry = registry
+        app.include_router(create_document_ext_routes(default_rag, api_key="test-key"))
+        return TestClient(app)
+
+    async def test_route_with_real_doc_status_storage(self, tmp_path):
+        """Production rows are DocProcessingStatus objects read from a real
+        JsonDocStatusStorage; the route counts them like the fake does."""
+        rag = SimpleNamespace(
+            doc_status=await self._real_storage(tmp_path, {
+                "d1": _doc_row("d1", status="processed", chunks_count=2),
+                "d2": _doc_row("d2", status="failed", chunks_count=0),
+                "d3": _doc_row("d3", status="pending", chunks_count=None, file_path="photo.jpg"),
+            })
+        )
+        client = self._client(rag, {"default": WorkspaceEntry(rag=rag, doc_manager=None)})
+
+        response = client.get("/documents/stats", headers={"X-API-Key": "test-key"})
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["total"] == 3
+        assert body["markdown_converted"] == 2
+        assert body["okf_ready"] == 1
+        assert body["storage_usage"] == {"documents": 2, "media": 1}
+
+    async def test_route_crosses_the_200_row_page_boundary(self, tmp_path):
+        """page_size is hardcoded 200; 201 real rows must all be counted."""
+        rows = {}
+        for i in range(201):
+            rows[f"doc_{i:03d}"] = _doc_row(
+                f"doc_{i:03d}",
+                status="processed" if i % 2 else "failed",
+                chunks_count=1 if i % 3 else 0,
+            )
+        rag = SimpleNamespace(doc_status=await self._real_storage(tmp_path, rows))
+        client = self._client(rag, {"default": WorkspaceEntry(rag=rag, doc_manager=None)})
+
+        response = client.get("/documents/stats", headers={"X-API-Key": "test-key"})
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["total"] == 201
+        assert body["markdown_converted"] == 201
+        assert body["okf_ready"] == 134
+
+    async def test_route_isolated_per_workspace(self, tmp_path):
+        """Stats read the resolved workspace's storage: case_a holds 1 doc,
+        case_b holds 1 other doc; each header gets only its own totals and the
+        default workspace reports nothing of either."""
+        rag_a = SimpleNamespace(
+            doc_status=await self._real_storage(
+            tmp_path,
+            {
+                "a1": _doc_row("a1", status="processed", chunks_count=3),
+            },
+            workspace="a",
+        )
+        )
+        rag_b = SimpleNamespace(
+            doc_status=await self._real_storage(
+            tmp_path,
+            {
+                "b1": _doc_row("b1", status="failed", chunks_count=0),
+            },
+            workspace="b",
+        )
+        )
+        entries = {
+            "default": WorkspaceEntry(rag=rag_a, doc_manager=None),
+            "case_a": WorkspaceEntry(rag=rag_a, doc_manager=None),
+            "case_b": WorkspaceEntry(rag=rag_b, doc_manager=None),
+        }
+        client = self._client(rag_a, entries)
+        auth = {"X-API-Key": "test-key"}
+
+        a = client.get("/documents/stats", headers={**auth, "LIGHTRAG-WORKSPACE": "case_a"})
+        b = client.get("/documents/stats", headers={**auth, "LIGHTRAG-WORKSPACE": "case_b"})
+        default = client.get("/documents/stats", headers=auth)
+
+        assert a.status_code == 200 and a.json()["total"] == 1
+        assert b.status_code == 200 and b.json()["total"] == 1
+        assert default.status_code == 200 and default.json()["total"] == 1
+
+    def test_route_accepts_dict_shaped_rows(self, tmp_path):
+        """The dual-shape aggregation branch (W5 flagged it) tolerates dict
+        rows: a storage handing out plain dicts must still aggregate."""
+        docs = {
+            "d1": {"status": "processed", "chunks_count": 2, "file_path": "report.pdf"},
+            "d2": {"status": "pending", "chunks_count": None, "file_path": "movie.mp4"},
+        }
+        rag = SimpleNamespace(doc_status=_DictRowDocStatus(docs))
+        client = self._client(rag, {"default": WorkspaceEntry(rag=rag, doc_manager=None)})
+
+        response = client.get("/documents/stats", headers={"X-API-Key": "test-key"})
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["total"] == 2
+        assert body["markdown_converted"] == 1
+        assert body["okf_ready"] == 1
+        assert body["storage_usage"] == {"documents": 1, "media": 1}
