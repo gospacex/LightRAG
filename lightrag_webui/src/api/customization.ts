@@ -1,4 +1,5 @@
 import { backendBaseUrl } from '@/lib/constants'
+import { getWorkspaceHeaderValue } from '@/stores/workspace'
 
 /**
  * Client for the public, read-only UI customization API
@@ -126,9 +127,15 @@ export async function fetchUICustomization(
     timeoutMs
   )
   try {
+    // A public endpoint that tolerates the header: the selected workspace
+    // keeps the request consistent with every other one, and an unconfigured
+    // deployment simply continues to serve its default.
+    const workspace = getWorkspaceHeaderValue()
     const response = await fetch(`${backendBaseUrl}/ui/customization${query}`, {
       signal: controller.signal,
-      headers: { Accept: 'application/json' }
+      headers: workspace
+        ? { Accept: 'application/json', 'LIGHTRAG-WORKSPACE': workspace }
+        : { Accept: 'application/json' }
     })
     if (!response.ok) {
       throw new Error(`customization request failed: ${response.status}`)

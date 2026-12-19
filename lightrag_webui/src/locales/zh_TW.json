@@ -703,7 +703,6 @@
     "settings": {
       "tabs": {
         "llm": "LLM",
-        "cases": "Cases",
         "members": "Members",
         "permissions": "Permissions"
       },
@@ -726,15 +725,6 @@
         "locale": "生效語言",
         "requestedLocale": "請求的語言",
         "direction": "書寫方向"
-      },
-      "cases": {
-        "create": "Create case",
-        "nameRequired": "Enter a case name first",
-        "nameInvalid": "Case names allow only letters, digits and underscores",
-        "namePlaceholder": "Case name",
-        "empty": "No cases yet. Create the first one above.",
-        "documents": "{{count}} materials",
-        "refreshList": "Refresh list"
       },
       "readOnly": "Read-only",
       "readOnlyDescription": "The backend does not model per-case members or permissions yet, so this page only reports what exists."

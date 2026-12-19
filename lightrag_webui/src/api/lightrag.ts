@@ -673,13 +673,12 @@ export const getDocumentStatusCounts = async (
 }
 
 /**
- * Document-status actions scoped to a specific workspace, for the kanban
- * board's drag-and-drop: the board shows every case at once, so the action
- * must target the card's workspace, not the store's selected one. Same
- * bypass pattern as getDocumentStatusCounts — set the workspace header
- * directly and skip the store-driven interceptor.
+ * Workspace-scoped board actions (same escape-hatch pattern as
+ * getDocumentStatusCounts): the kanban drag targets ONE dragged case, not the
+ * store-selected one, so each request skips the interceptor's entry-wide
+ * workspace and sets the dragged case itself.
  */
-const workspaceActionHeaders = (workspace: string): Record<string, string> => {
+const workspaceHeaders = (workspace: string): Record<string, string> => {
   const token = localStorage.getItem('LIGHTRAG-API-TOKEN')
   return {
     'X-Skip-Interceptor': 'true',
@@ -688,35 +687,24 @@ const workspaceActionHeaders = (workspace: string): Record<string, string> => {
   }
 }
 
-/** Scan a specific workspace's input directory (start processing). */
 export const scanNewDocumentsForWorkspace = async (
   workspace: string
 ): Promise<ScanResponse> => {
-  const response = await axiosInstance.post('/documents/scan', {}, {
-    headers: workspaceActionHeaders(workspace)
-  })
+  const response = await axiosInstance.post('/documents/scan', {}, { headers: workspaceHeaders(workspace) })
   return response.data
 }
 
-/** Reprocess failed documents in a specific workspace. */
 export const reprocessFailedForWorkspace = async (
   workspace: string
 ): Promise<ReprocessFailedResponse> => {
-  const response = await axiosInstance.post('/documents/reprocess_failed', {}, {
-    headers: workspaceActionHeaders(workspace)
-  })
+  const response = await axiosInstance.post('/documents/reprocess_failed', {}, { headers: workspaceHeaders(workspace) })
   return response.data
 }
 
-/** Clear all documents in a specific workspace (destructive). */
 export const clearDocumentsForWorkspace = async (
-  workspace: string,
-  clearLlmCache: boolean = false
+  workspace: string
 ): Promise<DocActionResponse> => {
-  const response = await axiosInstance.delete('/documents', {
-    params: { clear_llm_cache: clearLlmCache },
-    headers: workspaceActionHeaders(workspace)
-  })
+  const response = await axiosInstance.delete('/documents', { headers: workspaceHeaders(workspace) })
   return response.data
 }
 

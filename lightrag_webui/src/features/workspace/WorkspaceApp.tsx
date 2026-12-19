@@ -1,40 +1,130 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, Outlet, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { ZapIcon, LogOutIcon } from 'lucide-react'
-import Button from '@/components/ui/Button'
+import {
+  BoxesIcon,
+  FileTextIcon,
+  KanbanSquareIcon,
+  LayoutDashboardIcon,
+  MessageSquareIcon,
+  NetworkIcon,
+  SearchIcon,
+  SettingsIcon
+} from 'lucide-react'
+import ErrorBoundary from '@/components/ErrorBoundary'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip'
 import TouchDescriptionPopover from '@/components/ui/TouchDescriptionPopover'
-import AppSettings from '@/components/AppSettings'
-import ErrorBoundary from '@/components/ErrorBoundary'
 import { useAuthStore } from '@/stores/state'
 import { getAuthStatus } from '@/api/lightrag'
-import { useIdentityEpochStore } from '@/lib/loginIdentity'
+import { fetchUICustomization, type UICustomizationBrand } from '@/api/customization'
 import {
   markVersionCheckedFromLogin,
   wasVersionCheckedThisPageLoad
 } from '@/lib/versionCheckCache'
 import { activateSessionFromAuthStatus } from './authBootstrap'
 import { entryHomeHref } from '@/lib/pathPrefix'
-import { navigationService } from '@/services/navigation'
-import WorkspaceQueryView from './WorkspaceQueryView'
+import WorkspaceSwitcher from '@/components/workspace/WorkspaceSwitcher'
+import { useWorkspaceStore } from '@/stores/workspace'
+
+/** The board shell's own name — the last link of the brand chain (the
+ * prototype's product), used only when neither the customization bundle
+ * nor the deployment title names one. */
+const BOARD_BRAND = '律智通'
+
+interface BoardModule {
+  path: string
+  labelKey: string
+  titleKey: string
+  subtitleKey: string
+  icon: typeof KanbanSquareIcon
+}
+
+const BOARD_MODULES: readonly BoardModule[] = [
+  {
+    path: '/',
+    labelKey: 'board.nav.board',
+    titleKey: 'board.title.board',
+    subtitleKey: 'board.subtitle.board',
+    icon: LayoutDashboardIcon
+  },
+  {
+    path: '/source',
+    labelKey: 'board.nav.source',
+    titleKey: 'board.title.source',
+    subtitleKey: 'board.subtitle.source',
+    icon: FileTextIcon
+  },
+  {
+    path: '/graph',
+    labelKey: 'board.nav.graph',
+    titleKey: 'board.title.graph',
+    subtitleKey: 'board.subtitle.graph',
+    icon: NetworkIcon
+  },
+  {
+    path: '/ontology',
+    labelKey: 'board.nav.ontology',
+    titleKey: 'board.title.ontology',
+    subtitleKey: 'board.subtitle.ontology',
+    icon: BoxesIcon
+  },
+  {
+    path: '/analysis',
+    labelKey: 'board.nav.analysis',
+    titleKey: 'board.title.analysis',
+    subtitleKey: 'board.subtitle.analysis',
+    icon: MessageSquareIcon
+  },
+  {
+    path: '/search',
+    labelKey: 'board.nav.search',
+    titleKey: 'board.title.search',
+    subtitleKey: 'board.subtitle.search',
+    icon: SearchIcon
+  },
+  {
+    path: '/settings',
+    labelKey: 'board.nav.settings',
+    titleKey: 'board.title.settings',
+    subtitleKey: 'board.subtitle.settings',
+    icon: SettingsIcon
+  }
+]
 
 /**
- * The workspace entry's app shell: a slim header (brand, deployment title,
- * status & settings — username, theme, language, logout) above the query
- * view. NO document/graph/API-docs navigation, no QuerySettings sidebar, no
- * admin health widgets — this page's whole job is asking questions.
+ * GET /ui/customization for the board shell's brand row; null when the request
+ * fails, so the title chain below falls back to the deployment title from
+ * /auth-status. Module level so the effect never reaches a setState
+ * synchronously (the react-hooks set-state-in-effect rule).
+ */
+const fetchCustomizationBrand = async (): Promise<UICustomizationBrand | null> => {
+  try {
+    return (await fetchUICustomization(null)).brand
+  } catch (error) {
+    console.error('Failed to load the board brand:', error)
+    return null
+  }
+}
+
+/**
+ * The workspace entry's app shell (the legal-tech board layout): a sidebar
+ * (brand, current-case selector, module nav, session status) and a top bar
+ * (active module title/subtitle) around an <Outlet> of route-level pages.
  *
- * Layout uses dynamic viewport height (h-dvh) + safe-area padding so the
- * composer stays visible above mobile browser chrome and the soft keyboard.
+ * The version-check / session-reconciliation bootstrap is kept from the
+ * shell's previous single-page form: it is the entry's one-time server
+ * handshake, independent of which page is open.
  */
 export default function WorkspaceApp() {
   const { t } = useTranslation()
   const { isGuestMode, username, webuiTitle, webuiDescription } = useAuthStore()
   const [initializing, setInitializing] = useState(true)
-  // Bumped by the cross-tab identity watch: remounting the query view drops
-  // the live session state that belonged to the previous identity.
-  const identityEpoch = useIdentityEpochStore((s) => s.epoch)
-  const versionCheckRef = useRef(false) // Prevent duplicate calls in Vite dev mode
+  const [brand, setBrand] = useState<UICustomizationBrand | null>(null)
+  const location = useLocation()
+  const versionCheckRef = useRef(false)
+
+  const workspaces = useWorkspaceStore.use.workspaces()
+  const fetchWorkspaces = useWorkspaceStore.use.fetchWorkspaces()
 
   // Refresh version/title info once, and reconcile the session with what the
   // server reports (mirrors the admin shell, minus the auto-login for
@@ -68,15 +158,45 @@ export default function WorkspaceApp() {
     }
 
     checkVersion()
-  }, [])
+    // The case list backs the board's badge and the sidebar selector; it is
+    // not needed to render the shell, so it only feeds the UI.
+    void fetchWorkspaces().catch((error) => {
+      console.error('Failed to fetch workspaces:', error)
+    })
+    // The brand row prefers the /ui/customization title; the shell renders
+    // the deployment title from /auth-status immediately, so this optional
+    // fetch only upgrades the text when it lands (never gates the shell).
+    void fetchCustomizationBrand()
+      .then((brand) => {
+        if (brand) setBrand(brand)
+      })
+      .catch((error) => {
+        console.error('Failed to resolve the board brand:', error)
+      })
+  }, [fetchWorkspaces])
 
-  const handleLogout = () => {
-    navigationService.navigateToUnauthenticated()
+  const activeModule = useMemo(
+    () => BOARD_MODULES.find((module) => module.path === location.pathname) ?? BOARD_MODULES[0],
+    [location.pathname]
+  )
+
+  if (initializing) {
+    return (
+      <div className="flex h-dvh w-screen items-center justify-center">
+        <div
+          className="border-primary size-8 animate-spin rounded-full border-4 border-t-transparent"
+          role="status"
+          aria-label="Loading"
+        />
+      </div>
+    )
   }
 
+  const ActiveIcon = activeModule.icon
+
   return (
-    <main
-      className="flex h-dvh w-screen flex-col overflow-hidden"
+    <div
+      className="flex h-dvh w-screen overflow-hidden"
       style={{
         paddingTop: 'env(safe-area-inset-top)',
         paddingLeft: 'env(safe-area-inset-left)',
@@ -84,71 +204,114 @@ export default function WorkspaceApp() {
         paddingBottom: 'env(safe-area-inset-bottom)'
       }}
     >
-      <header className="border-border/40 bg-background/95 supports-[backdrop-filter]:bg-background/60 sticky top-0 z-50 flex h-11 w-full shrink-0 items-center border-b px-3 backdrop-blur md:px-4">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          {/* Document-relative brand link: resolves to THIS entry's own root
-              under any proxy prefix — never to /webui, and never to the admin
-              index.html that the dev server answers `/` with. */}
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <a href={entryHomeHref(window.location.pathname)} className="flex shrink-0 items-center gap-2">
-                  <ZapIcon className="size-4 text-emerald-400" aria-hidden="true" />
-                  <span className="font-bold">{webuiTitle || 'LightRAG'}</span>
-                </a>
-              </TooltipTrigger>
-              {webuiDescription && (
-                <TooltipContent side="bottom">
-                  {webuiDescription}
-                </TooltipContent>
-              )}
-            </Tooltip>
-          </TooltipProvider>
-          <TouchDescriptionPopover description={webuiDescription} />
-          {isGuestMode && (
-            <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-900 dark:text-amber-200">
-              {t('login.guestMode', 'Guest Mode')}
-            </span>
-          )}
-        </div>
-        <nav className="flex shrink-0 items-center gap-1">
-          {username && !isGuestMode && (
-            <span className="text-muted-foreground mr-1 hidden max-w-[10rem] truncate text-xs sm:inline">
-              {username}
-            </span>
-          )}
-          <AppSettings />
-          {!isGuestMode && (
-            <Button
-              variant="ghost"
-              size="icon"
-              side="bottom"
-              className="min-h-11 min-w-11"
-              tooltip={`${t('header.logout')}${username ? ` (${username})` : ''}`}
-              aria-label={t('header.logout')}
-              onClick={handleLogout}
-            >
-              <LogOutIcon className="size-4" aria-hidden="true" />
-            </Button>
-          )}
-        </nav>
+      {/* Document-relative brand link: resolves to THIS entry's own root
+          under any proxy prefix — never to /webui, and never to the admin
+          index.html that the dev server answers `/` with. This header sits
+          OUTSIDE the aside so it keeps the banner landmark (a header nested
+          in aside is not one). */}
+      <header className="flex w-60 shrink-0 items-center gap-2 border-b border-sidebar-border bg-sidebar px-4 py-3 md:w-64">
+        {/* One-line brand row (prototype: logo box + single-line title).
+            The customization bundle's title outranks the /auth-status
+            deployment title, which outranks the board's own name; the
+            description is tooltip-only, never a second line. */}
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <a href={entryHomeHref(window.location.pathname)} className="flex min-w-0 shrink-0 items-center gap-2">
+                <KanbanSquareIcon className="size-5 text-primary" aria-hidden="true" />
+                <span className="truncate text-sm font-bold leading-tight">
+                  {brand?.title || webuiTitle || BOARD_BRAND}
+                </span>
+              </a>
+            </TooltipTrigger>
+            {webuiDescription && (
+              <TooltipContent side="bottom">{webuiDescription}</TooltipContent>
+            )}
+          </Tooltip>
+        </TooltipProvider>
+        <TouchDescriptionPopover description={webuiDescription} />
       </header>
 
-      <div className="relative min-h-0 grow">
-        {initializing ? (
-          <div className="flex h-full items-center justify-center">
-            <div
-              className="border-primary size-8 animate-spin rounded-full border-4 border-t-transparent"
-              role="status"
-              aria-label="Loading"
-            />
+      <aside className="flex w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar md:w-64">
+        <div className="border-b border-sidebar-border px-3 py-3">
+          <label htmlFor="current-case-select" className="mb-1 block text-xs text-muted-foreground">
+            {t('board.currentCase')}
+          </label>
+          <WorkspaceSwitcher id="current-case-select" />
+        </div>
+
+        <nav className="flex grow flex-col gap-0.5 overflow-y-auto p-2" aria-label={t('board.shell.nav')}>
+          {BOARD_MODULES.map((module) => {
+            const Icon = module.icon
+            const isActive = module.path === activeModule.path
+            return (
+              <Link
+                key={module.path}
+                to={module.path}
+                className={[
+                  'flex items-center gap-2 rounded-lg px-3 py-2 text-sm transition-colors',
+                  isActive
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
+                ].join(' ')}
+              >
+                <Icon className="size-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">{t(module.labelKey)}</span>
+                {module.path === '/' && workspaces.length > 0 && (
+                  <span
+                    className={[
+                      'ml-auto rounded-full px-1.5 py-0.5 text-xs',
+                      isActive
+                        ? 'bg-primary-foreground/20 text-primary-foreground'
+                        : 'bg-sidebar-accent text-muted-foreground'
+                    ].join(' ')}
+                  >
+                    {workspaces.length}
+                  </span>
+                )}
+              </Link>
+            )
+          })}
+        </nav>
+
+        <div className="flex items-center gap-2 border-t border-sidebar-border px-3 py-2 text-xs text-muted-foreground">
+          {isGuestMode ? (
+            <span>{t('login.guestMode', 'Guest Mode')}</span>
+          ) : (
+            <span className="truncate">{username || t('board.shell.signedIn')}</span>
+          )}
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex h-12 w-full shrink-0 items-center border-b border-border bg-card/60 px-4 backdrop-blur">
+          <div className="min-w-0">
+            <h1 className="flex items-center gap-2 text-sm font-semibold">
+              <ActiveIcon className="size-4 text-primary" aria-hidden="true" />
+              <span className="truncate">{t(activeModule.titleKey)}</span>
+            </h1>
+            <p className="truncate text-xs text-muted-foreground">{t(activeModule.subtitleKey)}</p>
           </div>
-        ) : (
+        </div>
+
+        <main className="min-h-0 grow overflow-auto">
           <ErrorBoundary>
-            <WorkspaceQueryView key={identityEpoch} />
+            <Suspense
+              fallback={
+                <div className="flex h-full items-center justify-center">
+                  <div
+                    className="border-primary size-8 animate-spin rounded-full border-4 border-t-transparent"
+                    role="status"
+                    aria-label="Loading"
+                  />
+                </div>
+              }
+            >
+              <Outlet />
+            </Suspense>
           </ErrorBoundary>
-        )}
+        </main>
       </div>
-    </main>
+    </div>
   )
 }

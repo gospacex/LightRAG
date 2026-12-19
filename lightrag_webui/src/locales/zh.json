@@ -703,7 +703,6 @@
     "settings": {
       "tabs": {
         "llm": "模型",
-        "cases": "案件",
         "members": "成员",
         "permissions": "权限"
       },
@@ -726,15 +725,6 @@
         "locale": "生效语言",
         "requestedLocale": "请求的语言",
         "direction": "书写方向"
-      },
-      "cases": {
-        "create": "创建案件",
-        "nameRequired": "请先输入案件名称",
-        "nameInvalid": "案件名称仅允许字母、数字与下划线",
-        "namePlaceholder": "案件名称",
-        "empty": "还没有案件，请在上方创建第一个。",
-        "documents": "{{count}} 份材料",
-        "refreshList": "刷新列表"
       },
       "readOnly": "只读",
       "readOnlyDescription": "后端尚未建模按案件的成员与权限，本页仅展示现状。"

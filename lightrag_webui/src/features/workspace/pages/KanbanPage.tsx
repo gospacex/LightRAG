@@ -137,34 +137,34 @@ export default function KanbanPage() {
     if (dragOverLane === lane) setDragOverLane(null)
   }, [dragOverLane])
 
-  const executeAction = useCallback(async (): Promise<void> => {
-    if (!pendingAction) return
-    const { workspace, target, action } = pendingAction
-    setPendingAction(null)
+  const executeAction = useCallback(
+    async (pending: { workspace: string; target: KanbanLane; action: KanbanAction }): Promise<void> => {
+      const { workspace, target, action } = pending
+      setPendingAction(null)
 
-    if (action.kind === 'none') {
-      toast.info(t('board.kanban.dragNoAction'))
-      return
-    }
+      if (action.kind === 'none') {
+        toast.info(t('board.kanban.dragNoAction'))
+        return
+      }
 
-    // Optimistic update: move the card before the API call.
-    const currentBoard = boardRef.current
-    if (currentBoard) {
-      setBoard(moveCardOnBoard(currentBoard, workspace, target))
-    }
+      // Optimistic update: move the card before the API call.
+      const currentBoard = boardRef.current
+      if (currentBoard) {
+        setBoard(moveCardOnBoard(currentBoard, workspace, target))
+      }
 
-    try {
-      await action.run(workspace)
-      toast.success(t('board.kanban.dragSuccess', { lane: t(`board.kanban.lane${target.charAt(0).toUpperCase()}${target.slice(1)}`) }))
-      // Reload from server to get real counts.
-      await reloadBoard()
-    } catch (error) {
+      try {
+        await action.run(workspace)
+        toast.success(t('board.kanban.dragSuccess', { lane: t(`board.kanban.lane${target.charAt(0).toUpperCase()}${target.slice(1)}`) }))
+        // Reload from server to get real counts.
+        await reloadBoard()
+      } catch (error) {
       // Rollback: restore the board from the last known state.
-      if (currentBoard) setBoard(currentBoard)
-      console.error('Kanban drag action failed:', error)
-      toast.error(t('board.kanban.dragFailed'))
-    }
-  }, [pendingAction, reloadBoard, t])
+        if (currentBoard) setBoard(currentBoard)
+        console.error('Kanban drag action failed:', error)
+        toast.error(t('board.kanban.dragFailed'))
+      }
+    }, [reloadBoard, t])
 
   const handleDrop = useCallback((e: React.DragEvent, target: KanbanLane): void => {
     e.preventDefault()
@@ -177,18 +177,23 @@ export default function KanbanPage() {
     if (!sourceLane || sourceLane === target) return
 
     const action = resolveLaneTransition(sourceLane, target)
+    const pending = { workspace, target, action }
     if (isDestructiveTransition(action)) {
       // Destructive: confirm first.
-      setPendingAction({ workspace, target, action })
+      setPendingAction(pending)
     } else {
-      setPendingAction({ workspace, target, action })
-      void executeAction()
+      // Non-destructive: run immediately, passing the just-built payload —
+      // reading `pendingAction` from this closure would see the pre-set
+      // (null) state and no-op.
+      void executeAction(pending)
     }
   }, [draggedWorkspace, executeAction])
 
   const handleConfirmClear = useCallback((): void => {
-    void executeAction()
-  }, [executeAction])
+    // The confirm dialog only renders while pendingAction is set, so the
+    // current render's closure carries the payload to run.
+    if (pendingAction) void executeAction(pendingAction)
+  }, [executeAction, pendingAction])
 
   const handleCancelClear = useCallback((): void => {
     setPendingAction(null)

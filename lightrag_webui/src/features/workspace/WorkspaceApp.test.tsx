@@ -5,6 +5,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { renderWithProviders } from '@/test/render'
+import { MemoryRouter } from 'react-router-dom'
 import { resetCustomization, seedCustomization } from '@/test/customization'
 import { useAuthStore } from '@/stores/state'
 import { useSettingsStore } from '@/stores/settings'
@@ -32,10 +33,15 @@ const TOOLTIP_OPEN_DELAY_MS = 700
 
 const TITLE = 'Research Cluster'
 const DESCRIPTION = 'Production cluster — read only'
+/** The board's own name — the last link of the brand chain. */
+const BOARD_BRAND = '律智通'
 
 let realApiModule: Record<string, unknown>
+let realCustomizationModule: Record<string, unknown>
 let WorkspaceApp: ComponentType
 let authStatusFetches = 0
+/** The brand the shell's optional /ui/customization fetch resolves to. */
+let customizationBrand: { title: string | null; description: string | null } | null = null
 /**
  * Everything a mounted shell writes OUTSIDE React.
  *
@@ -75,6 +81,7 @@ let fileSnapshot: ProcessStateSnapshot
 
 beforeAll(async () => {
   realApiModule = { ...(await import('@/api/lightrag')) }
+  realCustomizationModule = { ...(await import('@/api/customization')) }
   // Stub discovery and health checks before mounting the shell.
   mock.module('@/api/lightrag', () => ({
     ...realApiModule,
@@ -89,12 +96,25 @@ beforeAll(async () => {
       webui_title: TITLE,
       webui_description: DESCRIPTION
     })),
+    // The board shell fetches the case list for its nav badge; the brand-link
+    // assertions below never look at it, so an empty list keeps the mount
+    // off the network.
+    getWorkspaces: mock(async () => []),
     checkHealth: mock(async () => ({
       status: 'healthy',
       core_version: '1.0.0',
       api_version: '1.0.0',
       webui_title: TITLE,
       webui_description: DESCRIPTION
+    }))
+  }))
+  // The shell's brand row reads the customization bundle's title first; the
+  // module-level brand variable below stands in for every response shape.
+  mock.module('@/api/customization', () => ({
+    ...realCustomizationModule,
+    fetchUICustomization: mock(async () => ({
+      customized: true,
+      brand: customizationBrand ?? { title: null, description: null }
     }))
   }))
 
@@ -114,10 +134,15 @@ const seedDeployment = (title: string | null, description: string | null): void 
 
 const renderShell = async (
   title: string | null = TITLE,
-  description: string | null = DESCRIPTION
+  description: string | null = DESCRIPTION,
+  customizationTitle: string | null = null
 ): Promise<void> => {
   seedCustomization()
-  renderWithProviders(<WorkspaceApp />)
+  customizationBrand = { title: customizationTitle, description: null }
+  // The board shell reads useLocation for module nav, so it renders inside
+  // the entry router it lives in; the brand-link assertions below are about
+  // the shell itself, not about routing.
+  renderWithProviders(<MemoryRouter><WorkspaceApp /></MemoryRouter>)
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 50))
   })
@@ -178,10 +203,23 @@ describe('workspace header brand link', () => {
     expect(brandLink().textContent).toContain(TITLE)
   })
 
-  test('falls back to the product name when the deployment sets no title', async () => {
-    await renderShell('', DESCRIPTION)
+  test('prefers the customization bundle title over the deployment title', async () => {
+    await renderShell(TITLE, DESCRIPTION, 'Bundle Brand')
 
-    expect(brandLink().textContent).toContain('LightRAG')
+    expect(brandLink().textContent).toContain('Bundle Brand')
+    expect(brandLink().textContent).not.toContain(TITLE)
+  })
+
+  test('falls back to the deployment title when the bundle names none', async () => {
+    await renderShell(TITLE, DESCRIPTION, null)
+
+    expect(brandLink().textContent).toContain(TITLE)
+  })
+
+  test('falls back to the board brand when neither source names a title', async () => {
+    await renderShell('', DESCRIPTION, null)
+
+    expect(brandLink().textContent).toContain(BOARD_BRAND)
   })
 })
 
