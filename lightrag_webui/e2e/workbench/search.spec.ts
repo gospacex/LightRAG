@@ -31,9 +31,11 @@ test.describe('workbench acceptance — search panel (items 16-18)', () => {
     const report = beginReport('search-filters-sidebar-progress')
     await seedWorkbench(page)
     await openWorkbench(page)
-    await openModule(page, 'search')
+    await openModule(page, 'analysis')
 
     // --- Item 16 UI: the four filter dropdowns the matrix row names.
+    // Needles cover both locales: the headless browser may boot in any
+    // language, and the shipped labels are per-locale.
     const filterUi = await pageShowsText(page, [
       'Source',
       'Chunk type',
@@ -41,13 +43,17 @@ test.describe('workbench acceptance — search panel (items 16-18)', () => {
       'Include chunk content',
       'source filter',
       'chunk type',
+      '来源',
+      '元素类型',
+      '文档 ID',
+      '溯源',
     ])
     report.append({
       item: '16 过滤器下拉（source filter / doc_ids / chunk type / include_chunk_content）',
       request: { method: 'GET', url: '(UI-only row)' },
       ui_assertion: filterUi
-        ? 'filter dropdowns rendered on the search panel'
-        : 'search panel re-hosts the shared query session only — no filter dropdowns shipped (W6 not landed)',
+        ? 'filter dropdowns rendered on the analysis (former search) panel'
+        : 'analysis panel shows no filter dropdowns — filter bar not rendered',
       pass: filterUi,
       classification: filterUi ? undefined : '前端',
     })
@@ -174,11 +180,13 @@ test.describe('workbench acceptance — search panel (items 16-18)', () => {
     const capture = attachApiCapture(page)
     await seedWorkbench(page)
     await openWorkbench(page)
-    await openModule(page, 'search')
+    await openModule(page, 'analysis')
 
     // The shipped conversation surface on fork main — the search panel's
     // shared query composer (the analysis panel's W5 chat is not shipped).
-    const composer = page.getByRole('textbox').first()
+    // The filter bar's document-ID textbox precedes the composer in the
+    // DOM, so the composer is the LAST textbox on the module page.
+    const composer = page.getByRole('textbox').last()
     await composer.fill('Who paid whom in the seeded case?')
     await page.getByRole('button').filter({ hasText: /send|Send|提交|发送/ }).first().click()
 

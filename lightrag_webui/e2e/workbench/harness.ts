@@ -104,6 +104,11 @@ export async function openModule(page: Page, module: string): Promise<void> {
   await expectVisible(nav, 30_000)
   await nav.click()
   await page.waitForLoadState('domcontentloaded')
+  // Module pages are lazy chunks: domcontentloaded fires before React
+  // mounts the page (its filter bar, composer or rail). Without a
+  // settle, a pageShowsText check races the mount and records a
+  // shipped control as absent.
+  await page.waitForTimeout(1500)
 }
 
 async function expectVisible(locator: ReturnType<Page['locator']>, timeout: number): Promise<void> {

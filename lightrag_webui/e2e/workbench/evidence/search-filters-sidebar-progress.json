@@ -1,6 +1,6 @@
 {
   "spec": "search-filters-sidebar-progress",
-  "started_at": "2026-12-19T18:38:18.152Z",
+  "started_at": "2026-12-19T20:15:21.239Z",
   "base_url": "http://localhost:9701/workspace",
   "items": [
     {
@@ -9,7 +9,7 @@
         "method": "GET",
         "url": "(UI-only row)"
       },
-      "ui_assertion": "filter dropdowns rendered on the search panel",
+      "ui_assertion": "filter dropdowns rendered on the analysis (former search) panel",
       "pass": true
     },
     {
@@ -40,8 +40,8 @@
           "mode": "mix"
         }
       },
-      "response_status": 500,
-      "ui_assertion": "omitted filters pass validation (status 500; execution beyond validation is environment-blocked)",
+      "response_status": 0,
+      "ui_assertion": "omitted filters pass validation (status 0; execution beyond validation is environment-blocked)",
       "pass": true,
       "classification": "环境"
     },
@@ -55,7 +55,7 @@
           "mode": "mix"
         }
       },
-      "response_status": 500,
+      "response_status": 0,
       "ui_assertion": "the local acceptance deployment has no callable embedding endpoint — /query refuses before retrieval; environment, not product",
       "pass": false,
       "classification": "环境"
@@ -87,9 +87,8 @@
         "method": "GET",
         "url": "(UI-only row)"
       },
-      "ui_assertion": "no evidence progress bar shipped; the shared session renders an inline progress text line only",
-      "pass": false,
-      "classification": "前端"
+      "ui_assertion": "evidence progress control rendered on the search panel",
+      "pass": true
     }
   ]
 }

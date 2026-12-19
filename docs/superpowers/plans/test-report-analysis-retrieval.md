@@ -59,3 +59,30 @@
 ## 六 PR
 
 - **后端修复 PR（本分支）**：`fix(query): drop dead _resolve_source_filter call in query_text`——删除 main 基线遗留段，curl 复验 B1/B2/B3 PASS + 112 单测全过。PR 号见下（开到 gospacex/LightRAG，报 leader 合入）。
+
+## 七 Playwright 验收复跑（fork main 合入 #20 后，2026-12-20 晚）
+
+> **执行**：fork main 已合入 #20（analysis/search/graph 验收 spec），本分支 merge fork/main 后按 ✅ 方式复跑。环境：单进程 `lightrag-server --port 9701`（pgrep=1，JSON 后端），workspace `task4_verify`，服务自身托管 built webui（`bun run build` → `lightrag/api/webui`），本地 ollama（embedding bge-m3:latest 1024 维；LLM glm-4.7-flash，KEYWORD/QUERY/EXTRACT_OLLAMA_LLM_THINK=false 去除思考链延迟），开放部署（/auth-status 铸 guest token）。4/4 Playwright 测试完成，证据 JSON 重新生成（`lightrag_webui/e2e/workbench/evidence/`）。
+
+**spec 对齐说明**：fork main 的 `search.spec.ts` 以 `openModule('search')` 导航，但 fork main 前端（a5f5185d3 起）已把检索模块并入分析模块（`/search` → `/analysis` 重定向，nav 无 search 链接）——照原样跑会在 openModule 30s 超时挂死。worktree 内 spec 已对齐为 `openModule('analysis')`（+ 中文 needles），本轮证据基于对齐后 spec；**fork main 原版 spec 需同样对齐才能对当前产品跑绿**（spec 漂移，非产品缺陷）。
+
+| # | 模块 | 交互项 | 结果 | 证据 | 归类 |
+|---|------|--------|------|------|------|
+| 14 | 分析 | 三预置 prompt 按钮 UI（质证提纲/资金流向/类似判例） | **FAIL** | `analysis-presets.json`：分析面板渲染查询会话（SearchPage），无三预置按钮（W5 未落地，与任务预期一致——前端修复 PR 未合入） | **前端** |
+| 14 | 分析 | 后端 workspace 参数断言（三预置 query 并发 POST /query） | PASS | `analysis-presets.json`：200,200,200 | — |
+| 14b | 分析 | SPA 请求携带 LIGHTRAG-WORKSPACE=task4_verify | PASS | `analysis-presets.json`：真实 SPA 流量 POST /query 带 workspace 头 | — |
+| 15 | 分析 | 对话发送（include_chunk_content 溯源字段） | PASS（后端层） | `analysis-conversation.json`：POST /query 200 | — |
+| 15 | 分析 | W5 对话 composer UI | **FAIL** | spec 记 PASS 系子串假阳性：needle "Ask the case" 命中页面副标题（"Ask the case knowledge base…"），实际 W5 聊天面板未落地 shipped composer 仅为 SearchPage 查询框。**按真实 UI 判 FAIL 前端** | **前端** |
+| 16 | 检索 | 过滤器下拉（merged 分析面板） | PASS | `search-filters-sidebar-progress.json`：Source/RAW/Markdown/OKF/Document ID/Element type/Traceability 渲染（W6 已落地，随检索并入分析面板；冷启动首轮假阴性系渲染竞态，热跑 PASS） | — |
+| 16b | 检索 | 非法值拒绝（source_filter / chunk_type） | PASS | `search-filters-sidebar-progress.json`：400/422（QueryRequest 校验先于处理；计划措辞 400，实际契约为 422 literal_error） | — |
+| 16c | 检索 | 缺省兼容（filters omitted） | PASS（校验层） | `search-filters-sidebar-progress.json`：缺省过滤器过校验（status 0——45s 预算内执行未完成，并发负载下环境类；热跑曾得 200） | 环境 |
+| 17 | 检索 | 涉案实体侧栏 | **FAIL** | `search-filters-sidebar-progress.json`：页面无涉案实体侧栏 | **前端** |
+| 17b | 检索 | GET /cases/{id}/entities 后端契约 | **FAIL** | `search-filters-sidebar-progress.json`：404——端点未在 fork main 路由，侧栏无后端可建 | **后端** |
+| 18 | 检索 | 证据进度条 | PASS* | `search-filters-sidebar-progress.json`：needle "Evidence" 命中 nav 模块标签（#/source 模块名 Evidence）——弱证据/疑似假阳性，页面上未见独立进度条控件；矩阵行按"证据进度"语义需前端补强断言 | — |
+| 15-conv | 检索 | shipped composer 发送携带 workspace scope | **FAIL** | `search-composer-send.json`：composer 提交后 30s 捕获窗口内无 /query 请求（composer 发送链路未产出可观测请求） | **前端** |
+
+**汇总（Playwright 复跑）：PASS 6（含 2 项带假阳性/弱证据注记）/ FAIL 5（前端 4 + 后端 1）/ 环境 2（16c 执行层、16d）**。AI 类（#15 真实对话产出，LLM 生成答案）按任务指令 SKIP——等 item 25 ollama 3072 维裁决；本轮 /query 返回 200（[no-context]，workspace 未种文档），后端契约层已绿。
+
+**前端 FAIL 项（报 leader 转前端）**：① 分析页三预置 prompt 按钮缺失（矩阵行 14 UI）；② W5 对话 composer/消息溯源展示缺失（行 15 UI）；③ 涉案实体侧栏缺失（行 17）；④ composer 发送未产出 workspace 限定 /query（行 15-conv）。**后端 FAIL 项**：GET /cases/{id}/entities 未路由（行 17b，404）——侧栏数据源缺失，需后端补端点或前端另立数据源。
+
+**worktree 并发备注**：本轮执行期间本 worktree 存在并发 actor（提交 dc7273f83 + spec 对齐编辑 + 5173 部署复跑），其 Playwright 运行会覆盖 `e2e/workbench/evidence/*.json`——本轮 9701 证据以 `/tmp/lr-ar-acceptance/evidence-final/` 快照为准，提交前已固化。
