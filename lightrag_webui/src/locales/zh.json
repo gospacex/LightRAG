@@ -391,7 +391,10 @@
           "file_path": "文件",
           "keywords": "Keys",
           "weight": "权重"
-        }
+        },
+        "deleteEntity": "删除实体",
+        "deleteEntityDescription": "「{{name}}」及其所有关系将从图谱中删除。此操作不可撤销。",
+        "deleteEntityConfirm": "确认删除"
       },
       "edge": {
         "title": "关系",
@@ -675,14 +678,23 @@
       "keywordsPlaceholder": "逗号分隔，如 控股, 收购",
       "validation": {
         "entityRequired": "请填写源实体与目标实体",
-        "mergeRequired": "请至少填写一个待合并实体与目标实体"
+        "mergeRequired": "请至少填写一个待合并实体与目标实体",
+        "entityNameRequired": "请填写实体名称"
       },
       "mergeSources": "待合并实体（逗号分隔）",
       "mergeSourcesPlaceholder": "如 马斯克, Elon Msk",
       "mergeTarget": "合并目标实体",
       "mergeResult": "已合并到「{{merged}}」，删除实体：{{deleted}}，转移关系：{{transferred}}",
       "mergeNext": "下一步",
-      "mergeConfirm": "确认合并（不可撤销）"
+      "mergeConfirm": "确认合并（不可撤销）",
+      "createEntity": {
+        "title": "添加实体",
+        "description": "在图谱中创建一个新实体；实体名称必填，类型与描述为可选。"
+      },
+      "entityName": "实体名称",
+      "entityType": "类型（可选）",
+      "entityTypePlaceholder": "如 PERSON, ORGANIZATION, LOCATION",
+      "entityDescription": "描述（可选）"
     },
     "ontology": {
       "searchPlaceholder": "按名称筛选实体类型",

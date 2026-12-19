@@ -391,7 +391,10 @@
           "file_path": "ファイル",
           "keywords": "キー",
           "weight": "重み"
-        }
+        },
+        "deleteEntity": "エンティティ削除",
+        "deleteEntityDescription": "「{{name}}」とそのすべての関係をグラフから削除します。この操作は取り消せません。",
+        "deleteEntityConfirm": "削除を確認"
       },
       "edge": {
         "title": "関係",
@@ -675,14 +678,23 @@
       "keywordsPlaceholder": "Comma-separated, e.g. owns, founded",
       "validation": {
         "entityRequired": "Enter both source and target entities",
-        "mergeRequired": "Enter at least one entity to merge and the merge target"
+        "mergeRequired": "Enter at least one entity to merge and the merge target",
+        "entityNameRequired": "エンティティ名を入力してください"
       },
       "mergeSources": "Entities to merge (comma separated)",
       "mergeSourcesPlaceholder": "e.g. Musk, Elon Msk",
       "mergeTarget": "Merge target",
       "mergeResult": "Merged into \"{{merged}}\"; deleted: {{deleted}}; relations transferred: {{transferred}}",
       "mergeNext": "Next",
-      "mergeConfirm": "Confirm merge (irreversible)"
+      "mergeConfirm": "Confirm merge (irreversible)",
+      "createEntity": {
+        "title": "エンティティを作成",
+        "description": "グラフに新しいエンティティを作成します。名前は必須、タイプと説明は任意です。"
+      },
+      "entityName": "エンティティ名",
+      "entityType": "タイプ（任意）",
+      "entityTypePlaceholder": "例: PERSON, ORGANIZATION",
+      "entityDescription": "説明（任意）"
     },
     "ontology": {
       "searchPlaceholder": "Filter entity types",

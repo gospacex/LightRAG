@@ -299,6 +299,19 @@ export type EntityMergeResponse = {
   relationships_transferred?: number
 }
 
+export type EntityCreateResponse = {
+  status: string
+  message: string
+  data: Record<string, any>
+}
+
+export type EntityDeleteResponse = {
+  status: 'success' | 'not_found' | 'not_allowed' | 'fail'
+  message: string
+  doc_id?: string
+  status_code?: number
+}
+
 export type ScanResponse = {
   status: 'scanning_started' | 'scanning_skipped_pipeline_busy'
   message: string
@@ -1624,6 +1637,38 @@ export const createRelation = async (
     source_entity: sourceEntity,
     target_entity: targetEntity,
     relation_data: relationData
+  })
+  return response.data
+}
+
+/**
+ * Creates a new entity in the knowledge graph. The entity embeds before it
+ * commits, so an embedding-less deployment refuses it until one is configured.
+ * @param entityName Unique name for the new entity (required)
+ * @param entityData Entity properties such as description and entity_type
+ * @returns Promise with the created entity information
+ */
+export const createEntity = async (
+  entityName: string,
+  entityData: Record<string, any>
+): Promise<EntityCreateResponse> => {
+  const response = await axiosInstance.post('/graph/entity/create', {
+    entity_name: entityName,
+    entity_data: entityData
+  })
+  return response.data
+}
+
+/**
+ * Deletes an entity and all of its relationships from the knowledge graph.
+ * The delete refuses a pipeline-reserved graph, and the deleted node is
+ * gone from the rendered graph once the data version is bumped.
+ * @param entityName The name of the entity to delete
+ * @returns Promise with the deletion outcome
+ */
+export const deleteEntity = async (entityName: string): Promise<EntityDeleteResponse> => {
+  const response = await axiosInstance.delete('/graph/entity/delete', {
+    data: { entity_name: entityName }
   })
   return response.data
 }

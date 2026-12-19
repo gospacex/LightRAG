@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { GitMergeIcon, Link2Icon, Loader2Icon } from 'lucide-react'
+import { GitMergeIcon, Link2Icon, Loader2Icon, PlusIcon, Trash2Icon } from 'lucide-react'
 import Button from '@/components/ui/Button'
 import Input from '@/components/ui/Input'
 import Textarea from '@/components/ui/Textarea'
@@ -12,7 +12,9 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/Dialog'
-import { createRelation, mergeEntities } from '@/api/lightrag'
+import { createEntity, createRelation, mergeEntities } from '@/api/lightrag'
+import { useGraphStore } from '@/stores/graph'
+import EntityDeleteDialog from '@/components/graph/EntityDeleteDialog'
 
 // The interactive graph is the admin entry's viewer, loaded on demand so the
 // workspace entry's first load stays free of sigma/graphology/mermaid.
@@ -20,10 +22,10 @@ const GraphViewer = lazy(() => import('@/features/GraphViewer'))
 
 /**
  * 图谱 (W2): the interactive graph presented exactly like the admin entry's
- * viewer (full-bleed canvas with the same overlay controls), plus the two
+ * viewer (full-bleed canvas with the same overlay controls), plus the
  * graph-writing affordances the admin entry never exposed — creating a
- * relation between existing entities and merging duplicate entities — both
- * behind the case's workspace header.
+ * relation between existing entities, merging duplicate entities, and
+ * creating a brand-new entity — all behind the case's workspace header.
  *
  * 9621 alignment: the canvas fills the page the way the old knowledge-graph
  * tab did (no padded card, no toolbar above the canvas); the two
@@ -34,6 +36,17 @@ export default function GraphPage() {
   const { t } = useTranslation()
   const [relationOpen, setRelationOpen] = useState(false)
   const [mergeOpen, setMergeOpen] = useState(false)
+  const [createEntityOpen, setCreateEntityOpen] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+
+  // The delete action targets the currently selected node; the entity name
+  // the endpoint addresses is the stored entity_id, falling back to labels.
+  const selectedNode = useGraphStore.use.selectedNode()
+  const rawGraph = useGraphStore.use.rawGraph()
+  const selectedNodeData = selectedNode ? rawGraph?.getNode(selectedNode) : undefined
+  const selectedNodeName = selectedNodeData
+    ? String(selectedNodeData.properties['entity_id'] ?? selectedNodeData.labels.join(', '))
+    : ''
 
   return (
     <div className="relative h-full w-full overflow-hidden">
@@ -50,6 +63,15 @@ export default function GraphPage() {
       </div>
 
       <div className="bg-background/60 absolute top-2 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-xl border-2 p-1.5 backdrop-blur-lg">
+        <Button
+          size="sm"
+          onClick={() => setCreateEntityOpen(true)}
+          title={t('board.graph.createEntity.title')}
+          aria-label={t('board.graph.createEntity.title')}
+        >
+          <PlusIcon className="size-4" aria-hidden="true" />
+          <span className="hidden sm:inline">{t('board.graph.createEntity.title')}</span>
+        </Button>
         <Button
           size="sm"
           variant="ghost"
@@ -70,10 +92,29 @@ export default function GraphPage() {
           <GitMergeIcon className="size-4" aria-hidden="true" />
           <span className="hidden sm:inline">{t('board.graph.mergeEntities.title')}</span>
         </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={!selectedNode}
+          title={t('graphPanel.propertiesView.node.deleteEntity')}
+          aria-label={t('graphPanel.propertiesView.node.deleteEntity')}
+          onClick={() => setDeleteOpen(true)}
+        >
+          <Trash2Icon className="size-4" aria-hidden="true" />
+          <span className="hidden sm:inline">{t('graphPanel.propertiesView.node.deleteEntity')}</span>
+        </Button>
       </div>
 
       <RelationCreateDialog open={relationOpen} onOpenChange={setRelationOpen} />
       <EntityMergeDialog open={mergeOpen} onOpenChange={setMergeOpen} />
+      <EntityCreateDialog open={createEntityOpen} onOpenChange={setCreateEntityOpen} />
+      {selectedNodeName && (
+        <EntityDeleteDialog
+          open={deleteOpen}
+          entityName={selectedNodeName}
+          onOpenChange={setDeleteOpen}
+        />
+      )}
     </div>
   )
 }
@@ -290,6 +331,105 @@ const EntityMergeDialog = ({
               {t('board.graph.mergeNext')}
             </Button>
           )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** POST /graph/entity/create form: the name is required, type and description optional. */
+const EntityCreateDialog = ({
+  open,
+  onOpenChange
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) => {
+  const { t } = useTranslation()
+  const [name, setName] = useState('')
+  const [entityType, setEntityType] = useState('')
+  const [description, setDescription] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const reset = useCallback(() => {
+    setName('')
+    setEntityType('')
+    setDescription('')
+    setError(null)
+  }, [])
+
+  const handleSubmit = async () => {
+    if (!name.trim()) {
+      setError(t('board.graph.validation.entityNameRequired'))
+      return
+    }
+    const entityData: Record<string, string> = {}
+    if (entityType.trim()) entityData.entity_type = entityType.trim()
+    if (description.trim()) entityData.description = description.trim()
+    setSubmitting(true)
+    setError(null)
+    try {
+      await createEntity(name.trim(), entityData)
+      // The new vertex only exists once the fetch re-runs; the version bump
+      // re-drives useLightragGraph's completed-fetch loop.
+      useGraphStore.getState().incrementGraphDataVersion()
+      onOpenChange(false)
+      reset()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t('board.graph.createEntity.title')}</DialogTitle>
+          <DialogDescription>{t('board.graph.createEntity.description')}</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3 py-2">
+          <label className="grid gap-1 text-sm">
+            <span className="text-muted-foreground">{t('board.graph.entityName')}</span>
+            <Input
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder={t('board.graph.entityPlaceholder')}
+              autoComplete="off"
+            />
+          </label>
+          <label className="grid gap-1 text-sm">
+            <span className="text-muted-foreground">{t('board.graph.entityType')}</span>
+            <Input
+              value={entityType}
+              onChange={(event) => setEntityType(event.target.value)}
+              placeholder={t('board.graph.entityTypePlaceholder')}
+              autoComplete="off"
+            />
+          </label>
+          <label className="grid gap-1 text-sm">
+            <span className="text-muted-foreground">{t('board.graph.entityDescription')}</span>
+            <Textarea
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              rows={3}
+            />
+          </label>
+        </div>
+        {error && (
+          <p className="text-sm text-destructive" role="alert">
+            {error}
+          </p>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+            {t('common.cancel')}
+          </Button>
+          <Button onClick={() => void handleSubmit()} disabled={submitting}>
+            {submitting ? t('common.saving') : t('common.save')}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

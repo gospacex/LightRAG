@@ -391,7 +391,10 @@
           "file_path": "Datei",
           "keywords": "Schlüssel",
           "weight": "Gewicht"
-        }
+        },
+        "deleteEntity": "Entität löschen",
+        "deleteEntityDescription": "Löscht „{{name}}“ und alle zugehörigen Beziehungen aus dem Graphen. Dies kann nicht rückgängig gemacht werden.",
+        "deleteEntityConfirm": "Löschen bestätigen"
       },
       "edge": {
         "title": "Beziehung",
@@ -675,14 +678,23 @@
       "keywordsPlaceholder": "Comma-separated, e.g. owns, founded",
       "validation": {
         "entityRequired": "Enter both source and target entities",
-        "mergeRequired": "Enter at least one entity to merge and the merge target"
+        "mergeRequired": "Enter at least one entity to merge and the merge target",
+        "entityNameRequired": "Gib einen Entitätsnamen ein"
       },
       "mergeSources": "Entities to merge (comma separated)",
       "mergeSourcesPlaceholder": "e.g. Musk, Elon Msk",
       "mergeTarget": "Merge target",
       "mergeResult": "Merged into \"{{merged}}\"; deleted: {{deleted}}; relations transferred: {{transferred}}",
       "mergeNext": "Next",
-      "mergeConfirm": "Confirm merge (irreversible)"
+      "mergeConfirm": "Confirm merge (irreversible)",
+      "createEntity": {
+        "title": "Entität erstellen",
+        "description": "Erstellt eine neue Entität im Graphen. Der Name ist Pflicht, Typ und Beschreibung sind optional."
+      },
+      "entityName": "Entitätsname",
+      "entityType": "Typ (optional)",
+      "entityTypePlaceholder": "z. B. PERSON, ORGANIZATION",
+      "entityDescription": "Beschreibung (optional)"
     },
     "ontology": {
       "searchPlaceholder": "Filter entity types",

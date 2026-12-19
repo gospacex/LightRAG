@@ -391,7 +391,10 @@
           "file_path": "File",
           "keywords": "Kata Kunci",
           "weight": "Bobot"
-        }
+        },
+        "deleteEntity": "Hapus entitas",
+        "deleteEntityDescription": "Menghapus \"{{name}}\" dan semua relasinya dari grafik. Operasi ini tidak dapat dibatalkan.",
+        "deleteEntityConfirm": "Konfirmasi penghapusan"
       },
       "edge": {
         "title": "Relasi",
@@ -675,14 +678,23 @@
       "keywordsPlaceholder": "Comma-separated, e.g. owns, founded",
       "validation": {
         "entityRequired": "Enter both source and target entities",
-        "mergeRequired": "Enter at least one entity to merge and the merge target"
+        "mergeRequired": "Enter at least one entity to merge and the merge target",
+        "entityNameRequired": "Masukkan nama entitas"
       },
       "mergeSources": "Entities to merge (comma separated)",
       "mergeSourcesPlaceholder": "e.g. Musk, Elon Msk",
       "mergeTarget": "Merge target",
       "mergeResult": "Merged into \"{{merged}}\"; deleted: {{deleted}}; relations transferred: {{transferred}}",
       "mergeNext": "Next",
-      "mergeConfirm": "Confirm merge (irreversible)"
+      "mergeConfirm": "Confirm merge (irreversible)",
+      "createEntity": {
+        "title": "Tambah entitas",
+        "description": "Membuat entitas baru di grafik. Nama wajib, tipe dan deskripsi opsional."
+      },
+      "entityName": "Nama entitas",
+      "entityType": "Tipe (opsional)",
+      "entityTypePlaceholder": "mis. PERSON, ORGANIZATION",
+      "entityDescription": "Deskripsi (opsional)"
     },
     "ontology": {
       "searchPlaceholder": "Filter entity types",
