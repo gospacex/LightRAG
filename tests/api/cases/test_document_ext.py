@@ -39,6 +39,8 @@ from lightrag.api.document_ext_routes import (
     _resolve_file_path,
 )
 
+pytestmark = pytest.mark.offline
+
 
 # ── /documents/stats aggregation ───────────────────────────────────────
 
