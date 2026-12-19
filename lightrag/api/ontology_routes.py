@@ -22,11 +22,18 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import params  # noqa: F401 — isinstance target for direct-call fallback
 from pydantic import BaseModel, Field, field_validator
 
 from lightrag.utils import logger
 from lightrag.api.utils_api import get_combined_auth_dependency, internal_server_error
+from lightrag.api.workspace_registry import (
+    InvalidWorkspaceError,
+    WORKSPACE_HEADER,
+    resolve_workspace,
+    workspace_rejection,
+)
 
 _MAX_ENTITY_PROMPT_CHARS = 12000
 
@@ -313,15 +320,53 @@ def create_ontology_routes(rag, api_key: Optional[str] = None):
     router = APIRouter(tags=["ontology"])
     combined_auth = get_combined_auth_dependency(api_key)
 
-    @router.get("/ontology/classes", dependencies=[Depends(combined_auth)])
-    async def get_class_tree():
+    async def resolve_ontology_workspace_rag(request: Request) -> Any:
+        """Resolve this request's rag for its workspace, once.
+
+        The workspace comes from the ``LIGHTRAG-WORKSPACE`` header, resolved
+        fail-closed (an illegal name is a 400), and the registry mounted on
+        ``app.state`` supplies the workspace's rag through ``get_or_create`` —
+        the same resolution the query / graph / document routers perform, so
+        ``/ontology/*`` sees the case graph of the workspace it is asked
+        about, not always the default workspace's. Without a registry the
+        factory rag serves every request: the previous behavior.
         """
-        Return the ontology class tree.
+        try:
+            workspace = resolve_workspace(
+                request.headers.get(WORKSPACE_HEADER), getattr(rag, "workspace", "")
+            )
+        except InvalidWorkspaceError as exc:
+            raise workspace_rejection(exc) from exc
+        registry = getattr(request.app.state, "registry", None)
+        if registry is None:
+            return rag
+        try:
+            return (await registry.get_or_create(workspace)).rag
+        except ValueError as exc:
+            raise workspace_rejection(exc) from exc
+
+    def _adopt_ontology_workspace_rag(resolved: Any) -> Any:
+        """Normalize a handler's ``workspace_rag`` parameter.
+
+        Through FastAPI the parameter is the resolved rag. A DIRECT call of
+        the endpoint function (test rigs resolve no dependencies) leaves the
+        ``Depends`` default in place, and that call is served the factory rag.
+        """
+        if isinstance(resolved, params.Depends):
+            return rag
+        return resolved
+
+    @router.get("/ontology/classes", dependencies=[Depends(combined_auth)])
+    async def get_class_tree(
+        workspace_rag: Any = Depends(resolve_ontology_workspace_rag),
+    ):
+        """Return the ontology class tree.
 
         When an AI extraction has completed, its induced tree is authoritative.
         Otherwise the tree aggregates the ``class`` labels of current graph
         entities; entities without a class label are not counted.
         """
+        rag = _adopt_ontology_workspace_rag(workspace_rag)
         try:
             store = _store_for(rag)
             if store.extracted_tree is not None:
@@ -344,10 +389,11 @@ def create_ontology_routes(rag, api_key: Optional[str] = None):
     @router.get("/ontology/alignments", dependencies=[Depends(combined_auth)])
     async def list_alignments(
         limit: int = Query(100, ge=1, le=1000, description="Maximum alignments"),
+        workspace_rag: Any = Depends(resolve_ontology_workspace_rag),
     ):
+        """List established concept alignments (A ≈ B) with similarity scores.
         """
-        List established concept alignments (A ≈ B) with similarity scores.
-        """
+        rag = _adopt_ontology_workspace_rag(workspace_rag)
         try:
             alignments = _store_for(rag).alignments
             return {
@@ -359,11 +405,15 @@ def create_ontology_routes(rag, api_key: Optional[str] = None):
             raise internal_server_error(e)
 
     @router.post("/ontology/alignments", dependencies=[Depends(combined_auth)])
-    async def create_alignment(request: OntologyAlignments):
+    async def create_alignment(
+        request: OntologyAlignments,
+        workspace_rag: Any = Depends(resolve_ontology_workspace_rag),
+    ):
         """
         Establish a manual concept alignment; similarity is computed and
         stored at creation time (graph distance: 1/(1+hops)).
         """
+        rag = _adopt_ontology_workspace_rag(workspace_rag)
         try:
             store = _store_for(rag)
             pair = tuple(sorted((request.concept_a, request.concept_b)))
@@ -402,6 +452,7 @@ def create_ontology_routes(rag, api_key: Optional[str] = None):
     @router.post("/ontology/extract", dependencies=[Depends(combined_auth)])
     async def trigger_extraction(
         force: bool = Query(False, description="Re-run even when a previous task is running"),
+        workspace_rag: Any = Depends(resolve_ontology_workspace_rag),
     ):
         """
         Trigger the AI ontology extraction task (async).
@@ -411,6 +462,7 @@ def create_ontology_routes(rag, api_key: Optional[str] = None):
         task leaves the existing tree and alignments untouched and can be
         triggered again.
         """
+        rag = _adopt_ontology_workspace_rag(workspace_rag)
         try:
             store = _store_for(rag)
             running = [
@@ -439,11 +491,14 @@ def create_ontology_routes(rag, api_key: Optional[str] = None):
             raise internal_server_error(e)
 
     @router.get("/ontology/export", dependencies=[Depends(combined_auth)])
-    async def export_ontology():
+    async def export_ontology(
+        workspace_rag: Any = Depends(resolve_ontology_workspace_rag),
+    ):
         """
         Download the ontology as a JSON artifact: class tree + alignments +
         atomic concepts.
         """
+        rag = _adopt_ontology_workspace_rag(workspace_rag)
         try:
             store = _store_for(rag)
             labels, total = await _entity_class_labels(rag)
@@ -475,10 +530,12 @@ def create_ontology_routes(rag, api_key: Optional[str] = None):
     @router.get("/ontology/concepts", dependencies=[Depends(combined_auth)])
     async def list_concepts(
         limit: int = Query(100, ge=1, le=1000, description="Maximum concepts"),
+        workspace_rag: Any = Depends(resolve_ontology_workspace_rag),
     ):
         """
         List atomic concept labels.
         """
+        rag = _adopt_ontology_workspace_rag(workspace_rag)
         try:
             concepts = _store_for(rag).concepts
             return {"concepts": concepts[:limit], "total": len(concepts)}
@@ -487,10 +544,14 @@ def create_ontology_routes(rag, api_key: Optional[str] = None):
             raise internal_server_error(e)
 
     @router.post("/ontology/concepts", dependencies=[Depends(combined_auth)])
-    async def add_concept(request: ConceptCreateRequest):
+    async def add_concept(
+        request: ConceptCreateRequest,
+        workspace_rag: Any = Depends(resolve_ontology_workspace_rag),
+    ):
         """
         Add an atomic concept; a duplicate name returns 409.
         """
+        rag = _adopt_ontology_workspace_rag(workspace_rag)
         try:
             store = _store_for(rag)
             if request.name in store.concepts:
