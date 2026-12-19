@@ -148,7 +148,7 @@ test.describe('workbench acceptance — graph edit operations', () => {
         ? `dialog drove POST ${created.url} with LIGHTRAG-WORKSPACE present (${created.workspace_header ? 'yes' : 'no'}); response status ${created.status === 0 ? 'pending (embedding retry budget not exhausted)' : created.status}${created.status === 400 ? ' — 400: target entity missing: entity seeding embeds before commit, and the local deployment has no callable embedding endpoint, so the graph has no vertices to relate' : ''}`
         : 'dialog did not drive the create relation request (dialog title rendered: ' + String(dialogTitle) + ')',
       pass:
-        Boolean(created) &&
+        created !== null &&
         created.workspace_header === true &&
         (created.status === 0 || (created.status >= 200 && created.status < 300)),
       classification:
@@ -209,7 +209,7 @@ test.describe('workbench acceptance — graph edit operations', () => {
         ? `confirm step drove POST ${merged.url} with LIGHTRAG-WORKSPACE present (${merged.workspace_header ? 'yes' : 'no'}); response status ${merged.status === 0 ? 'pending (embedding retry budget not exhausted)' : merged.status}${merged.status === 400 ? ' — 400: merge sources missing: entity seeding embeds before commit, and the local deployment has no callable embedding endpoint, so the graph has no vertices to merge' : ''}`
         : 'merge dialog did not drive the merge request (dialog title rendered: ' + String(dialogTitle) + ')',
       pass:
-        Boolean(merged) &&
+        merged !== null &&
         merged.workspace_header === true &&
         (merged.status === 0 || (merged.status >= 200 && merged.status < 300)),
       classification:

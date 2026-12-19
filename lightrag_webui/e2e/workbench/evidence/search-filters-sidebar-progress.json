@@ -1,6 +1,6 @@
 {
   "spec": "search-filters-sidebar-progress",
-  "started_at": "2026-12-19T17:58:57.324Z",
+  "started_at": "2026-12-19T18:38:18.152Z",
   "base_url": "http://localhost:9701/workspace",
   "items": [
     {
@@ -40,8 +40,8 @@
           "mode": "mix"
         }
       },
-      "response_status": 0,
-      "ui_assertion": "omitted filters pass validation (status 0; execution beyond validation is environment-blocked)",
+      "response_status": 500,
+      "ui_assertion": "omitted filters pass validation (status 500; execution beyond validation is environment-blocked)",
       "pass": true,
       "classification": "环境"
     },
@@ -55,7 +55,7 @@
           "mode": "mix"
         }
       },
-      "response_status": 0,
+      "response_status": 500,
       "ui_assertion": "the local acceptance deployment has no callable embedding endpoint — /query refuses before retrieval; environment, not product",
       "pass": false,
       "classification": "环境"

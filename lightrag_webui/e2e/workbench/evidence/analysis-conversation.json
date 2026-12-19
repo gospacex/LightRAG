@@ -1,6 +1,6 @@
 {
   "spec": "analysis-conversation",
-  "started_at": "2026-12-19T17:59:43.032Z",
+  "started_at": "2026-12-19T18:38:27.079Z",
   "base_url": "http://localhost:9701/workspace",
   "items": [
     {
@@ -15,7 +15,7 @@
           "include_chunk_content": true
         }
       },
-      "response_status": 0,
+      "response_status": 500,
       "ui_assertion": "analysis panel renders the W5 placeholder note \"Ask the case's knowledge base — this chat panel lands in W5.\" — the conversation UI is not shipped",
       "pass": false,
       "classification": "前端"
@@ -29,7 +29,7 @@
           "include_chunk_content": true
         }
       },
-      "response_status": 0,
+      "response_status": 500,
       "ui_assertion": "the local acceptance deployment has no callable embedding endpoint, so the query cannot reach chunk content; request field accepted, response blocked",
       "pass": false,
       "classification": "环境"

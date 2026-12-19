@@ -1,6 +1,6 @@
 {
   "spec": "graph-node-details",
-  "started_at": "2026-12-19T17:58:58.264Z",
+  "started_at": "2026-12-19T18:38:19.056Z",
   "base_url": "http://localhost:9701/workspace",
   "items": [
     {
@@ -15,9 +15,10 @@
           }
         }
       },
-      "response_status": 400,
-      "ui_assertion": "entity already in the graph (HTTP 400, already exists) — vertex present, but the shipped node-selection → PropertiesView path still needs rendered nodes from vector data the local deployment cannot produce (shell mounts)",
-      "pass": true
+      "response_status": 500,
+      "ui_assertion": "node seeding blocked (HTTP 500, PendingEmbeddingError) — no nodes to select, PropertiesView unreachable; GraphViewer shell mounts (yes)",
+      "pass": false,
+      "classification": "环境"
     }
   ]
 }

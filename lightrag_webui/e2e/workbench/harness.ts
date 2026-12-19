@@ -36,7 +36,7 @@ export const WORKSPACE = process.env.WORKBENCH_WORKSPACE ?? 'task4_verify'
 export interface EvidenceItem {
   item: string
   request?: { method?: string; url?: string; body?: unknown }
-  response_status?: number
+  response_status?: number | string
   ui_assertion: string
   pass: boolean
   /** Frontend/backend/environment classification, required on FAIL rows. */
@@ -166,10 +166,10 @@ export function attachApiCapture(page: Page): { calls: ApiCall[] } {
     calls.push({
       method: req.method(),
       url: req.url(),
-      body:
-        req.postData() === null || req.postData() === undefined
-          ? undefined
-          : safeJson(req.postData()),
+      body: (() => {
+        const postData = req.postData()
+        return postData === null || postData === undefined ? undefined : safeJson(postData)
+      })(),
       status: 0,
       workspace_header: headers['lightrag-workspace'] === WORKSPACE,
     })

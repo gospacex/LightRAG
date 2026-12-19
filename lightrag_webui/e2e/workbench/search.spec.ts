@@ -16,7 +16,6 @@
  */
 import { test } from '@playwright/test'
 import {
-  WORKSPACE,
   api,
   attachApiCapture,
   beginReport,
@@ -30,7 +29,6 @@ import {
 test.describe('workbench acceptance — search panel (items 16-18)', () => {
   test('items 16-18: filters, entity sidebar, evidence progress bar', async ({ page }) => {
     const report = beginReport('search-filters-sidebar-progress')
-    const capture = attachApiCapture(page)
     await seedWorkbench(page)
     await openWorkbench(page)
     await openModule(page, 'search')
