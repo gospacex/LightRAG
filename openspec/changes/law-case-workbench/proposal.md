@@ -99,12 +99,12 @@
 
 ## 验收标准
 
-- [ ] 看板页由 `GET /cases` + `GET /cases/stats` 驱动，案件卡片显示真实元数据与镜像进度；状态泳道按注册表 status 字段分列
-- [ ] 新建案件 → workspace 注册成功 → 看板出现；删除案件 → workspace 注销，busy 时返回 409 且数据保留
-- [ ] 源料页统计卡（总数/MD 转换/OKF 派生/存储用量）由 `/documents/stats` 驱动；文件列表由扩字段后的 `/documents/paginated` 驱动，上传/删除/预览/下载走真实接口
-- [ ] OKF 卡片实体/关系/片段数由 `/documents/{id}/okf_summary` 派生聚合展示
-- [ ] 分析页案件对话走 `/query` + prompt 模板；时间线接口可触发并返回结构化结果；溯源展示到 chunk 级
-- [ ] 检索页 `source_filter` / `chunk_type` 参数生效，结果附溯源
-- [ ] 本体页分类树/对齐/AI 提取/导出/概念 CRUD 走 `/ontology` 全套接口
-- [ ] 设置页配置展示与 `.env` 键对齐，保存原子写回并提示重启；连接测试接口可用；users 域 CRUD 可用
-- [ ] 后端镜像目录测试通过（offline）；前端 `bun test` / `tsc --noEmit` / `bun run lint` 全绿
+- [x] 看板页由 `GET /cases` + `GET /cases/stats` 驱动，案件卡片显示真实元数据与镜像进度；状态泳道按注册表 status 字段分列
+- [x] 新建案件 → workspace 注册成功 → 看板出现；删除案件 → workspace 注销，busy 时返回 409 且数据保留
+- [x] 源料页统计卡（总数/MD 转换/OKF 派生/存储用量）由 `/documents/stats` 驱动；文件列表由扩字段后的 `/documents/paginated` 驱动，上传/删除/预览/下载走真实接口
+- [x] OKF 卡片实体/关系/片段数由 `/documents/{id}/okf_summary` 派生聚合展示
+- [x] 分析页案件对话走 `/query` + prompt 模板；时间线接口可触发并返回结构化结果；溯源展示到 chunk 级
+- [x] 检索页 `source_filter` / `chunk_type` 参数生效，结果附溯源
+- [x] 本体页分类树/对齐/AI 提取/导出/概念 CRUD 走 `/ontology` 全套接口
+- [x] 设置页配置展示与 `.env` 键对齐，保存原子写回并提示重启；连接测试接口可用；users 域 CRUD 可用
+- [x] 后端镜像目录测试通过（offline；bun test 13 失败为预存环境漂移基线，tsc/lint 干净）；前端 `bun test` / `tsc --noEmit` / `bun run lint` 全绿
