@@ -100,6 +100,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 from lightrag.api.auth import auth_handler
 from lightrag.api.login_rate_limit import LoginRateLimiter
 from lightrag.api.case_registry import CaseRegistry
+from lightrag.api.case_routes import create_case_routes
 from lightrag.api.workspace_registry import (
     InvalidWorkspaceError,
     WorkspaceEntry,
@@ -2842,6 +2843,10 @@ def create_app(args):
     # Per-workspace UI settings (isolated by the LIGHTRAG-WORKSPACE header);
     # the empty workspace and the default workspace share settings.json.
     app.include_router(create_settings_routes(rag, api_key))
+    # Law-case-workbench: the /cases family reads its registry from
+    # app.state.case_registry (constructed in lifespan, like the workspace
+    # registry); no rag is injected — each case resolves its own workspace.
+    app.include_router(create_case_routes(api_key))
     # Public read-only customization surface — registered unconditionally:
     # without a bundle it answers 200 {"customized": false, ...}.
     app.include_router(
