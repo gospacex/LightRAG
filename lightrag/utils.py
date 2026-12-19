@@ -27,7 +27,7 @@ from concurrent.futures import Future as ConcurrentFuture, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial, wraps
-from hashlib import md5
+from hashlib import blake2b, md5
 from pathlib import Path
 from typing import (
     Any,
@@ -9619,16 +9619,41 @@ def warn_about_workspace_overrides() -> list[str]:
 
 def server_workspace_spelling(workspace: str) -> str:
     """The name the server would serve ``workspace`` under, without
-    validating or logging: every character outside ``[A-Za-z0-9_]`` becomes
-    ``_``. The rule ``normalize_server_workspace`` applies; use that one for
-    a ``WORKSPACE`` a start actually serves."""
-    return re.sub(r"[^a-zA-Z0-9_]", "_", workspace)
+    validating or logging: every character outside Unicode word characters
+    -- letters, digits and underscore, of any script, so a Chinese workspace
+    keeps its name -- becomes ``_``. The rule ``normalize_server_workspace``
+    applies; use that one for a ``WORKSPACE`` a start actually serves."""
+    return re.sub(r"[^\w]", "_", workspace)
+
+
+def workspace_storage_dirname(workspace: str) -> str:
+    """Injective, ASCII-only storage directory name for ``workspace``.
+
+    The name a workspace's file-backed storage directories are built from --
+    never the display name itself, which stays the workspace's own wherever
+    a human or an API consumer reads it. Assumes a name the storage-layer
+    rule already accepted (``validate_workspace``): a single printable path
+    component. Pure-ASCII names are returned unchanged, so existing
+    deployments keep their directories byte for byte -- including a dotted
+    one such as ``v1.0``; a name carrying Unicode (a Chinese workspace name,
+    for instance) maps to a short deterministic ASCII directory, so its data
+    stays on filesystems that cannot hold non-ASCII paths: Windows with a
+    legacy code page, a mount whose encoding is not UTF-8, a restricted
+    volume. The mapping is injective -- two workspaces never share one
+    directory -- and stable across processes and platforms, because it is
+    derived from the name alone. The empty workspace maps to the empty name
+    (the working directory's own root), as before.
+    """
+    if workspace.isascii():
+        return workspace
+    return "u_" + blake2b(workspace.encode("utf-8"), digest_size=16).hexdigest()
 
 
 def normalize_server_workspace(workspace: str | None) -> str | None:
-    """The workspace the server serves: only alphanumeric characters and
-    underscores survive, every other character becomes ``_``.
-    A leading ``$`` is reserved and rejected before normalization.
+    """The workspace the server serves: Unicode word characters -- letters,
+    digits and underscore, of any script -- survive, every other character
+    becomes ``_``. A leading ``$`` is reserved and rejected before
+    normalization.
 
     The one rule the server, the Gunicorn master (which claims the
     workspace's JSON configuration directory before forking) and
@@ -9662,6 +9687,13 @@ def validate_workspace(workspace: str) -> str:
     while unsafe names are rejected so the caller fails fast instead of
     silently reading or writing outside the intended directory.
 
+    Unicode letters, digits and underscore are legal -- a Chinese workspace
+    name such as ``工作区`` is a single safe path component -- so this rule
+    admits every name whose storage directory ``workspace_storage_dirname``
+    can derive; the request-facing rule in
+    ``lightrag.api.workspace_registry.validate_workspace_name`` is the
+    stricter one a request header must pass.
+
     Names starting with ``$`` are reserved for internal configuration keys.
     A tenant may still be called ``_lightrag_config`` and
     still shares nothing with the configuration container. Where a storage
@@ -9680,13 +9712,16 @@ def validate_workspace(workspace: str) -> str:
 
     Raises:
         ValueError: If the workspace starts with ``$``, contains ``/`` or
-            ``\\``, or is ``"."`` or ``".."``.
+            ``\\``, is ``.`` or ``..``, or holds a control or format
+            character.
 
     Examples:
         >>> validate_workspace("my_workspace")
         'my_workspace'
         >>> validate_workspace("v1.0")
         'v1.0'
+        >>> validate_workspace("工作区")
+        '工作区'
         >>> validate_workspace("../../../etc")
         Traceback (most recent call last):
             ...
@@ -9696,6 +9731,11 @@ def validate_workspace(workspace: str) -> str:
         raise ValueError(
             f"Invalid workspace name {workspace!r}: names starting with '$' "
             "are reserved for internal configuration keys"
+        )
+    if not workspace.isprintable():
+        raise ValueError(
+            f"Invalid workspace name {workspace!r}: must not contain control "
+            "or format characters"
         )
     if "/" in workspace or "\\" in workspace or workspace in (".", ".."):
         raise ValueError(

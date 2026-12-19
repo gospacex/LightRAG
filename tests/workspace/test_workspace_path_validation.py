@@ -23,7 +23,9 @@ class TestValidWorkspaces:
         [
             "v1.0",  # dots are safe in a single path component
             "a..b",  # ".." embedded in a name is not a traversal
-            "工作区_test",  # non-ASCII is fine for a directory name
+            "工作区",  # non-ASCII is fine for a directory name
+            "团队甲",
+            "工作区_test",
         ],
     )
     def test_returns_input_unchanged(self, workspace):
@@ -48,6 +50,17 @@ class TestPathTraversalRejected:
         ],
     )
     def test_raises_value_error(self, workspace):
+        with pytest.raises(ValueError):
+            validate_workspace(workspace)
+
+
+    @pytest.mark.parametrize(
+        "workspace",
+        ["a\\tb", "a\\nb", "a\\x00b"],
+    )
+    def test_control_characters_rejected(self, workspace):
+        """A name must be printable: an invisible character cannot be
+        diagnosed from a directory listing or an error message."""
         with pytest.raises(ValueError):
             validate_workspace(workspace)
 

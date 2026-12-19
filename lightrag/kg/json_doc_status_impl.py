@@ -32,6 +32,7 @@ from lightrag.utils import (
     log_without_raising,
     logger,
     validate_workspace,
+    workspace_storage_dirname,
     commit_in_storage_io,
     write_json,
     get_pinyin_sort_key,
@@ -110,7 +111,9 @@ class JsonDocStatusStorage(DocStatusStorage):
         working_dir = self.global_config["working_dir"]
         if self.workspace:
             # Include workspace in the file path for data isolation
-            workspace_dir = os.path.join(working_dir, self.workspace)
+            workspace_dir = os.path.join(
+                working_dir, workspace_storage_dirname(self.workspace)
+            )
         else:
             # Default behavior when workspace is empty
             workspace_dir = working_dir

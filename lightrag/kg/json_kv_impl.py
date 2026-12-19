@@ -21,6 +21,7 @@ from lightrag.utils import (
     logger,
     cache_key_has_type,
     validate_workspace,
+    workspace_storage_dirname,
     commit_in_storage_io,
     write_json,
 )
@@ -107,7 +108,9 @@ class JsonKVStorage(BaseKVStorage):
             validate_workspace(self.workspace)
             if self.workspace:
                 # Include workspace in the file path for data isolation
-                workspace_dir = os.path.join(working_dir, self.workspace)
+                workspace_dir = os.path.join(
+                    working_dir, workspace_storage_dirname(self.workspace)
+                )
             else:
                 # Default behavior when workspace is empty
                 workspace_dir = working_dir
