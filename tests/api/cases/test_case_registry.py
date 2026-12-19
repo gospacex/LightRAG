@@ -230,7 +230,7 @@ async def test_create_rejects_unknown_status():
     cases = CaseRegistry()
 
     with pytest.raises(InvalidCaseError):
-        await cases.create("case_s", "案八", status="已归档")
+        await cases.create("case_s", "案八", status="归档中")
 
 
 @pytest.mark.parametrize("status", CASE_STATUSES)
@@ -409,6 +409,7 @@ async def test_stats_aggregates_per_status_lane():
         "调查中": 1,
         "审理中": 2,
         "已结案": 1,
+        "已归档": 0,
     }
 
 

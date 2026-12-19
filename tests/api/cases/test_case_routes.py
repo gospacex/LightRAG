@@ -1,10 +1,12 @@
 """HTTP surface of the ``/cases`` routes (law-case-workbench, Task 2).
 
-Pins the six endpoints plus the timeline task over the process-level case
+Pins the eight endpoints plus the timeline task over the process-level case
 registry: list with a status filter, stats aggregation, detail, human
 status edits, create (title required) and delete (workspace unregistration,
-pipeline-busy refusal keeps the data), and the LLM timeline extraction task
-(failure leaves nothing stored, a retry re-runs the whole extraction).
+pipeline-busy refusal keeps the data), the archive pair (idempotent archive,
+never busy-refused; restore returns to the archived-from lane, 404 on a
+non-archived case) and the LLM timeline extraction task (failure leaves
+nothing stored, a retry re-runs the whole extraction).
 The registry contract's error mapping is pinned too: InvalidCaseError ->
 400, CaseNotFoundError -> 404, CaseConflictError -> 409,
 WorkspaceBusyError -> 409, a missing registry -> 503.
@@ -164,11 +166,19 @@ def test_create_returns_record_list_and_detail():
 
 
 def test_list_filters_by_status_and_rejects_unknown_status():
-    """Lanes are status-filtered views of one list; an unknown lane is a 400."""
+    """Lanes are status-filtered views of one list; an unknown lane is a 400.
+
+    The archived lane is a first-class filter value (GET /cases lists
+    archived cases too unless filtered out).
+    """
     from lightrag.api.case_registry import CaseRegistry
 
     client = _build_client(CaseRegistry())
-    for case_id, status in (("case_f1", "调查中"), ("case_f2", "已结案")):
+    for case_id, status in (
+        ("case_f1", "调查中"),
+        ("case_f2", "已结案"),
+        ("case_f3", "已归档"),
+    ):
         response = client.post(
             "/cases",
             json={
@@ -184,11 +194,18 @@ def test_list_filters_by_status_and_rejects_unknown_status():
     assert [c["workspace"] for c in all_cases.json()["cases"]] == [
         "case_f1",
         "case_f2",
+        "case_f3",
     ]
 
     lane = client.get("/cases", params={"status": "调查中"}, headers=_HEADERS)
     assert lane.status_code == 200, lane.text
     assert [c["workspace"] for c in lane.json()["cases"]] == ["case_f1"]
+
+    archived_lane = client.get(
+        "/cases", params={"status": "已归档"}, headers=_HEADERS
+    )
+    assert archived_lane.status_code == 200, archived_lane.text
+    assert [c["workspace"] for c in archived_lane.json()["cases"]] == ["case_f3"]
 
     empty_lane = client.get("/cases", params={"status": "审理中"}, headers=_HEADERS)
     assert empty_lane.status_code == 200, empty_lane.text
@@ -205,7 +222,11 @@ def test_list_filters_by_status_and_rejects_unknown_status():
 
 
 def test_stats_counts_per_status_lane():
-    """The kanban aggregate: total plus a zero-filled count per status lane."""
+    """The kanban aggregate: total plus a zero-filled count per status lane.
+
+    The archived lane rides the same zero-fill (CASE_STATUSES drives it), so a
+    board with no archived case still renders a stable fifth lane.
+    """
     from lightrag.api.case_registry import CASE_STATUSES, CaseRegistry
 
     client = _build_client(CaseRegistry())
@@ -230,6 +251,7 @@ def test_stats_counts_per_status_lane():
         "调查中": 1,
         "审理中": 2,
         "已结案": 1,
+        "已归档": 0,
     }
 
 
@@ -327,7 +349,7 @@ def test_detail_unknown_case_is_404():
             id="illegal-workspace-name",
         ),
         pytest.param(
-            {"case_id": "case_s", "title": "案", "status": "已归档"},
+            {"case_id": "case_s", "title": "案", "status": "归档中"},
             400,
             id="unknown-status",
         ),
@@ -432,6 +454,196 @@ def test_delete_refuses_busy_pipeline_with_409_and_retains_data():
     import asyncio
 
     asyncio.run(_with_pipeline_status("case_busy", _busy_delete))
+
+
+# ---------------------------------------------------------------------------
+# Archive / restore (round 2)
+# ---------------------------------------------------------------------------
+
+
+def test_archive_moves_case_to_the_archived_lane():
+    """Archive records the lane left, the timestamp and a fresh updated_at."""
+    from lightrag.api.case_registry import CaseRegistry
+
+    client = _build_client(CaseRegistry())
+    created = client.post(
+        "/cases",
+        json={"case_id": "case_ar", "title": "案十四", "status": "审理中"},
+        headers=_HEADERS,
+    )
+    assert created.status_code == 201, created.text
+    before = created.json()
+
+    archived = client.post("/cases/case_ar/archive", headers=_HEADERS)
+
+    assert archived.status_code == 200, archived.text
+    record = archived.json()
+    assert record["status"] == "已归档"
+    assert record["archived_from"] == "审理中"
+    assert record["archived_at"] != ""
+    assert record["archived_at"] == record["updated_at"]
+    assert record["updated_at"] != before["updated_at"]
+    # A metadata action: mirrors and other fields ride along untouched.
+    assert record["title"] == "案十四"
+    assert record["uploaded_count"] == 0
+
+    detail = client.get("/cases/case_ar", headers=_HEADERS)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["status"] == "已归档"
+    assert detail.json()["archived_from"] == "审理中"
+
+    listed = client.get("/cases", headers=_HEADERS)
+    assert [c["workspace"] for c in listed.json()["cases"]] == ["case_ar"]
+
+
+def test_archive_is_idempotent_noop_for_an_archived_case():
+    """Re-archiving an archived case returns the record, nothing changes."""
+    from lightrag.api.case_registry import CaseRegistry
+
+    client = _build_client(CaseRegistry())
+    client.post(
+        "/cases", json={"case_id": "case_ar2", "title": "案十五"}, headers=_HEADERS
+    )
+
+    first = client.post("/cases/case_ar2/archive", headers=_HEADERS)
+    assert first.status_code == 200, first.text
+    assert first.json()["status"] == "已归档"
+    first_updated_at = first.json()["updated_at"]
+
+    second = client.post("/cases/case_ar2/archive", headers=_HEADERS)
+
+    assert second.status_code == 200, second.text
+    assert second.json()["status"] == "已归档"
+    # No-op: no fresh timestamp is stamped, the record is byte-identical.
+    assert second.json()["updated_at"] == first_updated_at
+    assert second.json()["archived_at"] == first.json()["archived_at"]
+
+
+def test_archive_unknown_case_is_404():
+    from lightrag.api.case_registry import CaseRegistry
+
+    client = _build_client(CaseRegistry())
+
+    response = client.post("/cases/no_such_case/archive", headers=_HEADERS)
+
+    assert response.status_code == 404, response.text
+
+
+def test_archive_never_refuses_a_busy_pipeline():
+    """Archiving is a metadata action: a busy pipeline still archives (200).
+
+    The contrast pin with DELETE's busy 409 above: archiving destroys
+    nothing, so there is structurally no busy refusal.
+    """
+    from lightrag.api.case_registry import CaseRegistry
+
+    rag = _fake_rag("case_arbusy")
+    workspace_registry = _workspace_registry({"case_arbusy": rag})
+    cases = CaseRegistry(workspace_registry=workspace_registry)
+    client = _build_client(cases, workspace_registry)
+    client.post(
+        "/cases",
+        json={"case_id": "case_arbusy", "title": "案十六"},
+        headers=_HEADERS,
+    )
+
+    async def _busy_archive(pipeline_status):
+        pipeline_status["busy"] = True
+        pipeline_status["busy_owner"] = {"token": "p", "kind": "processing"}
+
+        archived = client.post("/cases/case_arbusy/archive", headers=_HEADERS)
+        assert archived.status_code == 200, archived.text
+        assert archived.json()["status"] == "已归档"
+        # The workspace entry stays registered: archiving never unregisters.
+        assert workspace_registry.get("case_arbusy") is not None
+
+        pipeline_status["busy"] = False
+
+    import asyncio
+
+    asyncio.run(_with_pipeline_status("case_arbusy", _busy_archive))
+
+
+def test_restore_returns_the_case_to_its_archived_from_lane():
+    """Restore moves the case back and clears the archived_* bookkeeping."""
+    from lightrag.api.case_registry import CaseRegistry
+
+    client = _build_client(CaseRegistry())
+    client.post(
+        "/cases",
+        json={"case_id": "case_r", "title": "案十七", "status": "调查中"},
+        headers=_HEADERS,
+    )
+    archived = client.post("/cases/case_r/archive", headers=_HEADERS)
+    assert archived.status_code == 200, archived.text
+
+    restored = client.post("/cases/case_r/archive/restore", headers=_HEADERS)
+
+    assert restored.status_code == 200, restored.text
+    record = restored.json()
+    assert record["status"] == "调查中"
+    assert record["archived_from"] == ""
+    assert record["archived_at"] == ""
+    assert record["updated_at"] != archived.json()["updated_at"]
+
+    detail = client.get("/cases/case_r", headers=_HEADERS)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["status"] == "调查中"
+
+
+def test_restore_without_archived_from_falls_back_to_the_default_lane():
+    """A case created directly archived (no recorded lane) restores to default."""
+    from lightrag.api.case_registry import CaseRegistry
+
+    client = _build_client(CaseRegistry())
+    client.post(
+        "/cases",
+        json={"case_id": "case_r2", "title": "案十八", "status": "已归档"},
+        headers=_HEADERS,
+    )
+
+    restored = client.post("/cases/case_r2/archive/restore", headers=_HEADERS)
+
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["status"] == "待立案"
+
+
+def test_restore_of_a_non_archived_case_is_404_with_distinct_detail():
+    """Restoring an active case is a state mismatch: 404, not a silent no-op."""
+    from lightrag.api.case_registry import CaseRegistry
+
+    client = _build_client(CaseRegistry())
+    client.post(
+        "/cases", json={"case_id": "case_r3", "title": "案十九"}, headers=_HEADERS
+    )
+
+    response = client.post("/cases/case_r3/archive/restore", headers=_HEADERS)
+
+    assert response.status_code == 404, response.text
+    assert "not archived" in response.json()["detail"]
+
+    missing = client.post("/cases/no_such_case/archive/restore", headers=_HEADERS)
+    assert missing.status_code == 404, missing.text
+    # The two 404s are distinguishable by the client.
+    assert "not archived" not in missing.json()["detail"]
+
+
+def test_delete_after_archive_follows_the_same_path():
+    """Archiving does not exempt a case from deletion (same busy/404 semantics)."""
+    from lightrag.api.case_registry import CaseRegistry
+
+    client = _build_client(CaseRegistry())
+    client.post(
+        "/cases", json={"case_id": "case_r4", "title": "案二十"}, headers=_HEADERS
+    )
+    archived = client.post("/cases/case_r4/archive", headers=_HEADERS)
+    assert archived.status_code == 200, archived.text
+
+    deleted = client.delete("/cases/case_r4", headers=_HEADERS)
+
+    assert deleted.status_code == 200, deleted.text
+    detail = client.get("/cases/case_r4", headers=_HEADERS)
+    assert detail.status_code == 404, detail.text
 
 
 # ---------------------------------------------------------------------------

@@ -103,6 +103,7 @@ from lightrag.api.auth import auth_handler
 from lightrag.api.login_rate_limit import LoginRateLimiter
 from lightrag.api.case_registry import CaseRegistry
 from lightrag.api.case_routes import create_case_routes
+from lightrag.api.document_ext_routes import create_document_ext_routes
 from lightrag.api.member_routes import MemberStore, create_member_routes
 from lightrag.api.config_routes import create_config_routes
 from lightrag.api.workspace_registry import (
@@ -2869,6 +2870,13 @@ def create_app(args):
     # (after these calls), which is why the factories read it from app.state
     # rather than taking it as an argument here.
     app.include_router(create_document_routes(rag, doc_manager, api_key))
+    # Law-case-workbench source page extensions (stats / okf_summary /
+    # preview / download / markdown read+edit / versions): same per-request
+    # workspace resolution as the document router. Its /download duplicates
+    # the document router's richer endpoint and is shadowed by registration
+    # order (the document router is mounted first); kept here so the module
+    # stays a self-contained contract surface.
+    app.include_router(create_document_ext_routes(rag, api_key))
     app.include_router(create_query_routes(rag, api_key, args.top_k))
     app.include_router(create_graph_routes(rag, api_key))
     # Workspace management surface (POST/GET/DELETE /workspaces): idempotent
