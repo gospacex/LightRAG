@@ -306,6 +306,140 @@ describe('response interceptor', () => {
   })
 })
 
+describe('request interceptor workspace header', () => {
+  const makeResponse = (data: unknown) => async (config: any) => ({
+    data,
+    status: 200,
+    statusText: 'OK',
+    headers: {},
+    config
+  })
+
+  afterEach(async () => {
+    apiModule.__setAxiosAdapterForTests(undefined)
+    const { useWorkspaceStore } = await import('@/stores/workspace')
+    useWorkspaceStore.setState({ workspace: '' })
+  })
+
+  test('a selected workspace rides on every supported request', async () => {
+    const { useWorkspaceStore } = await import('@/stores/workspace')
+    useWorkspaceStore.setState({ workspace: 'ws_one' })
+
+    let seenHeaders: any
+    apiModule.__setAxiosAdapterForTests(async (config: any) => {
+      seenHeaders = config.headers.toJSON()
+      return makeResponse({ ok: true })(config)
+    })
+
+    await apiModule.getPipelineStatus()
+
+    expect(seenHeaders['LIGHTRAG-WORKSPACE']).toBe('ws_one')
+  })
+
+  test('no selection means no header, so the backend keeps its default', async () => {
+    let seenHeaders: any
+    apiModule.__setAxiosAdapterForTests(async (config: any) => {
+      seenHeaders = config.headers.toJSON()
+      return makeResponse({ ok: true })(config)
+    })
+
+    await apiModule.getPipelineStatus()
+
+    expect(seenHeaders['LIGHTRAG-WORKSPACE']).toBeUndefined()
+  })
+
+  test('skip-interceptor requests carry no workspace despite a selection', async () => {
+    const { useWorkspaceStore } = await import('@/stores/workspace')
+    useWorkspaceStore.setState({ workspace: 'ws_one' })
+
+    let loginHeaders: any
+    apiModule.__setAxiosAdapterForTests(async (config: any) => {
+      loginHeaders = config.headers.toJSON()
+      return makeResponse({ access_token: 'user-token', token_type: 'bearer' })(config)
+    })
+
+    await apiModule.loginToServer('user', 'password')
+
+    expect(loginHeaders['LIGHTRAG-WORKSPACE']).toBeUndefined()
+    expect(loginHeaders['Authorization']).toBeUndefined()
+  })
+})
+
+describe('case family request shapes', () => {
+  const jsonResponse = (body: unknown) => async (config: any) => ({
+    data: body,
+    status: 200,
+    statusText: 'OK',
+    headers: {},
+    config
+  })
+
+  afterEach(() => {
+    apiModule.__setAxiosAdapterForTests(undefined)
+  })
+
+  test('getCases encodes the Chinese status filter into the query string', async () => {
+    let capturedUrl: string | undefined
+    apiModule.__setAxiosAdapterForTests(async (config: any) => {
+      capturedUrl = config.url
+      return jsonResponse([])(config)
+    })
+
+    await apiModule.getCases('待立案')
+
+    // '待立案' is a raw non-ASCII literal in the URL — the server's
+    // status filter would break on an unencoded value, so pin the encoding.
+    expect(capturedUrl).toBe('/cases?status=%E5%BE%85%E7%AB%8B%E6%A1%88')
+  })
+
+  test('getCases without a filter sends no query string', async () => {
+    let capturedUrl: string | undefined
+    apiModule.__setAxiosAdapterForTests(async (config: any) => {
+      capturedUrl = config.url
+      return jsonResponse([])(config)
+    })
+
+    await apiModule.getCases()
+
+    expect(capturedUrl).toBe('/cases')
+  })
+
+  test('createCase posts the case fields verbatim to /cases', async () => {
+    let captured: { method: string; url: string; body: unknown } | undefined
+    apiModule.__setAxiosAdapterForTests(async (config: any) => {
+      captured = {
+        method: config.method,
+        url: config.url,
+        body: config.data ? JSON.parse(config.data) : undefined
+      }
+      return jsonResponse({
+        workspace: 'case_alpha',
+        title: '合同纠纷',
+        case_number: '(2026)京01民初1号',
+        status: '待立案',
+        deadline: '', lead_lawyer: '', amount: '',
+        created_at: '', updated_at: '', uploaded_count: 0, ai_analysis_ratio: 0
+      })(config)
+    })
+
+    const created = await apiModule.createCase({
+      title: '合同纠纷',
+      case_number: '(2026)京01民初1号',
+      status: '待立案'
+    })
+
+    expect(captured?.method).toBe('post')
+    expect(captured?.url).toBe('/cases')
+    expect(captured?.body).toEqual({
+      title: '合同纠纷',
+      case_number: '(2026)京01民初1号',
+      status: '待立案'
+    })
+    expect(created.workspace).toBe('case_alpha')
+    expect(created.title).toBe('合同纠纷')
+  })
+})
+
 describe('ai content notice flag', () => {
   const makeResponse = (data: unknown) => async (config: any) => ({
     data,

@@ -14,6 +14,7 @@ import { webuiAuthMode } from '@/lib/webuiAuthMode'
 import { applyWebUIAuthStatus } from '@/stores/webuiAuth'
 import { useAuthStore } from '@/stores/state'
 import { applyAiContentNoticeFlag } from '@/stores/aiContentNotice'
+import { getWorkspaceHeaderValue } from '@/stores/workspace'
 import { navigationService } from '@/services/navigation'
 import { AuthenticationRequiredError, isAuthenticationRequiredError } from '@/api/errors'
 
@@ -236,6 +237,10 @@ export type QueryRequest = {
   enable_rerank?: boolean
   /** If True, emits retrieval progress events and a final response-time metadata line (streaming only). Default: false. */
   include_progress?: boolean
+  /** Filter retrieval scope by document processing stage: raw, markdown, okf. */
+  source_filter?: 'raw' | 'markdown' | 'okf'
+  /** Filter retrieval target element types: entity, relation, chunk. */
+  chunk_type?: ('entity' | 'relation' | 'chunk')[]
 }
 
 export type QueryResponse = {
@@ -311,6 +316,9 @@ export type DocStatusResponse = {
   error_msg?: string
   metadata?: Record<string, any>
   file_path: string
+  file_size?: number
+  markdown_done?: boolean
+  okf_done?: boolean
 }
 
 export type TrackStatusResponse = {
@@ -455,6 +463,15 @@ axiosInstance.interceptors.request.use((config) => {
   if (token) {
     config.headers['Authorization'] = `Bearer ${token}`
   }
+
+  // The selected workspace (case); empty means the backend keeps serving
+  // its own default. Discovery and login returned early above WITHOUT a
+  // session, so they must not carry a workspace either.
+  const workspace = getWorkspaceHeaderValue()
+  if (workspace) {
+    config.headers['LIGHTRAG-WORKSPACE'] = workspace
+  }
+
   return config
 })
 
@@ -592,6 +609,44 @@ axiosInstance.interceptors.response.use(
     throw error
   }
 )
+
+// ========== Workspace endpoints ==========
+/**
+ * One row of GET /workspaces: the workspace, its document count, and whether
+ * its pipeline is busy. `documents` / `pipeline_busy` are display metadata
+ * only — never used to gate an action.
+ */
+export type WorkspaceInfo = {
+  workspace: string
+  documents: number
+  pipeline_busy: boolean
+}
+
+export type WorkspacesResponse = {
+  workspaces: WorkspaceInfo[]
+  default: string
+}
+
+export type CreateWorkspaceResponse = {
+  workspace: string
+  created: boolean
+  documents: number
+}
+
+/** List workspaces; refreshes the switcher's cache. */
+export const getWorkspaces = async (): Promise<WorkspacesResponse> => {
+  const response = await axiosInstance.get('/workspaces')
+  return response.data
+}
+
+/**
+ * Create a workspace. The backend is idempotent: an existing name returns
+ * created:false instead of erroring; an invalid name rejects with 400.
+ */
+export const createWorkspace = async (workspace: string): Promise<CreateWorkspaceResponse> => {
+  const response = await axiosInstance.post('/workspaces', { workspace })
+  return response.data
+}
 
 // API methods
 export const queryGraphs = async (
@@ -771,12 +826,18 @@ async function _readNdjsonStream(
  */
 function _buildStreamHeaders(): HeadersInit {
   const token = localStorage.getItem('LIGHTRAG-API-TOKEN');
+  const workspace = getWorkspaceHeaderValue();
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
     Accept: 'application/x-ndjson',
   };
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
+  }
+  // Same selected workspace as the axios interceptor: native fetch bypasses
+  // it, so the header is built here. Empty selection injects nothing.
+  if (workspace) {
+    headers['LIGHTRAG-WORKSPACE'] = workspace;
   }
   return headers;
 }
@@ -1368,4 +1429,276 @@ export const getDocumentsPaginatedWithTimeout = (
         reject(error)
       })
   })
+}
+
+// ── law-case-workbench: new API types and functions ──────────────────
+
+export type CaseStatus = '待立案' | '调查中' | '审理中' | '已结案'
+
+export type CaseResponse = {
+  workspace: string
+  title: string
+  case_number: string
+  status: CaseStatus
+  deadline: string
+  lead_lawyer: string
+  amount: string
+  created_at: string
+  updated_at: string
+  uploaded_count: number
+  ai_analysis_ratio: number
+}
+
+export type CaseStatsResponse = {
+  total: number
+  status_counts: Record<string, number>
+}
+
+export type CaseCreateRequest = {
+  title: string
+  case_number?: string
+  status?: CaseStatus
+  deadline?: string
+  lead_lawyer?: string
+  amount?: string
+  workspace?: string
+}
+
+export type CaseUpdateRequest = {
+  title?: string
+  case_number?: string
+  status?: CaseStatus
+  deadline?: string
+  lead_lawyer?: string
+  amount?: string
+}
+
+export type DocumentStatsResponse = {
+  total: number
+  markdown_converted: number
+  okf_ready: number
+  storage_usage: Record<string, number>
+}
+
+export type OKFSummaryResponse = {
+  doc_id: string
+  okf_ready: boolean
+  entity_count: number
+  relation_count: number
+  knowledge_chunk_count: number
+  confidence: number
+}
+
+export type AlignmentResponse = {
+  id: string
+  concept_a: string
+  concept_b: string
+  similarity: number
+}
+
+export type AlignmentCreateRequest = {
+  concept_a: string
+  concept_b: string
+}
+
+export type ClassNode = {
+  label: string
+  count: number
+  children: ClassNode[]
+}
+
+export type MemberResponse = {
+  id: string
+  name: string
+  email: string
+  role: string
+  assigned_cases: string[]
+  online: boolean
+}
+
+export type MemberCreateRequest = {
+  name: string
+  email: string
+  role: string
+  assigned_cases?: string[]
+}
+
+export type MemberUpdateRequest = {
+  name?: string
+  email?: string
+  role?: string
+  assigned_cases?: string[]
+}
+
+export type PermissionsResponse = {
+  permissions: Record<string, Record<string, boolean>>
+  roles: string[]
+  features: string[]
+}
+
+export type ConfigGroup = {
+  group: string
+  fields: { key: string; value: string }[]
+}
+
+export type ConfigResponse = {
+  groups: ConfigGroup[]
+}
+
+export type ConnectionTestResponse = {
+  llm: Record<string, any>
+  embedding: Record<string, any>
+}
+
+// ── Case API ─────────────────────────────────────────────────────────
+
+export const getCases = async (status?: CaseStatus): Promise<CaseResponse[]> => {
+  const params = status ? `?status=${encodeURIComponent(status)}` : ''
+  const response = await axiosInstance.get(`/cases${params}`)
+  return response.data
+}
+
+export const getCaseStats = async (): Promise<CaseStatsResponse> => {
+  const response = await axiosInstance.get('/cases/stats')
+  return response.data
+}
+
+export const createCase = async (body: CaseCreateRequest): Promise<CaseResponse> => {
+  const response = await axiosInstance.post('/cases', body)
+  return response.data
+}
+
+export const getCase = async (caseId: string): Promise<CaseResponse> => {
+  const response = await axiosInstance.get(`/cases/${caseId}`)
+  return response.data
+}
+
+export const updateCase = async (caseId: string, body: CaseUpdateRequest): Promise<CaseResponse> => {
+  const response = await axiosInstance.put(`/cases/${caseId}`, body)
+  return response.data
+}
+
+export const deleteCase = async (caseId: string): Promise<CaseResponse> => {
+  const response = await axiosInstance.delete(`/cases/${caseId}`)
+  return response.data
+}
+
+export const triggerTimeline = async (caseId: string): Promise<{ task_id: string; status: string }> => {
+  const response = await axiosInstance.post(`/cases/${caseId}/timeline`)
+  return response.data
+}
+
+// ── Document extension API ───────────────────────────────────────────
+
+export const getDocumentStats = async (): Promise<DocumentStatsResponse> => {
+  const response = await axiosInstance.get('/documents/stats')
+  return response.data
+}
+
+export const getOKFSummary = async (docId: string): Promise<OKFSummaryResponse> => {
+  const response = await axiosInstance.get(`/documents/${docId}/okf_summary`)
+  return response.data
+}
+
+export const getDocumentPreview = async (docId: string): Promise<string> => {
+  const response = await axiosInstance.get(`/documents/${docId}/preview`, { responseType: 'text' })
+  return response.data
+}
+
+export const getDocumentMarkdown = async (docId: string): Promise<string> => {
+  const response = await axiosInstance.get(`/documents/${docId}/markdown`, { responseType: 'text' })
+  return response.data
+}
+
+export const getDocumentVersions = async (docId: string): Promise<{ doc_id: string; versions: { version: number; timestamp: string; content_summary: string }[] }> => {
+  const response = await axiosInstance.get(`/documents/${docId}/versions`)
+  return response.data
+}
+
+export const downloadDocument = async (docId: string): Promise<Blob> => {
+  const response = await axiosInstance.get(`/documents/${docId}/download`, { responseType: 'blob' })
+  return response.data as Blob
+}
+
+// ── Ontology API ────────────────────────────────────────────────────
+
+export const getOntologyClasses = async (): Promise<ClassNode[]> => {
+  const response = await axiosInstance.get('/ontology/classes')
+  return response.data
+}
+
+export const getAlignments = async (): Promise<AlignmentResponse[]> => {
+  const response = await axiosInstance.get('/ontology/alignments')
+  return response.data
+}
+
+export const createAlignment = async (body: AlignmentCreateRequest): Promise<AlignmentResponse> => {
+  const response = await axiosInstance.post('/ontology/alignments', body)
+  return response.data
+}
+
+export const triggerOntologyExtract = async (): Promise<{ task_id: string; status: string }> => {
+  const response = await axiosInstance.post('/ontology/extract')
+  return response.data
+}
+
+export const exportOntology = async (): Promise<string> => {
+  const response = await axiosInstance.get('/ontology/export', { responseType: 'text' })
+  return response.data
+}
+
+export const getConcepts = async (): Promise<string[]> => {
+  const response = await axiosInstance.get('/ontology/concepts')
+  return response.data
+}
+
+export const createConcept = async (name: string): Promise<{ name: string }> => {
+  const response = await axiosInstance.post('/ontology/concepts', { name })
+  return response.data
+}
+
+// ── Users & Permissions API ──────────────────────────────────────────
+
+export const getUsers = async (): Promise<MemberResponse[]> => {
+  const response = await axiosInstance.get('/users')
+  return response.data
+}
+
+export const createUser = async (body: MemberCreateRequest): Promise<MemberResponse> => {
+  const response = await axiosInstance.post('/users', body)
+  return response.data
+}
+
+export const updateUser = async (userId: string, body: MemberUpdateRequest): Promise<MemberResponse> => {
+  const response = await axiosInstance.put(`/users/${userId}`, body)
+  return response.data
+}
+
+export const getPermissions = async (): Promise<PermissionsResponse> => {
+  const response = await axiosInstance.get('/permissions')
+  return response.data
+}
+
+export const updatePermissions = async (permissions: Record<string, Record<string, boolean>>): Promise<PermissionsResponse> => {
+  const response = await axiosInstance.put('/permissions', { permissions })
+  return response.data
+}
+
+// ── Config API ─────────────────────────────────────────────────────────
+
+export const getConfig = async (): Promise<ConfigResponse> => {
+  const response = await axiosInstance.get('/config')
+  return response.data
+}
+
+export const testConnection = async (): Promise<ConnectionTestResponse> => {
+  const response = await axiosInstance.post('/config/test')
+  return response.data
+}
+
+export const saveConfig = async (
+  config: Record<string, string>
+): Promise<{ success: boolean; restart_required: boolean; message: string; updated_keys: string[] }> => {
+  const response = await axiosInstance.post('/config/save', { config })
+  return response.data
 }
