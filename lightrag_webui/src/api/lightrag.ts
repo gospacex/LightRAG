@@ -272,6 +272,18 @@ export type DocActionResponse = {
   track_id?: string
 }
 
+export type RelationCreateResponse = {
+  status: string
+  message: string
+  data: Record<string, any>
+}
+
+export type EntityMergeResponse = {
+  merged_entity?: string
+  deleted_entities?: string[]
+  relationships_transferred?: number
+}
+
 export type ScanResponse = {
   status: 'scanning_started' | 'scanning_skipped_pipeline_busy'
   message: string
@@ -1284,6 +1296,45 @@ export const updateRelation = async (
     updated_data: updatedData
   })
   return response.data
+}
+
+/**
+ * Creates a relation between two existing entities in the knowledge graph
+ * @param sourceEntity The source entity name (must already exist)
+ * @param targetEntity The target entity name (must already exist)
+ * @param relationData Relation attributes such as description and keywords
+ * @returns Promise with the relation creation result
+ */
+export const createRelation = async (
+  sourceEntity: string,
+  targetEntity: string,
+  relationData: Record<string, any>
+): Promise<RelationCreateResponse> => {
+  const response = await axiosInstance.post('/graph/relation/create', {
+    source_entity: sourceEntity,
+    target_entity: targetEntity,
+    relation_data: relationData
+  })
+  return response.data
+}
+
+/**
+ * Merges multiple duplicate entities into a single target entity, transferring
+ * all of their relationships. The merge is irreversible: the source entities
+ * are deleted and their edges are rewired to the target.
+ * @param sourceEntities Entity names to merge and delete
+ * @param targetEntity The entity that receives all relationships
+ * @returns Promise with the merge operation details
+ */
+export const mergeEntities = async (
+  sourceEntities: string[],
+  targetEntity: string
+): Promise<EntityMergeResponse> => {
+  const response = await axiosInstance.post('/graph/entities/merge', {
+    entities_to_change: sourceEntities,
+    entity_to_change_into: targetEntity
+  })
+  return response.data.data
 }
 
 /**
