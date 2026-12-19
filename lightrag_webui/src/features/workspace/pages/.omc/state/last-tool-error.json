@@ -1,7 +1,0 @@
-{
-  "tool_name": "Bash",
-  "tool_input_preview": "{\"command\":\"find /Users/hyx/.claude/skills/openspec /Users/hyx/.claude/commands 2>/dev/null -name \\\"*proposal*\\\" | head; ls openspec/specs/ openspec/specs/*/ 2>/dev/null\",\"description\":\"Locate OpenSpe...",
-  "error": "Exit code 1\n(eval):1: no matches found: openspec/specs/*/",
-  "timestamp": "2026-12-19T14:24:38.323Z",
-  "retry_count": 2
-}

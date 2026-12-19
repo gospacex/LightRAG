@@ -85,12 +85,8 @@ from lightrag.api.ui_customization import (
     locales_without_chrome_translation,
     resolve_ui_customization_snapshot,
 )
-from lightrag.api.case_registry import CaseRegistry
-from lightrag.api.case_routes import create_case_routes
+# law-case-workbench extension routes (kept when merging the workbench delivery)
 from lightrag.api.document_ext_routes import create_document_ext_routes
-from lightrag.api.ontology_routes import OntologyStore, create_ontology_routes
-from lightrag.api.member_routes import MemberStore, create_member_routes
-from lightrag.api.config_routes import create_config_routes
 from lightrag.api.graph_edit_routes import create_graph_edit_routes
 from lightrag.api.graph_assistant_routes import create_graph_assistant_routes
 
@@ -2864,15 +2860,10 @@ def create_app(args):
     rag = create_rag_instance(args.workspace)
     doc_manager = create_doc_manager(args.workspace)
 
-    # law-case-workbench: process-level stores for case registry, ontology,
-    # and members. Single-worker deployment constraint applies.
-    case_registry = CaseRegistry()
-    ontology_store = OntologyStore()
-    member_store = MemberStore()
-    app.state.case_registry = case_registry
-    app.state.ontology_store = ontology_store
-    app.state.member_store = member_store
-    app.state.default_workspace = args.workspace
+    # Process-level stores (case registry, members) are constructed in the
+    # lifespan, per worker — never here. The case registry carries the
+    # restart-persistent snapshot; building a second one in create_app would
+    # discard it. Routers resolve them from app.state per request.
 
     # Add routes
     # root_path is set on the app for reverse proxy support;
@@ -2916,12 +2907,9 @@ def create_app(args):
         )
     )
 
-    # law-case-workbench routes
-    app.include_router(create_case_routes(rag, api_key, case_registry))
+    # law-case-workbench extension routes (the /cases, /users, /ontology and
+    # /config families above already use the app.state-backed factories)
     app.include_router(create_document_ext_routes(rag, api_key))
-    app.include_router(create_ontology_routes(rag, api_key))
-    app.include_router(create_member_routes(api_key))
-    app.include_router(create_config_routes(rag, api_key))
     app.include_router(create_graph_edit_routes(rag, api_key))
     app.include_router(create_graph_assistant_routes(rag, api_key))
 
