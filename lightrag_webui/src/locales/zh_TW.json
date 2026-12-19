@@ -566,8 +566,8 @@
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "Analysis",
-      "search": "Search",
-      "settings": "Settings"
+      "settings": "Settings",
+      "search": "Search"
     },
     "currentCase": "Current case",
     "shell": {
@@ -576,30 +576,30 @@
     },
     "title": {
       "board": "Case board",
-      "source": "Source materials",
+      "source": "證據",
       "graph": "Graph",
       "ontology": "Ontology",
-      "analysis": "Case analysis",
-      "search": "Search",
-      "settings": "Settings"
+      "analysis": "案件分析",
+      "settings": "Settings",
+      "search": "Search"
     },
     "subtitle": {
       "board": "Every case, placed in the lane its material status puts it in",
-      "source": "A case's material list and processing status",
+      "source": "目前案件的證據庫與處理狀態",
       "graph": "Entities and relations — visual, editable",
       "ontology": "The case's concept system and entity types",
-      "analysis": "One case's materials, data and Q&A",
-      "search": "Ask the case's knowledge base",
-      "settings": "LLM, cases and access configuration"
+      "analysis": "就案件知識庫提問，附事件鏈與證據溯源篩選",
+      "settings": "LLM, cases and access configuration",
+      "search": "Search case material and the knowledge graph"
     },
     "module": {
       "comingSoon": "This module lands in a later wave"
     },
     "moduleDesc": {
-      "source": "A case's source materials: preview, download or delete each material, with RAW / markdown / OKF data tabs showing the original, converted and generated forms.",
+      "source": "證據：上傳材料、查看轉換統計，每份材料的 RAW / markdown / OKF 衍生檢視。",
       "graph": "The case's graph: entity and relation visualization. Edit entity properties, merge nodes and create relations — every change writes into the current case.",
       "ontology": "The case's concept system: a concept tree aggregated by entity type, atomic concepts and similar-concept alignment.",
-      "analysis": "Case analysis: a case's material cards, data tabs (raw / markdown / okf) and the ask-the-case chat.",
+      "analysis": "案件分析：向案件知識庫提問的對話，附事件鏈提取與證據溯源篩選（證據來源 / 塊類型）。",
       "settings": "Settings: LLM configuration and case (workspace) management; members and permissions are read-only views until the backend models them."
     },
     "kanban": {
@@ -624,7 +624,11 @@
       "clearConfirmTitle": "清空所有材料？",
       "clearConfirmDesc": "此操作將刪除 {case} 中的所有材料，不可撤銷。",
       "cancel": "取消",
-      "confirmClear": "清空所有材料"
+      "confirmClear": "清空所有材料",
+      "statTotal": "Total cases",
+      "allCases": "All cases",
+      "uploadedProgress": "Uploaded {{count}}/{{total}}",
+      "deadline": "Due"
     },
     "documents": {
       "loadFailed": "Failed to load the materials",
@@ -646,21 +650,10 @@
       "preview": "預覽",
       "download": "下載",
       "delete": "刪除",
-      "deleteConfirm": "刪除這份材料？其知識圖譜貢獻將一併刪除。"
-    },
-    "analysis": {
-      "tabs": {
-        "raw": "RAW",
-        "markdown": "Markdown",
-        "okf": "OKF"
-      },
-      "download": "Download",
-      "loadFailed": "Failed to load the material content",
-      "selectCase": "Select the current case on the left first.",
-      "selectMaterial": "Select a material to read its content.",
-      "okfPlaceholder": "OKF export lands with the W5 backend endpoints; the tab contract is in place.",
-      "chatPlaceholder": "Ask the case's knowledge base — this chat panel lands in W5.",
-      "okfPending": "OKF 匯出待後端端點；標籤頁契約已就位。"
+      "deleteConfirm": "刪除這份材料？其知識圖譜貢獻將一併刪除。",
+      "prevPage": "上一頁",
+      "nextPage": "下一頁",
+      "page": "第 {{page}} / {{total}} 頁"
     },
     "graph": {
       "createRelation": {
@@ -698,7 +691,31 @@
       "retry": "Retry",
       "empty": "No entity types yet. Upload materials to start building this case's concept system.",
       "nodeCount": "{{count}} nodes",
-      "readOnly": "只讀 — 圖譜瀏覽與檢查；編輯在圖譜頁進行。"
+      "readOnly": "只讀 — 圖譜瀏覽與檢查；編輯在圖譜頁進行。",
+      "classTree": "概念分類樹",
+      "sourceExtracted": "AI 歸納",
+      "sourceAggregated": "標籤聚合",
+      "entitiesWithClass": "{{count}} 個實體帶類型標籤",
+      "totalEntities": "共 {{count}} 個實體",
+      "loading": "分類樹載入中…",
+      "pollFailed": "歸納任務輪詢失敗——可重試。",
+      "extracting": "歸納中…",
+      "extract": "AI 歸納分類樹",
+      "export": "匯出本體",
+      "alignments": "概念對齊",
+      "conceptA": "概念 A",
+      "conceptB": "概念 B",
+      "addAlignment": "建立對齊",
+      "createFailed": "建立對齊失敗（可能已存在）。",
+      "created": "對齊已建立。",
+      "emptyAlignments": "還沒有對齊——案件圖譜建立後，用 AI 歸納或手動建立概念映射。",
+      "concepts": "原子概念",
+      "conceptNamePlaceholder": "新概念名",
+      "add": "新增",
+      "addFailed": "新增失敗（可能重名）。",
+      "added": "概念已新增。",
+      "emptyConcepts": "還沒有原子概念——AI 歸納或手動新增。",
+      "graphTitle": "案件圖譜（唯讀瀏覽）"
     },
     "settings": {
       "tabs": {
@@ -709,25 +726,91 @@
       "llm": {
         "loadFailed": "Failed to load the LLM configuration",
         "retry": "Retry",
-        "description": "The model configuration this server is running. Read from health — the WebUI never writes it.",
-        "llmBinding": "LLM binding",
-        "llmHost": "LLM host",
-        "llmModel": "LLM model",
-        "embeddingBinding": "Embedding binding",
-        "embeddingModel": "Embedding model",
-        "kvStorage": "KV storage",
-        "graphStorage": "Graph storage",
-        "vectorStorage": "Vector storage",
-        "customized": "是否已客製化介面",
-        "brandTitle": "品牌標題",
-        "brandDescription": "品牌描述",
-        "logoUrl": "品牌 Logo 網址",
-        "locale": "生效語言",
-        "requestedLocale": "請求的語言",
-        "direction": "書寫方向"
+        "configDescription": "部署配置（唯讀）：欄位與 .env 鍵對齊，值為目前 .env 生效值。",
+        "default": "預設"
       },
       "readOnly": "Read-only",
-      "readOnlyDescription": "The backend does not model per-case members or permissions yet, so this page only reports what exists."
+      "readOnlyDescription": "The backend does not model per-case members or permissions yet, so this page only reports what exists.",
+      "groups": {
+        "embedding": "向量化配置",
+        "llm": "大型語言模型配置",
+        "advanced": "進階檢索與儲存"
+      },
+      "test": {
+        "run": "連線測試",
+        "testing": "測試中…",
+        "connected": "已連線",
+        "notConnected": "未連線",
+        "model": "模型",
+        "latency": "延遲",
+        "dimensions": "維度",
+        "failed": "連線測試請求失敗。",
+        "llm": "大型語言模型",
+        "embedding": "向量化"
+      }
+    },
+    "source": {
+      "tabs": {
+        "raw": "原始",
+        "markdown": "Markdown",
+        "okf": "OKF",
+        "cleaning": "AI 清洗"
+      },
+      "statTotal": "材料總數",
+      "statMarkdown": "已轉 Markdown",
+      "statOkf": "OKF 就緒",
+      "statStorage": "文件占用",
+      "statStorageUnit": "—",
+      "upload": "上傳證據",
+      "uploading": "上傳中…",
+      "uploaded": "已上傳 {{count}} 份",
+      "uploadDescription": "拖入或選擇材料檔案；批次將逐份提交。",
+      "edit": "編輯",
+      "done": "完成",
+      "editHint": "編輯內容暫不可儲存——PUT 端點待後端（python-3）落地。",
+      "loadFailed": "載入材料內容失敗",
+      "okfFailed": "載入 OKF 摘要失敗",
+      "okfReady": "OKF 就緒",
+      "entities": "實體 {{count}}",
+      "relations": "關係 {{count}}",
+      "chunks": "知識塊 {{count}}",
+      "confidence": "置信度",
+      "cleaningFailed": "載入轉換統計失敗",
+      "cleaningDescription": "本案共 {{total}} 份材料，其中 {{converted}} 份已轉為 Markdown。",
+      "currentDocument": "目前材料：{{status}}，{{chunks}} 個知識塊。",
+      "loading": "載入中…",
+      "yes": "是",
+      "no": "否"
+    },
+    "analysis": {
+      "selectCase": "Select the current case on the left first.",
+      "timeline": "事件鏈",
+      "extracting": "提取中…",
+      "extractTimeline": "提取事件鏈",
+      "timelineFailed": "事件鏈提取失敗——",
+      "timelineEmpty": "點擊「提取事件鏈」產生本案時間線。",
+      "caseLabel": "案件",
+      "provenance": "證據來源",
+      "chunkTypes": "塊類型",
+      "prompt": "分析提示詞",
+      "promptPlaceholder": "可選：作為案件分析的角色提示詞附加到每次提問……",
+      "provenanceFilters": {
+        "all": "全部",
+        "raw": "原始",
+        "markdown": "Markdown",
+        "okf": "OKF"
+      }
+    },
+    "search": {
+      "all": "All",
+      "chunk": "Chunk",
+      "docId": "Document ID",
+      "docIdPlaceholder": "Enter document ID",
+      "elementType": "Element type",
+      "entity": "Entity",
+      "relation": "Relation",
+      "source": "Source",
+      "traceability": "Traceability"
     }
   }
 }

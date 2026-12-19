@@ -566,8 +566,8 @@
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "Analysis",
-      "search": "Search",
-      "settings": "Settings"
+      "settings": "Settings",
+      "search": "Search"
     },
     "currentCase": "Current case",
     "shell": {
@@ -576,30 +576,30 @@
     },
     "title": {
       "board": "Case board",
-      "source": "Source materials",
+      "source": "証拠",
       "graph": "Graph",
       "ontology": "Ontology",
-      "analysis": "Case analysis",
-      "search": "Search",
-      "settings": "Settings"
+      "analysis": "案件分析",
+      "settings": "Settings",
+      "search": "Search"
     },
     "subtitle": {
       "board": "Every case, placed in the lane its material status puts it in",
-      "source": "A case's material list and processing status",
+      "source": "現在の案件の証拠库と処理状態",
       "graph": "Entities and relations — visual, editable",
       "ontology": "The case's concept system and entity types",
-      "analysis": "One case's materials, data and Q&A",
-      "search": "Ask the case's knowledge base",
-      "settings": "LLM, cases and access configuration"
+      "analysis": "ナレッジベースへの質問 — イベント連と証拠の所在フィルタ付き",
+      "settings": "LLM, cases and access configuration",
+      "search": "Search case material and the knowledge graph"
     },
     "module": {
       "comingSoon": "This module lands in a later wave"
     },
     "moduleDesc": {
-      "source": "A case's source materials: preview, download or delete each material, with RAW / markdown / OKF data tabs showing the original, converted and generated forms.",
+      "source": "証拠：アップロード、変換統計、各資料の RAW / markdown / OKF 派生ビュー。",
       "graph": "The case's graph: entity and relation visualization. Edit entity properties, merge nodes and create relations — every change writes into the current case.",
       "ontology": "The case's concept system: a concept tree aggregated by entity type, atomic concepts and similar-concept alignment.",
-      "analysis": "Case analysis: a case's material cards, data tabs (raw / markdown / okf) and the ask-the-case chat.",
+      "analysis": "案件分析：タイムラインと証拠の所在フィルタ付きの対話クエリ。",
       "settings": "Settings: LLM configuration and case (workspace) management; members and permissions are read-only views until the backend models them."
     },
     "kanban": {
@@ -624,7 +624,11 @@
       "clearConfirmTitle": "すべての資料を削除しますか？",
       "clearConfirmDesc": "{case} のすべての資料が削除されます。元に戻せません。",
       "cancel": "キャンセル",
-      "confirmClear": "すべての資料を削除"
+      "confirmClear": "すべての資料を削除",
+      "statTotal": "Total cases",
+      "allCases": "All cases",
+      "uploadedProgress": "Uploaded {{count}}/{{total}}",
+      "deadline": "Due"
     },
     "documents": {
       "loadFailed": "Failed to load the materials",
@@ -646,21 +650,10 @@
       "preview": "Preview",
       "download": "Download",
       "delete": "Delete",
-      "deleteConfirm": "Delete this material? Its graph contributions are removed with it."
-    },
-    "analysis": {
-      "tabs": {
-        "raw": "RAW",
-        "markdown": "Markdown",
-        "okf": "OKF"
-      },
-      "download": "Download",
-      "loadFailed": "Failed to load the material content",
-      "selectCase": "Select the current case on the left first.",
-      "selectMaterial": "Select a material to read its content.",
-      "okfPlaceholder": "OKF export lands with the W5 backend endpoints; the tab contract is in place.",
-      "chatPlaceholder": "Ask the case's knowledge base — this chat panel lands in W5.",
-      "okfPending": "OKF export is pending the backend endpoints; the tab contract is in place."
+      "deleteConfirm": "Delete this material? Its graph contributions are removed with it.",
+      "prevPage": "前へ",
+      "nextPage": "次へ",
+      "page": "{{page}} / {{total}}"
     },
     "graph": {
       "createRelation": {
@@ -698,7 +691,31 @@
       "retry": "Retry",
       "empty": "No entity types yet. Upload materials to start building this case's concept system.",
       "nodeCount": "{{count}} nodes",
-      "readOnly": "Read-only — browsing and inspection; edits happen on the graph page."
+      "readOnly": "Read-only — browsing and inspection; edits happen on the graph page.",
+      "classTree": "概念分類ツリー",
+      "sourceExtracted": "AI 帰納",
+      "sourceAggregated": "ラベル集計",
+      "entitiesWithClass": "{{count}} 実体がタイプラベルを持つ",
+      "totalEntities": "合計 {{count}} 実体",
+      "loading": "分類ツリーの読み込み中…",
+      "pollFailed": "帰納タスクのポーリングに失敗しました — 再試行できます。",
+      "extracting": "帰納中…",
+      "extract": "AI で帰納",
+      "export": "本体をエクスポート",
+      "alignments": "概念のアラインメント",
+      "conceptA": "概念 A",
+      "conceptB": "概念 B",
+      "addAlignment": "アラインメント登録",
+      "createFailed": "アラインメント登録に失敗しました（既存の可能性）。",
+      "created": "アラインメントを登録しました。",
+      "emptyAlignments": "まだアラインメントがありません — グラフ構築後に AI 帰納または手動でマッピングを登録してください。",
+      "concepts": "原子概念",
+      "conceptNamePlaceholder": "新しい概念名",
+      "add": "追加",
+      "addFailed": "追加に失敗しました（重複の可能性）。",
+      "added": "概念を追加しました。",
+      "emptyConcepts": "まだ原子概念がありません — AI 帰納または手動で追加してください。",
+      "graphTitle": "案件グラフ（読み取り専用の閲覧）"
     },
     "settings": {
       "tabs": {
@@ -709,25 +726,91 @@
       "llm": {
         "loadFailed": "Failed to load the LLM configuration",
         "retry": "Retry",
-        "description": "The model configuration this server is running. Read from health — the WebUI never writes it.",
-        "llmBinding": "LLM binding",
-        "llmHost": "LLM host",
-        "llmModel": "LLM model",
-        "embeddingBinding": "Embedding binding",
-        "embeddingModel": "Embedding model",
-        "kvStorage": "KV storage",
-        "graphStorage": "Graph storage",
-        "vectorStorage": "Vector storage",
-        "customized": "Whether the UI is customized",
-        "brandTitle": "Brand title",
-        "brandDescription": "Brand description",
-        "logoUrl": "Brand logo URL",
-        "locale": "Effective locale",
-        "requestedLocale": "Requested locale",
-        "direction": "Text direction"
+        "configDescription": "デプロイ設定（読み取り専用）：フィールドは .env のキーに一致し、値は現在の .env 値です。",
+        "default": "デフォルト"
       },
       "readOnly": "Read-only",
-      "readOnlyDescription": "The backend does not model per-case members or permissions yet, so this page only reports what exists."
+      "readOnlyDescription": "The backend does not model per-case members or permissions yet, so this page only reports what exists.",
+      "groups": {
+        "embedding": "ベクトル化設定",
+        "llm": "LLM 設定",
+        "advanced": "高度検索とストレージ"
+      },
+      "test": {
+        "run": "接続テスト",
+        "testing": "テスト中…",
+        "connected": "接続済み",
+        "notConnected": "未接続",
+        "model": "モデル",
+        "latency": "レイテンシ",
+        "dimensions": "次元数",
+        "failed": "接続テストのリクエストに失敗しました。",
+        "llm": "LLM",
+        "embedding": "ベクトル化"
+      }
+    },
+    "source": {
+      "tabs": {
+        "raw": "原文",
+        "markdown": "Markdown",
+        "okf": "OKF",
+        "cleaning": "AI クリーニング"
+      },
+      "statTotal": "資料総数",
+      "statMarkdown": "Markdown 変換済み",
+      "statOkf": "OKF 準備完了",
+      "statStorage": "ドキュメント使用量",
+      "statStorageUnit": "—",
+      "upload": "証拠をアップロード",
+      "uploading": "アップロード中…",
+      "uploaded": "{{count}} 件をアップロードしました",
+      "uploadDescription": "ファイルをドラッグ＆ドロップまたは選択してください。バッチは1件ずつ送信されます。",
+      "edit": "編集",
+      "done": "完了",
+      "editHint": "編集内容は保存できません — PUT エンドポイントはバックエンド（python-3）待ちです。",
+      "loadFailed": "資料の内容の読み込みに失敗しました",
+      "okfFailed": "OKF サマリの読み込みに失敗しました",
+      "okfReady": "OKF 準備完了",
+      "entities": "{{count}} 実体",
+      "relations": "{{count}} 関係",
+      "chunks": "{{count}} ナレッジブロック",
+      "confidence": "信頼度",
+      "cleaningFailed": "変換統計の読み込みに失敗しました",
+      "cleaningDescription": "この案件の資料は {{total}} 件、うち {{converted}} 件が Markdown に変換済みです。",
+      "currentDocument": "現在の資料：状態 {{status}}、ナレッジブロック {{count}} 個。",
+      "loading": "読み込み中…",
+      "yes": "はい",
+      "no": "いいえ"
+    },
+    "analysis": {
+      "selectCase": "Select the current case on the left first.",
+      "timeline": "イベント連",
+      "extracting": "抽出中…",
+      "extractTimeline": "イベント連を抽出",
+      "timelineFailed": "イベント連の抽出に失敗しました — ",
+      "timelineEmpty": "「イベント連を抽出」をクリックしてこの案件のタイムラインを生成します。",
+      "caseLabel": "案件",
+      "provenance": "証拠の出所",
+      "chunkTypes": "ブロックタイプ",
+      "prompt": "分析プロンプト",
+      "promptPlaceholder": "任意：この案件分析のロールプロンプトを各質問に付加します……",
+      "provenanceFilters": {
+        "all": "すべて",
+        "raw": "raw",
+        "markdown": "Markdown",
+        "okf": "OKF"
+      }
+    },
+    "search": {
+      "all": "All",
+      "chunk": "Chunk",
+      "docId": "Document ID",
+      "docIdPlaceholder": "Enter document ID",
+      "elementType": "Element type",
+      "entity": "Entity",
+      "relation": "Relation",
+      "source": "Source",
+      "traceability": "Traceability"
     }
   }
 }

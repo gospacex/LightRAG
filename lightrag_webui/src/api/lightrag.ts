@@ -193,6 +193,10 @@ export type Message = {
 
 export type QueryRequest = {
   query: string
+  /** Restrict retrieval to these document ids (backend /query filter). */
+  doc_ids?: string[]
+  /** Include chunk content in the returned context. */
+  include_chunk_content?: boolean
   /** Specifies the retrieval mode. */
   mode: QueryMode
   /** If True, only returns the retrieved context without generating a response. */
@@ -237,6 +241,17 @@ export type QueryRequest = {
   enable_rerank?: boolean
   /** If True, emits retrieval progress events and a final response-time metadata line (streaming only). Default: false. */
   include_progress?: boolean
+  /**
+   * Restrict retrieved chunks to one evidence source (the case-analysis page's
+   * provenance filter): 'raw' (original material), 'markdown' (converted
+   * text) or 'okf' (derived knowledge). Needs a retrieval mode; the server
+   * rejects it with 'bypass'.
+   */
+  source_filter?: 'raw' | 'markdown' | 'okf'
+  /** Restrict retrieved chunks to these types (the case-analysis page's
+   * provenance filter): 'entity', 'relation' or 'chunk'; multiple values are
+   * allowed. Absent, every type is retrieved. */
+  chunk_type?: string[]
 }
 
 export type QueryResponse = {
@@ -717,6 +732,207 @@ export const clearDocumentsForWorkspace = async (
   workspace: string
 ): Promise<DocActionResponse> => {
   const response = await axiosInstance.delete('/documents', { headers: workspaceHeaders(workspace) })
+  return response.data
+}
+
+// ── Law-case-workbench: /config family (settings page) ──────────────────
+
+export type ConfigField = {
+  key: string
+  value: string
+  default: string
+}
+
+export type ConfigGroup = {
+  group: 'embedding' | 'llm' | 'advanced'
+  fields: ConfigField[]
+}
+
+export type ConfigResponse = {
+  groups: ConfigGroup[]
+}
+
+export type ConnectionTestResult = {
+  connected: boolean
+  latency_ms: number
+  model: string
+  error: string
+  /** Embedding probe only. */
+  dimensions?: number
+}
+
+export type ConnectionTestResponse = {
+  llm: ConnectionTestResult
+  embedding: ConnectionTestResult
+}
+
+/** Read-only config display: fields driven by env.example, values from .env. */
+export const getConfig = async (): Promise<ConfigResponse> => {
+  const response = await axiosInstance.get('/config')
+  return response.data
+}
+
+/** LLM + Embedding connectivity probe (status, latency, model, dimensions). */
+export const testConnection = async (): Promise<ConnectionTestResponse> => {
+  const response = await axiosInstance.post('/config/test')
+  return response.data
+}
+
+// ── Law-case-workbench: /ontology family (ontology page) ─────────────────
+
+export type OntologyClassNode = {
+  label: string
+  count: number
+  children: OntologyClassNode[]
+}
+
+export type OntologyClassesResponse = {
+  class_tree: OntologyClassNode[]
+  /** 'extracted' once an AI extraction has completed, else 'aggregated'. */
+  source: 'extracted' | 'aggregated'
+  entities_with_class?: number | null
+  total_entities?: number
+}
+
+export type OntologyAlignment = {
+  id: string
+  concept_a: string
+  concept_b: string
+  similarity: number
+  similarity_method: string
+  created_at: number
+}
+
+export type OntologyAlignmentsResponse = {
+  alignments: OntologyAlignment[]
+  total: number
+}
+
+export type OntologyExtractionResponse = {
+  status: string
+  message: string
+  data: { task_id: string; status: string }
+}
+
+export type OntologyConceptsResponse = {
+  concepts: string[]
+  total: number
+}
+
+export const getOntologyClasses = async (): Promise<OntologyClassesResponse> => {
+  const response = await axiosInstance.get('/ontology/classes')
+  return response.data
+}
+
+export const getOntologyAlignments = async (
+  limit = 100
+): Promise<OntologyAlignmentsResponse> => {
+  const response = await axiosInstance.get(`/ontology/alignments?limit=${limit}`)
+  return response.data
+}
+
+export const createOntologyAlignment = async (
+  conceptA: string,
+  conceptB: string
+): Promise<{ status: string; message: string; data: OntologyAlignment }> => {
+  const response = await axiosInstance.post('/ontology/alignments', {
+    concept_a: conceptA,
+    concept_b: conceptB
+  })
+  return response.data
+}
+
+export const triggerOntologyExtraction = async (
+  force = false
+): Promise<OntologyExtractionResponse> => {
+  const response = await axiosInstance.post(`/ontology/extract${force ? '?force=true' : ''}`)
+  return response.data
+}
+
+/** The ontology export artifact as a blob (browser-side download). */
+export const exportOntology = async (): Promise<Blob> => {
+  const response = await axiosInstance.get('/ontology/export', { responseType: 'blob' })
+  return response.data
+}
+
+export const getOntologyConcepts = async (
+  limit = 100
+): Promise<OntologyConceptsResponse> => {
+  const response = await axiosInstance.get(`/ontology/concepts?limit=${limit}`)
+  return response.data
+}
+
+export const addOntologyConcept = async (
+  name: string
+): Promise<{ status: string; message: string; data: { name: string } }> => {
+  const response = await axiosInstance.post('/ontology/concepts', { name })
+  return response.data
+}
+
+// ── Law-case-workbench: case operations ──────────────────────────────────
+
+export type TimelineEntry = {
+  time: string
+  event: string
+  source: string
+}
+
+export type CaseTimelineResponse = {
+  case_id: string
+  timeline: TimelineEntry[]
+}
+
+/**
+ * Run the LLM timeline extraction for one case. Synchronous on the server:
+ * the whole extraction succeeds or answers 500 having stored nothing, so a
+ * failure is always retryable — the next call re-runs from scratch.
+ */
+export const extractCaseTimeline = async (
+  caseId: string
+): Promise<CaseTimelineResponse> => {
+  const response = await axiosInstance.post(`/cases/${encodeURIComponent(caseId)}/timeline`)
+  return response.data
+}
+
+/** Kanban case cards (GET /cases), keyed by case_id. */
+export type CaseSummary = {
+  case_id: string
+  title: string
+  status: string
+}
+
+export type CasesResponse = { cases: CaseSummary[] }
+
+export const getCases = async (): Promise<CasesResponse> => {
+  const response = await axiosInstance.get('/cases')
+  return response.data
+}
+
+// ── Law-case-workbench: document extensions (source page) ────────────────
+
+export type DocumentStats = {
+  total: number
+  markdown_converted: number
+  okf_ready: number
+  storage_usage: { documents: number; media: number }
+}
+
+export type OkfSummary = {
+  doc_id: string
+  okf_ready: boolean
+  entity_count: number
+  relation_count: number
+  knowledge_chunk_count: number
+  confidence: number
+}
+
+export const getDocumentStats = async (): Promise<DocumentStats> => {
+  const response = await axiosInstance.get('/documents/stats')
+  return response.data
+}
+
+export const getOkfSummary = async (docId: string): Promise<OkfSummary> => {
+  const response = await axiosInstance.get(`/documents/${encodeURIComponent(docId)}/okf_summary`)
   return response.data
 }
 
