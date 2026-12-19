@@ -1353,50 +1353,6 @@ export const checkEntityNameExists = async (entityName: string): Promise<boolean
 }
 
 /**
- * Creates a new relation between two EXISTING entities (POST /graph/relation/create).
- * The backend validates both entities exist, rejects duplicates, embeds the
- * relation and reports failures (missing entity, pipeline busy) as HTTP errors.
- * @param sourceEntity Name of the source entity (must already exist)
- * @param targetEntity Name of the target entity (must already exist)
- * @param relationData Relation properties: description, keywords, source_id
- *   (evidence chunks joined with <SEP>), weight (>= distinct source IDs), plus
- *   any custom properties
- * @returns Promise with the created relation (data: src_id/tgt_id/properties)
- */
-export const createRelation = async (
-  sourceEntity: string,
-  targetEntity: string,
-  relationData: Record<string, any>
-): Promise<Record<string, any>> => {
-  const response = await axiosInstance.post('/graph/relation/create', {
-    source_entity: sourceEntity,
-    target_entity: targetEntity,
-    relation_data: relationData
-  })
-  return response.data
-}
-
-/**
- * Merges multiple entities into one, preserving every relationship
- * (POST /graph/entities/merge). The sources are deleted and their edges
- * are rewired to the target; the merge is irreversible — the UI confirms
- * before submitting.
- * @param entitiesToChange Entity names to merge away (>= 1)
- * @param entityToChangeInto Entity that receives all relationships
- * @returns Promise with the merge result (merged_entity, deleted_entities, relationships_transferred)
- */
-export const mergeEntities = async (
-  entitiesToChange: string[],
-  entityToChangeInto: string
-): Promise<Record<string, any>> => {
-  const response = await axiosInstance.post('/graph/entities/merge', {
-    entities_to_change: entitiesToChange,
-    entity_to_change_into: entityToChangeInto
-  })
-  return response.data
-}
-
-/**
  * Get the processing status of documents by tracking ID
  * @param trackId The tracking ID returned from upload, text, or texts endpoints
  * @returns Promise with the track status response containing documents and summary
