@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import { useQuerySettingsStore } from '@/stores/querySettings'
 import { useWorkspaceRetrievalHistoryStore } from '@/stores/workspaceRetrievalHistory'
 import MessageList from '@/features/retrieval/MessageList'
@@ -9,6 +9,7 @@ import type { PresetPrompt } from './analysisPresets'
 import type { QuerySettings } from '@/stores/querySettings'
 import { useTranslation } from 'react-i18next'
 import { prepareQueryInput, SUPPORTED_QUERY_MODES } from '@/features/retrieval/queryInput'
+import type { QueryMode } from '@/api/lightrag'
 import { workspaceQuerySettingsSnapshot } from './querySettingsSnapshot'
 
 /**
@@ -23,14 +24,33 @@ import { workspaceQuerySettingsSnapshot } from './querySettingsSnapshot'
  * - its history is the workspace entry's own store;
  * - the message area is always active (no admin tab lifecycle);
  * - optional preset prompt buttons (the analysis module passes the three
- *   质证提纲 / 资金流向 / 类似判例 presets; the admin page passes none).
+ *   质证提纲 / 资金流向 / 类似判例 presets; the admin page passes none);
+ * - a 查询方式 dropdown above the composer: every option is a LightRAG
+ *   /query mode, applied to the next submit unless the input carries an
+ *   explicit `/mode` prefix (which takes precedence, as on /webui).
  */
+
+/**
+ * Modes offered by the dropdown. `bypass` is left out: it skips retrieval and
+ * answers from the conversation alone, so nothing it says can be traced to
+ * evidence. The `/bypass` prefix still works for anyone who deliberately
+ * wants it.
+ */
+const ANALYSIS_QUERY_MODES: readonly QueryMode[] = ['naive', 'local', 'global', 'hybrid', 'mix']
+
 export default function WorkspaceQueryView({
   presets
 }: {
   presets?: readonly PresetPrompt[]
 } = {}) {
   const { t } = useTranslation()
+
+  // The dropdown's selection; starts from the inherited query settings. A
+  // prefixed input overrides it for that submit only.
+  const [mode, setMode] = useState<QueryMode>(() => {
+    const inherited = workspaceQuerySettingsSnapshot(useQuerySettingsStore.getState().querySettings).mode
+    return ANALYSIS_QUERY_MODES.includes(inherited) ? inherited : 'hybrid'
+  })
 
   const getQuerySettingsSnapshot = useCallback(
     (): QuerySettings =>
@@ -47,19 +67,19 @@ export default function WorkspaceQueryView({
 
   const handleSend = useCallback(
     (input: string): string | null => {
-      const prepared = prepareQueryInput(input, getQuerySettingsSnapshot().mode)
+      const prepared = prepareQueryInput(input, mode)
       if (!prepared.ok) {
         return t(`retrievePanel.retrieval.${prepared.error}`, {
           modes: SUPPORTED_QUERY_MODES.join(', ')
         })
       }
       void session.submitQuery(prepared.query, {
-        modeOverride: prepared.modeOverride,
+        modeOverride: prepared.modeOverride ?? mode,
         displayedInput: input
       })
       return null
     },
-    [getQuerySettingsSnapshot, session, t]
+    [mode, session, t]
   )
 
   return (
@@ -86,6 +106,26 @@ export default function WorkspaceQueryView({
         isActive={true}
         emptyState={<WorkspaceEmptyState />}
       />
+      {/* 查询方式: which LightRAG /query strategy answers the next question.
+          Placed directly above the composer so it reads as part of the input. */}
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card/60 px-2 py-1.5">
+        <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          {t('retrievePanel.querySettings.queryMode')}
+          <select
+            className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+            value={mode}
+            disabled={session.isLoading}
+            onChange={(event) => setMode(event.target.value as QueryMode)}
+          >
+            {ANALYSIS_QUERY_MODES.map((value) => (
+              <option key={value} value={value}>
+                {t(`retrievePanel.querySettings.queryModeOptions.${value}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <span className="min-w-0 text-xs text-muted-foreground">{t(`board.analysis.mode.hint.${mode}`)}</span>
+      </div>
       <QueryComposer
         isLoading={session.isLoading}
         stopDisabled={session.stopDisabled}

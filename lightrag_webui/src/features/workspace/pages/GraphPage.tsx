@@ -32,6 +32,7 @@ import {
 import { waitForPipelineIdle } from '../regenerate'
 import { useGraphStore } from '@/stores/graph'
 import EntityDeleteDialog from '@/components/graph/EntityDeleteDialog'
+import useLightragGraph from '@/hooks/useLightragGraph'
 
 // The interactive graph is the admin entry's viewer, loaded on demand so the
 // workspace entry's first load stays free of sigma/graphology/mermaid.
@@ -68,7 +69,15 @@ export default function GraphPage() {
     : ''
 
   return (
-    <div className="relative h-full w-full overflow-hidden">
+    // `flex flex-col` is load-bearing: the canvas wrapper below is a `grow`
+    // flex item. Without the column flex context its height fell back to
+    // `auto`, and the sigma canvases (100% of their parent) collapsed to 1px
+    // — the graph loaded (nodes/edges counted) but nothing was drawn.
+    <div className="relative flex h-full w-full flex-col overflow-hidden">
+      {/* The fetch that fills the graph store lives in useLightragGraph(),
+          which the viewer only mounts through its property panel. Mounting
+          it here makes the graph load regardless of that display setting. */}
+      <GraphDataLoader />
       <div className="min-h-0 grow overflow-hidden">
         <Suspense
           fallback={
@@ -159,6 +168,30 @@ export default function GraphPage() {
       )}
     </div>
   )
+}
+
+/**
+ * Drives the case graph's data fetch.
+ *
+ * The graph store outlives the page: it keeps whatever the previously viewed
+ * case loaded, and `graphDataFetchAttempted` stays true after a completed
+ * fetch, so a remount would show the PREVIOUS case's graph under the new
+ * case's name. Every mount of the graph page therefore re-arms the fetch
+ * (clear the stale graph, reopen the fetch gates, bump the data version the
+ * hook keys on) before the hook's own effect runs. The re-arm runs in a state
+ * initializer — not an effect — precisely so it precedes that effect.
+ */
+const GraphDataLoader = () => {
+  useState(() => {
+    const state = useGraphStore.getState()
+    state.reset()
+    state.setGraphDataFetchAttempted(false)
+    state.setLabelsFetchAttempted(false)
+    state.incrementGraphDataVersion()
+    return null
+  })
+  useLightragGraph()
+  return null
 }
 
 /** POST /graph/relation/create form: both entities must already exist. */

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
+  DatabaseIcon,
   KeyRoundIcon,
   Loader2Icon,
   PencilIcon,
@@ -23,8 +24,9 @@ import {
 } from '@/api/lightrag'
 import { MembersTab } from './SettingsMembersTab'
 import { PermissionsTab } from './SettingsPermissionsTab'
+import { DataSourcesTab } from './SettingsDataSourcesTab'
 
-type SettingsTab = 'llm' | 'members' | 'permissions'
+type SettingsTab = 'llm' | 'sources' | 'members' | 'permissions'
 
 /**
  * The workspace entry's deployment configuration (GET /config). Null when the
@@ -33,7 +35,9 @@ type SettingsTab = 'llm' | 'members' | 'permissions'
  */
 const fetchConfig = async (): Promise<ConfigGroup[] | null> => {
   try {
-    return (await getConfig()).groups
+    // The integrations group has its own tab (DataSourcesTab); the LLM view
+    // shows the server-side model configuration only.
+    return (await getConfig()).groups.filter((group) => group.group !== 'integrations')
   } catch (error) {
     console.error('Failed to load the deployment configuration:', error)
     return null
@@ -64,6 +68,7 @@ export default function SettingsPage() {
 
   const tabs: { id: SettingsTab; labelKey: string; icon: typeof ServerCogIcon }[] = [
     { id: 'llm', labelKey: 'board.settings.tabs.llm', icon: ServerCogIcon },
+    { id: 'sources', labelKey: 'board.settings.tabs.sources', icon: DatabaseIcon },
     { id: 'members', labelKey: 'board.settings.tabs.members', icon: UsersIcon },
     { id: 'permissions', labelKey: 'board.settings.tabs.permissions', icon: KeyRoundIcon }
   ]
@@ -92,6 +97,7 @@ export default function SettingsPage() {
 
       <div className="min-h-0 grow">
         {tab === 'llm' ? <LlmSettings /> : null}
+        {tab === 'sources' ? <DataSourcesTab /> : null}
         {tab === 'members' ? <MembersTab /> : null}
         {tab === 'permissions' ? <PermissionsTab /> : null}
       </div>

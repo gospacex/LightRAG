@@ -780,7 +780,8 @@
       "tabs": {
         "llm": "模型",
         "members": "成员",
-        "permissions": "权限"
+        "permissions": "权限",
+        "sources": "数据源"
       },
       "llm": {
         "loadFailed": "加载模型配置失败",
@@ -803,7 +804,8 @@
       "groups": {
         "embedding": "向量化配置",
         "llm": "大模型配置",
-        "advanced": "高级检索与存储"
+        "advanced": "高级检索与存储",
+        "integrations": "数据源"
       },
       "test": {
         "run": "连接测试",
@@ -859,7 +861,34 @@
         "toggle": "权限开关",
         "formLabel": "权限矩阵"
       },
-      "toggle": "权限开关"
+      "toggle": "权限开关",
+      "sources": {
+        "description": "分析模块调用的外部服务。密钥通过原有配置接口保存；保存后立即生效，无需重启服务。",
+        "saved": "已保存，无需重启即可生效。",
+        "unsavedNote": "有未保存的修改。连接测试检查的是已保存的值。",
+        "loadFailed": "数据源配置加载失败。",
+        "devnors": "Devnors Data",
+        "reveal": "显示密钥",
+        "hide": "隐藏密钥",
+        "fields": {
+          "DEVNORS_API_KEY": {
+            "label": "Devnors Token",
+            "description": "用于类案检索、法条查询与企业信息查询（data.devnors.com）。留空表示未配置。"
+          },
+          "DEVNORS_DATA_BASE_URL": {
+            "label": "Devnors 服务地址",
+            "description": "默认 https://data.devnors.com；私有化部署时修改。"
+          },
+          "ANYSEARCH_API_KEY": {
+            "label": "AnySearch API Key",
+            "description": "用于类案的实时网络检索。留空则按匿名方式访问，额度较低。"
+          }
+        },
+        "probe": {
+          "unconfigured": "未配置 Token",
+          "noCharge": "仅验证了密钥有效性，未发起数据查询，不消耗额度。"
+        }
+      }
     },
     "source": {
       "tabs": {
@@ -971,6 +1000,19 @@
         "cross_examination": "质证提纲",
         "fund_flow": "资金流向",
         "similar_precedents": "类似判例"
+      },
+      "tabs": {
+        "analysis": "案件分析",
+        "provenance": "溯源"
+      },
+      "mode": {
+        "hint": {
+          "naive": "按证据原文片段检索后作答：最直接、速度最快，适合本地模型。",
+          "local": "以相关实体为中心检索案件细节。",
+          "global": "以实体之间的关系为主，适合梳理全案脉络。",
+          "hybrid": "实体与关系结合检索。",
+          "mix": "实体 + 关系 + 原文片段：最全面，但耗时最长。"
+        }
       }
     },
     "search": {
@@ -983,6 +1025,32 @@
       "relation": "关系",
       "source": "来源",
       "traceability": "溯源"
+    },
+    "provenance": {
+      "note": "溯源只呈现系统实际检索到的证据片段。“已关联”表示为该段找到了相关片段，不代表内容已被核实；“未找到”的段落与数字请人工核对。",
+      "answers": "回答溯源",
+      "answersEmpty": "当前案件还没有分析回答。请先在「案件分析」中提问。",
+      "entities": "证据 → 实体",
+      "entitiesHint": "图谱中的每个实体都记录了抽取它的证据文件；本体的概念来自这些实体。",
+      "entitiesEmpty": "当前案件还没有从证据中抽取的实体。",
+      "loadFailed": "溯源数据加载失败。",
+      "loading": "加载中…",
+      "entityCount": "{{count}} 个实体",
+      "summary": "{{traced}}/{{total}} 段找到相关证据 · {{refs}} 个证据片段",
+      "chunkTitle": "证据片段 {{n}} · {{file}}",
+      "noEvidenceHint": "该回答没有检索到证据，不能作为案件依据。",
+      "notGeneratedHint": "该内容不是模型基于证据生成的回答（系统提示或错误信息）。",
+      "status": {
+        "traced": "各段均关联证据",
+        "partly_traced": "部分段落未关联证据",
+        "no_evidence": "无证据依据",
+        "not_generated": "非证据生成内容"
+      },
+      "paragraph": {
+        "located": "相关证据：片段 {{n}} · {{file}}",
+        "unlocated": "未找到相关证据片段，请人工核对",
+        "missingNumbers": "以下数字未在任何证据片段中出现：{{numbers}}"
+      }
     }
   }
 }

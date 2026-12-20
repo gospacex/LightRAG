@@ -780,7 +780,8 @@
       "tabs": {
         "llm": "LLM",
         "members": "Members",
-        "permissions": "Permissions"
+        "permissions": "Permissions",
+        "sources": "資料來源"
       },
       "llm": {
         "loadFailed": "Failed to load the LLM configuration",
@@ -803,7 +804,8 @@
       "groups": {
         "embedding": "向量化配置",
         "llm": "大型語言模型配置",
-        "advanced": "進階檢索與儲存"
+        "advanced": "進階檢索與儲存",
+        "integrations": "資料來源"
       },
       "test": {
         "run": "連線測試",
@@ -859,7 +861,34 @@
         "toggle": "Permission",
         "formLabel": "permission matrix"
       },
-      "toggle": "权限开关"
+      "toggle": "权限开关",
+      "sources": {
+        "description": "分析模組呼叫的外部服務。金鑰透過原有設定介面儲存；儲存後立即生效，無需重新啟動服務。",
+        "saved": "已儲存，無需重新啟動即可生效。",
+        "unsavedNote": "有未儲存的修改。連線測試檢查的是已儲存的值。",
+        "loadFailed": "資料來源設定載入失敗。",
+        "devnors": "Devnors Data",
+        "reveal": "顯示金鑰",
+        "hide": "隱藏金鑰",
+        "fields": {
+          "DEVNORS_API_KEY": {
+            "label": "Devnors Token",
+            "description": "用於類案檢索、法條查詢與企業資訊查詢（data.devnors.com）。留空表示未設定。"
+          },
+          "DEVNORS_DATA_BASE_URL": {
+            "label": "Devnors 服務位址",
+            "description": "預設 https://data.devnors.com；私有化部署時修改。"
+          },
+          "ANYSEARCH_API_KEY": {
+            "label": "AnySearch API Key",
+            "description": "用於類案的即時網路檢索。留空則以匿名方式存取，額度較低。"
+          }
+        },
+        "probe": {
+          "unconfigured": "未設定 Token",
+          "noCharge": "僅驗證了金鑰有效性，未發起資料查詢，不消耗額度。"
+        }
+      }
     },
     "source": {
       "tabs": {
@@ -971,6 +1000,19 @@
         "cross_examination": "質證大綱",
         "fund_flow": "資金流向",
         "similar_precedents": "類似判例"
+      },
+      "tabs": {
+        "analysis": "案件分析",
+        "provenance": "溯源"
+      },
+      "mode": {
+        "hint": {
+          "naive": "依證據原文片段檢索後作答：最直接、速度最快，適合本地模型。",
+          "local": "以相關實體為中心檢索案件細節。",
+          "global": "以實體之間的關係為主，適合梳理全案脈絡。",
+          "hybrid": "實體與關係結合檢索。",
+          "mix": "實體 + 關係 + 原文片段：最全面，但耗時最長。"
+        }
       }
     },
     "search": {
@@ -983,6 +1025,32 @@
       "relation": "Relation",
       "source": "Source",
       "traceability": "Traceability"
+    },
+    "provenance": {
+      "note": "溯源只呈現系統實際檢索到的證據片段。「已關聯」表示為該段找到了相關片段，不代表內容已被核實；「未找到」的段落與數字請人工核對。",
+      "answers": "回答溯源",
+      "answersEmpty": "目前案件還沒有分析回答。請先在「案件分析」中提問。",
+      "entities": "證據 → 實體",
+      "entitiesHint": "圖譜中的每個實體都記錄了抽取它的證據檔案；本體的概念來自這些實體。",
+      "entitiesEmpty": "目前案件還沒有從證據中抽取的實體。",
+      "loadFailed": "溯源資料載入失敗。",
+      "loading": "載入中…",
+      "entityCount": "{{count}} 個實體",
+      "summary": "{{traced}}/{{total}} 段找到相關證據 · {{refs}} 個證據片段",
+      "chunkTitle": "證據片段 {{n}} · {{file}}",
+      "noEvidenceHint": "該回答沒有檢索到證據，不能作為案件依據。",
+      "notGeneratedHint": "該內容不是模型基於證據生成的回答（系統提示或錯誤訊息）。",
+      "status": {
+        "traced": "各段均關聯證據",
+        "partly_traced": "部分段落未關聯證據",
+        "no_evidence": "無證據依據",
+        "not_generated": "非證據生成內容"
+      },
+      "paragraph": {
+        "located": "相關證據：片段 {{n}} · {{file}}",
+        "unlocated": "未找到相關證據片段，請人工核對",
+        "missingNumbers": "以下數字未在任何證據片段中出現：{{numbers}}"
+      }
     }
   }
 }

@@ -840,7 +840,8 @@ export type ConfigField = {
 }
 
 export type ConfigGroup = {
-  group: 'embedding' | 'llm' | 'advanced'
+  /** `integrations` = external data sources (Devnors, AnySearch). */
+  group: 'embedding' | 'llm' | 'integrations' | 'advanced'
   fields: ConfigField[]
 }
 
@@ -860,6 +861,12 @@ export type ConnectionTestResult = {
 export type ConnectionTestResponse = {
   llm: ConnectionTestResult
   embedding: ConnectionTestResult
+  /**
+   * Devnors Data credential check. Present only when a Devnors key is saved —
+   * an unconfigured integration omits the field rather than reporting a null
+   * probe. The check sends no data query, so it consumes no units.
+   */
+  devnors?: ConnectionTestResult
 }
 
 /** Read-only config display: fields driven by env.example, values from .env. */
