@@ -11,8 +11,12 @@ Endpoints:
                           path, restart hint)
 
 Config fields are driven by env.example keys and grouped (embedding, LLM,
-advanced). No runtime hot-reload: save/reset only write .env and always
-report that a restart is required.
+integrations, advanced). No runtime hot-reload: save/reset only write .env and
+always report that a restart is required.
+
+The one exception is the integrations group (external data sources such as
+Devnors Data): its keys are read from .env at call time, so the Devnors probe
+reflects a saved key without a restart.
 """
 
 from __future__ import annotations
@@ -48,7 +52,12 @@ def _probe_timeout_message() -> str:
 
 GROUP_EMBEDDING = "embedding"
 GROUP_LLM = "llm"
+GROUP_INTEGRATIONS = "integrations"
 GROUP_ADVANCED = "advanced"
+
+# Keys of the external data sources the workbench integrates with. The values
+# are secrets; the settings page shows them masked.
+INTEGRATION_KEY_PREFIXES = ("DEVNORS_", "ANYSEARCH_")
 
 
 # ── Request / Response models ──────────────────────────────────────────
@@ -84,6 +93,9 @@ class ConfigSaveResponse(BaseModel):
 class ConnectionTestResponse(BaseModel):
     llm: dict[str, Any]
     embedding: dict[str, Any]
+    # Present only when a Devnors key is saved: the probe is skipped (and the
+    # field omitted) while the integration is unconfigured.
+    devnors: Optional[dict[str, Any]] = None
 
 
 class ConfigField(BaseModel):
@@ -145,6 +157,8 @@ def _group_key(key: str) -> str:
         return GROUP_EMBEDDING
     if key.startswith("LLM_") or key in LLM_GROUP_EXTRA_KEYS:
         return GROUP_LLM
+    if key.startswith(INTEGRATION_KEY_PREFIXES):
+        return GROUP_INTEGRATIONS
     return GROUP_ADVANCED
 
 
@@ -186,6 +200,7 @@ def _build_config_groups(
     grouped: dict[str, list[ConfigField]] = {
         GROUP_EMBEDDING: [],
         GROUP_LLM: [],
+        GROUP_INTEGRATIONS: [],
         GROUP_ADVANCED: [],
     }
     for key in example_keys:
@@ -198,7 +213,7 @@ def _build_config_groups(
         )
     return [
         ConfigGroup(group=group, fields=grouped[group])
-        for group in (GROUP_EMBEDDING, GROUP_LLM, GROUP_ADVANCED)
+        for group in (GROUP_EMBEDDING, GROUP_LLM, GROUP_INTEGRATIONS, GROUP_ADVANCED)
         if grouped[group]
     ]
 
@@ -274,6 +289,61 @@ async def _probe_embedding(rag: Any) -> dict[str, Any]:
     return result
 
 
+DEVNORS_DEFAULT_BASE_URL = "https://data.devnors.com"
+# The connectivity probe must answer even when the gateway stalls.
+DEVNORS_PROBE_TIMEOUT_SECONDS = 15.0
+
+
+def _saved_env_value(key: str) -> str:
+    """A key's saved .env value, falling back to the running process's env.
+
+    The integrations read their keys at call time, so a key saved through
+    /config/save is in effect immediately — unlike the LLM and embedding
+    bindings, which need a restart.
+    """
+    saved = _read_env_values(_find_env_file()).get(key, "")
+    return saved or os.getenv(key, "")
+
+
+async def _probe_devnors() -> Optional[dict[str, Any]]:
+    """Check that the saved Devnors Data key is accepted — without spending.
+
+    An empty request body makes the gateway validate the credential BEFORE the
+    payload: an accepted key answers 422 (fields missing), a rejected one 401.
+    No data query is run, so the probe consumes no units. Returns None while no
+    key is saved: unconfigured is not a failed probe.
+    """
+    result: dict[str, Any] = {
+        "connected": False,
+        "latency_ms": 0,
+        "error": "",
+    }
+    api_key = _saved_env_value("DEVNORS_API_KEY").strip()
+    if not api_key:
+        return None
+    base_url = (_saved_env_value("DEVNORS_DATA_BASE_URL").strip() or DEVNORS_DEFAULT_BASE_URL).rstrip("/")
+    start = time.perf_counter()
+    try:
+        import httpx
+
+        async with httpx.AsyncClient(timeout=DEVNORS_PROBE_TIMEOUT_SECONDS) as client:
+            response = await client.post(
+                f"{base_url}/v1/data/query",
+                headers={"Authorization": f"Bearer {api_key}"},
+                json={},
+            )
+        if response.status_code == 401 or response.status_code == 403:
+            result["error"] = f"Devnors rejected the key (HTTP {response.status_code})"
+        elif 400 <= response.status_code < 500:
+            # The credential passed; the request itself was rejected as expected.
+            result.update(connected=True, latency_ms=round((time.perf_counter() - start) * 1000, 1))
+        else:
+            result["error"] = f"unexpected HTTP {response.status_code} from Devnors"
+    except Exception as e:  # network failure, timeout, DNS — report, never raise
+        result["error"] = str(e)[:200]
+    return result
+
+
 # ── Route factory ───────────────────────────────────────────────────────
 
 
@@ -300,12 +370,19 @@ def create_config_routes(rag, api_key: Optional[str] = None) -> APIRouter:
             )
         )
 
-    @router.post("/config/test", response_model=ConnectionTestResponse)
+    # exclude_none: an unconfigured integration omits its field rather than
+    # reporting a null probe.
+    @router.post(
+        "/config/test",
+        response_model=ConnectionTestResponse,
+        response_model_exclude_none=True,
+    )
     async def test_connection(_auth=Depends(combined_auth)) -> ConnectionTestResponse:
-        """Probe LLM and Embedding connectivity (status, latency, dimensions)."""
-        return ConnectionTestResponse(
-            llm=await _probe_llm(rag), embedding=await _probe_embedding(rag)
+        """Probe LLM, Embedding and (when configured) Devnors connectivity."""
+        llm, embedding, devnors = await asyncio.gather(
+            _probe_llm(rag), _probe_embedding(rag), _probe_devnors()
         )
+        return ConnectionTestResponse(llm=llm, embedding=embedding, devnors=devnors)
 
     @router.post("/config/save", response_model=ConfigSaveResponse)
     async def save_config(

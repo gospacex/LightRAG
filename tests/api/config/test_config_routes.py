@@ -345,3 +345,117 @@ def test_reset_failure_preserves_original(env_dir, monkeypatch):
     response = client.post("/config/reset")
     assert response.status_code == 500
     assert (env_dir / ".env").read_text(encoding="utf-8") == original
+
+
+# ── Integrations group and the Devnors probe ─────────────────────────
+
+
+INTEGRATION_KEYS = ["DEVNORS_API_KEY", "DEVNORS_DATA_BASE_URL", "ANYSEARCH_API_KEY"]
+
+
+class _StubDevnorsResponse:
+    def __init__(self, status_code: int):
+        self.status_code = status_code
+
+
+class _StubDevnorsClient:
+    """Replaces httpx.AsyncClient with one answering a fixed status code."""
+
+    status_code = 422
+    requests: list[dict] = []
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def post(self, url, headers=None, json=None):
+        _StubDevnorsClient.requests.append({"url": url, "headers": headers, "json": json})
+        return _StubDevnorsResponse(_StubDevnorsClient.status_code)
+
+
+@pytest.fixture
+def devnors_env(env_dir, monkeypatch):
+    """An env.example declaring the integration keys and a saved Devnors key."""
+    example = env_dir / "env.example"
+    example.write_text(
+        EXAMPLE_ENV + "\nDEVNORS_API_KEY=\nDEVNORS_DATA_BASE_URL=https://data.devnors.com\nANYSEARCH_API_KEY=\n",
+        encoding="utf-8",
+    )
+    live = env_dir / ".env"
+    live.write_text(LIVE_ENV + "\nDEVNORS_API_KEY=devnors_sk_live_test\n", encoding="utf-8")
+    # Never let a developer's real environment reach the network from a test.
+    monkeypatch.delenv("DEVNORS_API_KEY", raising=False)
+    monkeypatch.delenv("DEVNORS_DATA_BASE_URL", raising=False)
+    _StubDevnorsClient.requests = []
+    return env_dir
+
+
+def test_integration_keys_form_their_own_group(client, devnors_env):
+    response = client.get("/config")
+    assert response.status_code == 200
+    groups = {group["group"]: [field["key"] for field in group["fields"]] for group in response.json()["groups"]}
+
+    assert groups["integrations"] == INTEGRATION_KEYS
+    # Neither the LLM nor the advanced group leaks an integration key.
+    assert not set(INTEGRATION_KEYS) & set(groups["llm"])
+    assert not set(INTEGRATION_KEYS) & set(groups["advanced"])
+    # The saved key is what the display reports for its field.
+    fields = {field["key"]: field["value"] for field in client.get("/config").json()["groups"][2]["fields"]}
+    assert fields["DEVNORS_API_KEY"] == "devnors_sk_live_test"
+
+
+def test_devnors_probe_is_omitted_while_unconfigured(client, env_dir, monkeypatch):
+    monkeypatch.delenv("DEVNORS_API_KEY", raising=False)
+
+    assert asyncio.run(config_routes._probe_devnors()) is None
+    response = client.post("/config/test")
+    assert response.status_code == 200
+    assert "devnors" not in response.json()
+
+
+def test_devnors_probe_reports_a_saved_key_without_restart(client, devnors_env, monkeypatch):
+    """422 to the empty body means the credential was accepted first."""
+    monkeypatch.setattr("httpx.AsyncClient", _StubDevnorsClient)
+    _StubDevnorsClient.status_code = 422
+
+    response = client.post("/config/test")
+
+    probe = response.json()["devnors"]
+    assert probe["connected"] is True
+    assert probe["error"] == ""
+    # The probe sends no query: it must never spend the user's units.
+    request = _StubDevnorsClient.requests[0]
+    assert request["json"] == {}
+    assert request["url"] == "https://data.devnors.com/v1/data/query"
+    assert request["headers"]["Authorization"] == "Bearer devnors_sk_live_test"
+
+
+@pytest.mark.parametrize("status_code", [401, 403])
+def test_devnors_probe_reports_a_rejected_key(client, devnors_env, monkeypatch, status_code):
+    monkeypatch.setattr("httpx.AsyncClient", _StubDevnorsClient)
+    _StubDevnorsClient.status_code = status_code
+
+    probe = client.post("/config/test").json()["devnors"]
+
+    assert probe["connected"] is False
+    assert f"HTTP {status_code}" in probe["error"]
+
+
+def test_devnors_probe_reads_the_key_saved_through_config_save(client, env_dir, monkeypatch):
+    """A key saved via /config/save is probed at once: no restart needed."""
+    example = env_dir / "env.example"
+    example.write_text(EXAMPLE_ENV + "\nDEVNORS_API_KEY=\n", encoding="utf-8")
+    monkeypatch.delenv("DEVNORS_API_KEY", raising=False)
+    assert client.post("/config/test").json().get("devnors") is None
+
+    assert client.post("/config/save", json={"config": {"DEVNORS_API_KEY": "devnors_sk_live_saved"}}).status_code == 200
+
+    monkeypatch.setattr("httpx.AsyncClient", _StubDevnorsClient)
+    _StubDevnorsClient.status_code = 422
+    assert client.post("/config/test").json()["devnors"]["connected"] is True
+    assert _StubDevnorsClient.requests[-1]["headers"]["Authorization"] == "Bearer devnors_sk_live_saved"
