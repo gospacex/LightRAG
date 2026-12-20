@@ -767,7 +767,10 @@
         "saving": "Saving…",
         "saved": "Saved to .env; restart the server to apply. The connectivity test probes the running instance.",
         "saveFailed": "Save failed; the original .env is unchanged.",
-        "editDescription": "Edit .env keys; a restart applies saved values. The connectivity test probes the running instance."
+        "editDescription": "Edit .env keys; a restart applies saved values. The connectivity test probes the running instance.",
+        "saveForm": "Save settings",
+        "saveTitle": "Save the current deployment config to .env",
+        "updatedKeys": "Updated keys: {keys}"
       },
       "readOnly": "Read-only",
       "readOnlyDescription": "The backend does not model per-case members or permissions yet, so this page only reports what exists.",
@@ -787,7 +790,50 @@
         "failed": "연결 테스트 요청 실패.",
         "llm": "LLM",
         "embedding": "임베딩"
-      }
+      },
+      "reset": {
+        "title": "Restore every .env key to its env.example default value",
+        "confirm": "Restore every .env key to its env.example default? The server needs a restart to apply it.",
+        "action": "Reset settings"
+      },
+      "members": {
+        "description": "Members list and case assignments; roles come from the server vocabulary.",
+        "addMember": "Add member",
+        "collapse": "Hide form",
+        "name": "Name",
+        "email": "Email",
+        "role": "Role",
+        "cases": "Assigned cases (comma separated)",
+        "casesPlaceholder": "case-a, case-b",
+        "create": "Create",
+        "creating": "Creating…",
+        "createFailed": "Create failed; nothing was added.",
+        "updating": "Saving…",
+        "update": "Save changes",
+        "updateFailed": "Update failed; nothing was changed.",
+        "loadFailed": "Failed to load members.",
+        "retry": "Retry",
+        "empty": "No members yet.",
+        "unassigned": "—",
+        "online": "Online",
+        "onlineYes": "online",
+        "onlineNo": "offline",
+        "edit": "Edit",
+        "actions": "Actions",
+        "formLabel": "users form"
+      },
+      "permissions": {
+        "description": "Role × feature matrix; saving writes the edited cells through PUT /permissions.",
+        "save": "Save matrix",
+        "saving": "Saving…",
+        "saved": "Matrix saved.",
+        "saveFailed": "Matrix save failed.",
+        "loadFailed": "Failed to load the permissions matrix.",
+        "role": "Role",
+        "toggle": "Permission",
+        "formLabel": "permission matrix"
+      },
+      "toggle": "Permission"
     },
     "source": {
       "tabs": {

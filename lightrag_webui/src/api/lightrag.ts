@@ -882,6 +882,80 @@ export const saveConfig = async (
   return response.data
 }
 
+/** Restore env.example defaults to .env. No hot-reload: restart required. */
+export const resetConfig = async (): Promise<ConfigSaveResponse> => {
+  const response = await axiosInstance.post('/config/reset')
+  return response.data
+}
+
+// ── Law-case-workbench: /users + /permissions family (settings page) ────
+
+export type MemberResponse = {
+  id: string
+  name: string
+  email: string
+  role: string
+  assigned_cases: string[]
+  case_count: number
+  online: boolean
+  created_at: string
+}
+
+export type MemberCreateRequest = {
+  name: string
+  email: string
+  role: string
+  assigned_cases?: string[]
+}
+
+export type MemberUpdateRequest = {
+  name?: string
+  email?: string
+  role?: string
+  assigned_cases?: string[]
+}
+
+export type PermissionsResponse = {
+  permissions: Record<string, Record<string, boolean>>
+  roles: string[]
+  features: string[]
+}
+
+/** One member plus the case assignment and the online flag. */
+export const getMembers = async (): Promise<MemberResponse[]> => {
+  const response = await axiosInstance.get('/users')
+  return response.data
+}
+
+export const createMember = async (
+  member: MemberCreateRequest
+): Promise<MemberResponse> => {
+  const response = await axiosInstance.post('/users', member)
+  return response.data
+}
+
+export const updateMember = async (
+  memberId: string,
+  patch: MemberUpdateRequest
+): Promise<MemberResponse> => {
+  const response = await axiosInstance.put(`/users/${memberId}`, patch)
+  return response.data
+}
+
+/** The role x feature matrix plus the two fixed vocabularies. */
+export const getPermissions = async (): Promise<PermissionsResponse> => {
+  const response = await axiosInstance.get('/permissions')
+  return response.data
+}
+
+/** Save matrix edits; unknown role/feature → 400. */
+export const savePermissions = async (
+  permissions: Record<string, Record<string, boolean>>
+): Promise<PermissionsResponse> => {
+  const response = await axiosInstance.put('/permissions', { permissions })
+  return response.data
+}
+
 // ── Law-case-workbench: /ontology family (ontology page) ─────────────────
 
 export type OntologyClassNode = {
