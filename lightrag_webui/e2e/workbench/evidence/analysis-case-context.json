@@ -1,0 +1,20 @@
+{
+  "spec": "analysis-case-context",
+  "started_at": "2026-12-20T02:35:50.326Z",
+  "base_url": "http://127.0.0.1:9702/workspace",
+  "items": [
+    {
+      "item": "bug4 深链分析页默认关联案件问答（请求带 URL 案件 workspace）",
+      "request": {
+        "method": "POST",
+        "url": "/query/stream",
+        "body": {
+          "query": "Summarize this case",
+          "workspace_header": "case-from-url"
+        }
+      },
+      "ui_assertion": "case-context banner shows the deep-linked case on the analysis page",
+      "pass": true
+    }
+  ]
+}

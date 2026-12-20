@@ -1,10 +1,15 @@
 /**
  * verify-workbench-acceptance — plan-ready Task 4, analysis panel
- * (acceptance matrix items 14–15).
+ * (acceptance matrix items 14–15) + bug4 (analysis page defaults its Q&A
+ * to the current case).
  *
  * Item 14: three preset prompt buttons (质证提纲 / 资金流向 / 类似判例), each
  *         sending its question to the backend with the workspace scope.
  * Item 15: conversation send with include_chunk_content provenance.
+ * bug4:    a deep-linked analysis page (`/analysis/<case>`) adopts the URL's
+ *          case as the current case — every chat request carries that
+ *          case's workspace (LIGHTRAG-WORKSPACE) instead of the board's
+ *          selection, and the page shows which case the Q&A targets.
  *
  * Evidence contract: one row per matrix row; request/response evidence from
  * real browser traffic + UI assertion. Missing shipped UI is recorded FAIL
@@ -14,6 +19,7 @@
 import { test } from '@playwright/test'
 import {
   WORKSPACE,
+  WORKBENCH_BASE_URL,
   api,
   attachApiCapture,
   beginReport,
@@ -155,6 +161,86 @@ test.describe('workbench acceptance — analysis panel (items 14-15)', () => {
         pass: false,
         classification: '环境',
       })
+    }
+
+    report.finish()
+  })
+
+  test('bug4: a deep-linked analysis page scopes its Q&A to the URL case', async ({ page }) => {
+    const report = beginReport('analysis-case-context')
+    // Seed a DIFFERENT case than the deep link names, so adopting the URL's
+    // case is observable: the chat requests must carry the URL case's
+    // workspace, not the seeded selection.
+    await seedWorkbench(page, 'seeded-case')
+    await openWorkbench(page)
+    // The workspace entry is a HashRouter product: the deep link lives in
+    // the hash, so the case survives a reload and a direct open.
+    await page.goto(`${WORKBENCH_BASE_URL}/#/analysis/case-from-url`, {
+      waitUntil: 'domcontentloaded',
+    })
+    await page.locator('nav').first().waitFor({ timeout: 30_000 })
+    // The case-context banner renders with the page (module chunk + effect).
+    await page.waitForTimeout(1500)
+
+    const caseShown = await pageShowsText(page, ['case-from-url'])
+
+    // One question through the shipped composer. The request side is
+    // recorded at REQUEST time (a listener, not the harness's WORKSPACE-
+    // constant comparison), so the exact carried value is evidenced and an
+    // answer that stalls on embedding retries cannot swallow the evidence.
+    interface SentRequest {
+      method: string
+      url: string
+      workspace: string | null
+    }
+    const sent: SentRequest[] = []
+    page.on('request', (req) => {
+      sent.push({
+        method: req.method(),
+        url: req.url(),
+        workspace: req.headers()['lightrag-workspace'] ?? null,
+      })
+    })
+    await page.fill('#query-input', 'Summarize this case')
+    await page.locator('button[type="submit"]').click()
+
+    const deadline = Date.now() + 30_000
+    for (;;) {
+      const queryCall = sent.find((call) => call.url.includes('/query/stream'))
+      if (queryCall) {
+        report.append({
+          item: 'bug4 深链分析页默认关联案件问答（请求带 URL 案件 workspace）',
+          request: {
+            method: queryCall.method,
+            url: '/query/stream',
+            body: { query: 'Summarize this case', workspace_header: queryCall.workspace },
+          },
+          ui_assertion: caseShown
+            ? 'case-context banner shows the deep-linked case on the analysis page'
+            : 'analysis page shows no case context — the deep link was not adopted',
+          pass: queryCall.workspace === 'case-from-url' && caseShown,
+          classification:
+            queryCall.workspace === 'case-from-url' && caseShown
+              ? undefined
+              : caseShown
+                ? '后端'
+                : '前端',
+        })
+        break
+      }
+      if (Date.now() > deadline) {
+        report.append({
+          item: 'bug4 深链分析页默认关联案件问答（请求带 URL 案件 workspace）',
+          request: { method: 'POST', url: '(no query request observed)' },
+          ui_assertion: caseShown
+            ? 'banner rendered, but no query request reached the network within the budget'
+            : 'analysis page shows no case context — the deep link was not adopted',
+          pass: false,
+          classification: '环境',
+        })
+        break
+      }
+      await page.waitForTimeout(250)
     }
 
     report.finish()

@@ -869,6 +869,7 @@
       "timelineFailed": "Timeline extraction failed — ",
       "timelineEmpty": "Click \"Extract event timeline\" to build this case's event chain.",
       "caseLabel": "Case",
+      "caseScope": "Q&A and retrieval are scoped to this case's evidence",
       "provenance": "Evidence provenance",
       "chunkTypes": "Chunk types",
       "prompt": "Analysis prompt",
