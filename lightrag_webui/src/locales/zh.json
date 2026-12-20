@@ -762,9 +762,8 @@
       "added": "概念已添加。",
       "emptyConcepts": "还没有原子概念——AI 归纳或手动添加。",
       "graphTitle": "案件图谱（只读浏览）",
-      "fromOkf": "从 OKF 生成",
-      "generating": "生成中…",
-      "sourceOkf": "OKF 归纳",
+      "deriveFromOkf": "从 OKF 生成",
+      "okfDeriving": "生成中…",
       "okfResult": "已从 OKF 生成",
       "okfConcepts": "概念",
       "okfAlignments": "对齐",
@@ -772,13 +771,17 @@
       "okfEntities": "已归因实体",
       "okfEntitiesWithClass": "{{count}} 个带类标签",
       "okfRelations": " · {{count}} 条关系",
-      "okfRatio": " · {{percent}}% 文档就绪"
+      "okfRatio": " · {{percent}}% 文档就绪",
+      "fromOkf": "从 OKF 生成",
+      "generating": "生成中…",
+      "sourceOkf": "OKF 归纳"
     },
     "settings": {
       "tabs": {
         "llm": "模型",
         "members": "成员",
-        "permissions": "权限"
+        "permissions": "权限",
+        "sources": "数据源"
       },
       "llm": {
         "loadFailed": "加载模型配置失败",
@@ -791,14 +794,18 @@
         "saving": "保存中…",
         "saved": "已保存到 .env，重启服务后生效；连接测试探测的是当前运行实例。",
         "saveFailed": "保存失败，原始 .env 未改动。",
-        "editDescription": "编辑 .env 键值，保存后需重启服务生效；连接测试探测当前运行实例。"
+        "editDescription": "编辑 .env 键值，保存后需重启服务生效；连接测试探测当前运行实例。",
+        "saveForm": "保存设置",
+        "saveTitle": "将当前部署配置保存到 .env",
+        "updatedKeys": "已更新键：{keys}"
       },
       "readOnly": "只读",
       "readOnlyDescription": "后端尚未建模按案件的成员与权限，本页仅展示现状。",
       "groups": {
         "embedding": "向量化配置",
         "llm": "大模型配置",
-        "advanced": "高级检索与存储"
+        "advanced": "高级检索与存储",
+        "integrations": "数据源"
       },
       "test": {
         "run": "连接测试",
@@ -811,6 +818,76 @@
         "failed": "连接测试请求失败。",
         "llm": "大模型",
         "embedding": "向量化"
+      },
+      "reset": {
+        "title": "将所有 .env 键恢复为 env.example 默认值",
+        "confirm": "将每个 .env 键恢复为 env.example 默认值？需重启服务后生效。",
+        "action": "恢复默认"
+      },
+      "members": {
+        "description": "成员列表与案件分配；角色枚举由后端定义。",
+        "addMember": "新增成员",
+        "collapse": "收起表单",
+        "name": "姓名",
+        "email": "邮箱",
+        "role": "角色",
+        "cases": "分配案件（逗号分隔）",
+        "casesPlaceholder": "案件甲, 案件乙",
+        "create": "创建",
+        "creating": "创建中…",
+        "createFailed": "创建失败，成员未写入。",
+        "updating": "保存中…",
+        "update": "保存修改",
+        "updateFailed": "更新失败，内容未改动。",
+        "loadFailed": "加载成员失败。",
+        "retry": "重试",
+        "empty": "暂无成员。",
+        "unassigned": "未分配",
+        "online": "在线",
+        "onlineYes": "在线",
+        "onlineNo": "离线",
+        "edit": "编辑",
+        "actions": "操作",
+        "formLabel": "新增成员表单"
+      },
+      "permissions": {
+        "description": "角色 × 权限特征矩阵；保存经 PUT /permissions 写回已编辑单元格。",
+        "save": "保存矩阵",
+        "saving": "保存中…",
+        "saved": "矩阵已保存。",
+        "saveFailed": "矩阵保存失败。",
+        "loadFailed": "加载权限矩阵失败。",
+        "role": "角色",
+        "toggle": "权限开关",
+        "formLabel": "权限矩阵"
+      },
+      "toggle": "权限开关",
+      "sources": {
+        "description": "分析模块调用的外部服务。密钥通过原有配置接口保存；保存后立即生效，无需重启服务。",
+        "saved": "已保存，无需重启即可生效。",
+        "unsavedNote": "有未保存的修改。连接测试检查的是已保存的值。",
+        "loadFailed": "数据源配置加载失败。",
+        "devnors": "Devnors Data",
+        "reveal": "显示密钥",
+        "hide": "隐藏密钥",
+        "fields": {
+          "DEVNORS_API_KEY": {
+            "label": "Devnors Token",
+            "description": "用于类案检索、法条查询与企业信息查询（data.devnors.com）。留空表示未配置。"
+          },
+          "DEVNORS_DATA_BASE_URL": {
+            "label": "Devnors 服务地址",
+            "description": "默认 https://data.devnors.com；私有化部署时修改。"
+          },
+          "ANYSEARCH_API_KEY": {
+            "label": "AnySearch API Key",
+            "description": "用于类案的实时网络检索。留空则按匿名方式访问，额度较低。"
+          }
+        },
+        "probe": {
+          "unconfigured": "未配置 Token",
+          "noCharge": "仅验证了密钥有效性，未发起数据查询，不消耗额度。"
+        }
       }
     },
     "source": {
@@ -907,6 +984,7 @@
       "timelineFailed": "事件链提取失败——",
       "timelineEmpty": "点击「提取事件链」生成本案时间线。",
       "caseLabel": "案件",
+      "caseScope": "问答与检索均限定本案证据",
       "provenance": "证据来源",
       "chunkTypes": "块类型",
       "prompt": "分析提示词",
@@ -922,6 +1000,19 @@
         "cross_examination": "质证提纲",
         "fund_flow": "资金流向",
         "similar_precedents": "类似判例"
+      },
+      "tabs": {
+        "analysis": "案件分析",
+        "provenance": "溯源"
+      },
+      "mode": {
+        "hint": {
+          "naive": "按证据原文片段检索后作答：最直接、速度最快，适合本地模型。",
+          "local": "以相关实体为中心检索案件细节。",
+          "global": "以实体之间的关系为主，适合梳理全案脉络。",
+          "hybrid": "实体与关系结合检索。",
+          "mix": "实体 + 关系 + 原文片段：最全面，但耗时最长。"
+        }
       }
     },
     "search": {
@@ -934,6 +1025,32 @@
       "relation": "关系",
       "source": "来源",
       "traceability": "溯源"
+    },
+    "provenance": {
+      "note": "溯源只呈现系统实际检索到的证据片段。“已关联”表示为该段找到了相关片段，不代表内容已被核实；“未找到”的段落与数字请人工核对。",
+      "answers": "回答溯源",
+      "answersEmpty": "当前案件还没有分析回答。请先在「案件分析」中提问。",
+      "entities": "证据 → 实体",
+      "entitiesHint": "图谱中的每个实体都记录了抽取它的证据文件；本体的概念来自这些实体。",
+      "entitiesEmpty": "当前案件还没有从证据中抽取的实体。",
+      "loadFailed": "溯源数据加载失败。",
+      "loading": "加载中…",
+      "entityCount": "{{count}} 个实体",
+      "summary": "{{traced}}/{{total}} 段找到相关证据 · {{refs}} 个证据片段",
+      "chunkTitle": "证据片段 {{n}} · {{file}}",
+      "noEvidenceHint": "该回答没有检索到证据，不能作为案件依据。",
+      "notGeneratedHint": "该内容不是模型基于证据生成的回答（系统提示或错误信息）。",
+      "status": {
+        "traced": "各段均关联证据",
+        "partly_traced": "部分段落未关联证据",
+        "no_evidence": "无证据依据",
+        "not_generated": "非证据生成内容"
+      },
+      "paragraph": {
+        "located": "相关证据：片段 {{n}} · {{file}}",
+        "unlocated": "未找到相关证据片段，请人工核对",
+        "missingNumbers": "以下数字未在任何证据片段中出现：{{numbers}}"
+      }
     }
   }
 }

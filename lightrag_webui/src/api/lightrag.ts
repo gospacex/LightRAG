@@ -840,7 +840,8 @@ export type ConfigField = {
 }
 
 export type ConfigGroup = {
-  group: 'embedding' | 'llm' | 'advanced'
+  /** `integrations` = external data sources (Devnors, AnySearch). */
+  group: 'embedding' | 'llm' | 'integrations' | 'advanced'
   fields: ConfigField[]
 }
 
@@ -860,6 +861,12 @@ export type ConnectionTestResult = {
 export type ConnectionTestResponse = {
   llm: ConnectionTestResult
   embedding: ConnectionTestResult
+  /**
+   * Devnors Data credential check. Present only when a Devnors key is saved —
+   * an unconfigured integration omits the field rather than reporting a null
+   * probe. The check sends no data query, so it consumes no units.
+   */
+  devnors?: ConnectionTestResult
 }
 
 /** Read-only config display: fields driven by env.example, values from .env. */
@@ -886,6 +893,80 @@ export const saveConfig = async (
   config: Record<string, string>
 ): Promise<ConfigSaveResponse> => {
   const response = await axiosInstance.post('/config/save', { config })
+  return response.data
+}
+
+/** Restore env.example defaults to .env. No hot-reload: restart required. */
+export const resetConfig = async (): Promise<ConfigSaveResponse> => {
+  const response = await axiosInstance.post('/config/reset')
+  return response.data
+}
+
+// ── Law-case-workbench: /users + /permissions family (settings page) ────
+
+export type MemberResponse = {
+  id: string
+  name: string
+  email: string
+  role: string
+  assigned_cases: string[]
+  case_count: number
+  online: boolean
+  created_at: string
+}
+
+export type MemberCreateRequest = {
+  name: string
+  email: string
+  role: string
+  assigned_cases?: string[]
+}
+
+export type MemberUpdateRequest = {
+  name?: string
+  email?: string
+  role?: string
+  assigned_cases?: string[]
+}
+
+export type PermissionsResponse = {
+  permissions: Record<string, Record<string, boolean>>
+  roles: string[]
+  features: string[]
+}
+
+/** One member plus the case assignment and the online flag. */
+export const getMembers = async (): Promise<MemberResponse[]> => {
+  const response = await axiosInstance.get('/users')
+  return response.data
+}
+
+export const createMember = async (
+  member: MemberCreateRequest
+): Promise<MemberResponse> => {
+  const response = await axiosInstance.post('/users', member)
+  return response.data
+}
+
+export const updateMember = async (
+  memberId: string,
+  patch: MemberUpdateRequest
+): Promise<MemberResponse> => {
+  const response = await axiosInstance.put(`/users/${memberId}`, patch)
+  return response.data
+}
+
+/** The role x feature matrix plus the two fixed vocabularies. */
+export const getPermissions = async (): Promise<PermissionsResponse> => {
+  const response = await axiosInstance.get('/permissions')
+  return response.data
+}
+
+/** Save matrix edits; unknown role/feature → 400. */
+export const savePermissions = async (
+  permissions: Record<string, Record<string, boolean>>
+): Promise<PermissionsResponse> => {
+  const response = await axiosInstance.put('/permissions', { permissions })
   return response.data
 }
 
@@ -978,6 +1059,32 @@ export const addOntologyConcept = async (
   name: string
 ): Promise<{ status: string; message: string; data: { name: string } }> => {
   const response = await axiosInstance.post('/ontology/concepts', { name })
+  return response.data
+}
+
+export type OntologyOkfResponse = {
+  source: 'okf'
+  generated_at: number
+  concepts: {
+    class_tree: OntologyClassNode[]
+    atomic_concepts: string[]
+    entities_with_class: number
+  }
+  alignments: OntologyAlignmentsResponse
+  coverage: {
+    documents: { doc_id: string; file_path: string; entity_count: number }[]
+    documents_okf_ready: number
+    total_documents: number
+    entities_okf: number
+    relations_okf: number
+    /** documents_okf_ready / total_documents */
+    ratio: number
+  }
+}
+
+/** Derive the ontology (concepts / alignments / coverage) from OKF products. */
+export const deriveOntologyFromOkf = async (): Promise<OntologyOkfResponse> => {
+  const response = await axiosInstance.get('/ontology/okf')
   return response.data
 }
 
@@ -1135,26 +1242,6 @@ export type OkfSummary = {
   confidence: number
 }
 
-/** Result of the native GET /ontology/okf derivation (concepts / alignments / coverage). */
-export type OntologyOkfResponse = {
-  source: 'okf'
-  generated_at: number
-  concepts: {
-    class_tree: OntologyClassNode[]
-    atomic_concepts: string[]
-    entities_with_class: number
-  }
-  alignments: OntologyAlignmentsResponse
-  coverage: {
-    documents: { doc_id: string; file_path: string; entity_count: number }[]
-    documents_okf_ready: number
-    total_documents: number
-    entities_okf: number
-    relations_okf: number
-    ratio: number
-  }
-}
-
 /** Result of a chat-driven graph edit (merge / delete / edit / add / query). */
 export type GraphAssistantResponse = {
   operation: string
@@ -1181,12 +1268,6 @@ export const getOkfSummary = async (docId: string): Promise<OkfSummary> => {
 /** Run a natural-language graph edit through the assistant router. */
 export const graphAssistant = async (instruction: string): Promise<GraphAssistantResponse> => {
   const response = await axiosInstance.post('/graph/assistant', { instruction })
-  return response.data
-}
-
-/** Derive the ontology (concepts / alignments / coverage) from OKF products — native GET /ontology/okf. */
-export const deriveOntologyFromOkf = async (): Promise<OntologyOkfResponse> => {
-  const response = await axiosInstance.get('/ontology/okf')
   return response.data
 }
 

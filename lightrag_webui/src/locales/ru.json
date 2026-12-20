@@ -762,9 +762,8 @@
       "added": "概念已添加。",
       "emptyConcepts": "还没有原子概念——AI 归纳或手动添加。",
       "graphTitle": "案件图谱（只读浏览）",
-      "fromOkf": "Generate from OKF",
-      "generating": "Generating…",
-      "sourceOkf": "OKF-derived",
+      "deriveFromOkf": "Сгенерировать из OKF",
+      "okfDeriving": "Идёт извлечение…",
       "okfResult": "Создано из продуктов OKF",
       "okfConcepts": "Концепты",
       "okfAlignments": "Соответствия",
@@ -772,13 +771,17 @@
       "okfEntities": "Атрибутированные сущности",
       "okfEntitiesWithClass": "{{count}} с классами",
       "okfRelations": " · {{count}} связей",
-      "okfRatio": " · {{percent}}% документов OKF"
+      "okfRatio": " · {{percent}}% документов OKF",
+      "fromOkf": "Generate from OKF",
+      "generating": "Generating…",
+      "sourceOkf": "OKF-derived"
     },
     "settings": {
       "tabs": {
         "llm": "LLM",
         "members": "Members",
-        "permissions": "Permissions"
+        "permissions": "Permissions",
+        "sources": "Data sources"
       },
       "llm": {
         "loadFailed": "Failed to load the LLM configuration",
@@ -791,14 +794,18 @@
         "saving": "Saving…",
         "saved": "Saved to .env; restart the server to apply. The connectivity test probes the running instance.",
         "saveFailed": "Save failed; the original .env is unchanged.",
-        "editDescription": "Edit .env keys; a restart applies saved values. The connectivity test probes the running instance."
+        "editDescription": "Edit .env keys; a restart applies saved values. The connectivity test probes the running instance.",
+        "saveForm": "Save settings",
+        "saveTitle": "Save the current deployment config to .env",
+        "updatedKeys": "Updated keys: {keys}"
       },
       "readOnly": "Read-only",
       "readOnlyDescription": "The backend does not model per-case members or permissions yet, so this page only reports what exists.",
       "groups": {
         "embedding": "向量化配置",
         "llm": "大模型配置",
-        "advanced": "高级检索与存储"
+        "advanced": "高级检索与存储",
+        "integrations": "Data sources"
       },
       "test": {
         "run": "连接测试",
@@ -811,6 +818,76 @@
         "failed": "连接测试请求失败。",
         "llm": "大模型",
         "embedding": "向量化"
+      },
+      "reset": {
+        "title": "Restore every .env key to its env.example default value",
+        "confirm": "Restore every .env key to its env.example default? The server needs a restart to apply it.",
+        "action": "Reset settings"
+      },
+      "members": {
+        "description": "Members list and case assignments; roles come from the server vocabulary.",
+        "addMember": "Add member",
+        "collapse": "Hide form",
+        "name": "Name",
+        "email": "Email",
+        "role": "Role",
+        "cases": "Assigned cases (comma separated)",
+        "casesPlaceholder": "case-a, case-b",
+        "create": "Create",
+        "creating": "Creating…",
+        "createFailed": "Create failed; nothing was added.",
+        "updating": "Saving…",
+        "update": "Save changes",
+        "updateFailed": "Update failed; nothing was changed.",
+        "loadFailed": "Failed to load members.",
+        "retry": "Retry",
+        "empty": "No members yet.",
+        "unassigned": "—",
+        "online": "Online",
+        "onlineYes": "online",
+        "onlineNo": "offline",
+        "edit": "Edit",
+        "actions": "Actions",
+        "formLabel": "users form"
+      },
+      "permissions": {
+        "description": "Role × feature matrix; saving writes the edited cells through PUT /permissions.",
+        "save": "Save matrix",
+        "saving": "Saving…",
+        "saved": "Matrix saved.",
+        "saveFailed": "Matrix save failed.",
+        "loadFailed": "Failed to load the permissions matrix.",
+        "role": "Role",
+        "toggle": "Permission",
+        "formLabel": "permission matrix"
+      },
+      "toggle": "Permission",
+      "sources": {
+        "description": "External services called by the analysis module. Keys are saved through the existing configuration endpoints and take effect immediately — no server restart needed.",
+        "saved": "Saved. Takes effect without a restart.",
+        "unsavedNote": "There are unsaved changes. The connection test checks the saved values.",
+        "loadFailed": "Failed to load the data source configuration.",
+        "devnors": "Devnors Data",
+        "reveal": "Reveal key",
+        "hide": "Hide key",
+        "fields": {
+          "DEVNORS_API_KEY": {
+            "label": "Devnors Token",
+            "description": "Used for similar-case, law-article and company lookups (data.devnors.com). Leave empty to leave it unconfigured."
+          },
+          "DEVNORS_DATA_BASE_URL": {
+            "label": "Devnors base URL",
+            "description": "Defaults to https://data.devnors.com; change only for a private deployment."
+          },
+          "ANYSEARCH_API_KEY": {
+            "label": "AnySearch API Key",
+            "description": "Real-time web search for the similar-case lookup. Empty means anonymous access with lower limits."
+          }
+        },
+        "probe": {
+          "unconfigured": "Token not configured",
+          "noCharge": "Only the key was validated; no data query was run and no units were consumed."
+        }
       }
     },
     "source": {
@@ -907,6 +984,7 @@
       "timelineFailed": "事件链提取失败——",
       "timelineEmpty": "点击「提取事件链」生成本案时间线。",
       "caseLabel": "案件",
+      "caseScope": "Q&A and retrieval are scoped to this case's evidence",
       "provenance": "Происхождение доказательств",
       "chunkTypes": "块类型",
       "prompt": "分析提示词",
@@ -922,6 +1000,19 @@
         "cross_examination": "План перекрёстного допроса",
         "fund_flow": "Движение средств",
         "similar_precedents": "Аналогичная практика"
+      },
+      "tabs": {
+        "analysis": "Case analysis",
+        "provenance": "Provenance"
+      },
+      "mode": {
+        "hint": {
+          "naive": "Answers from the retrieved evidence passages: the most direct and fastest mode, suited to a local model.",
+          "local": "Retrieves case details centred on the related entities.",
+          "global": "Focuses on relations between entities — suited to mapping the whole case.",
+          "hybrid": "Combines entity and relation retrieval.",
+          "mix": "Entities + relations + passages: the most thorough, and the slowest."
+        }
       }
     },
     "search": {
@@ -934,6 +1025,32 @@
       "relation": "Relation",
       "source": "Source",
       "traceability": "Traceability"
+    },
+    "provenance": {
+      "note": "Provenance shows only the evidence chunks the system actually retrieved. “Associated” means a related chunk was found for a passage; it does not mean the passage was verified. Review passages and numbers marked “not found”.",
+      "answers": "Answer provenance",
+      "answersEmpty": "This case has no analysis answers yet. Ask a question in “Case analysis” first.",
+      "entities": "Evidence → entities",
+      "entitiesHint": "Every entity in the graph records the evidence file it was extracted from; the ontology's concepts are these entities.",
+      "entitiesEmpty": "No entities have been extracted from this case's evidence yet.",
+      "loadFailed": "Failed to load provenance data.",
+      "loading": "Loading…",
+      "entityCount": "{{count}} entities",
+      "summary": "{{traced}}/{{total}} passages associated · {{refs}} evidence chunks",
+      "chunkTitle": "Evidence chunk {{n}} · {{file}}",
+      "noEvidenceHint": "No evidence was retrieved for this answer; it must not be relied on in the case.",
+      "notGeneratedHint": "This text is not an answer the model generated from evidence (a system notice or an error).",
+      "status": {
+        "traced": "All passages associated",
+        "partly_traced": "Some passages not associated",
+        "no_evidence": "No evidence basis",
+        "not_generated": "Not evidence-generated"
+      },
+      "paragraph": {
+        "located": "Related evidence: chunk {{n}} · {{file}}",
+        "unlocated": "No related evidence chunk found — review manually",
+        "missingNumbers": "These numbers appear in no evidence chunk: {{numbers}}"
+      }
     }
   }
 }
