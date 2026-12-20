@@ -343,6 +343,13 @@ export type ReprocessFailedResponse = {
   track_id: string
 }
 
+export type ScanJobStatusResponse = {
+  track_id: string
+  status: 'running' | 'completed' | 'failed' | 'cancelled' | 'abandoned'
+  counts: Record<string, number>
+  message?: string
+}
+
 export type DeleteDocResponse = {
   status: 'deletion_started' | 'busy' | 'not_allowed'
   message: string
@@ -1246,6 +1253,14 @@ export const scanNewDocuments = async (): Promise<ScanResponse> => {
 
 export const reprocessFailedDocuments = async (): Promise<ReprocessFailedResponse> => {
   const response = await axiosInstance.post('/documents/reprocess_failed')
+  return response.data
+}
+
+/** Lifecycle of one `/documents/scan` job (the `track_id` it returned). */
+export const getScanStatus = async (trackId: string): Promise<ScanJobStatusResponse> => {
+  const response = await axiosInstance.get(
+    `/documents/scan/status/${encodeURIComponent(trackId)}`
+  )
   return response.data
 }
 
