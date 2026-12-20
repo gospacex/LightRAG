@@ -702,7 +702,30 @@
       "entityName": "엔티티 이름",
       "entityType": "유형(선택)",
       "entityTypePlaceholder": "예: PERSON, ORGANIZATION",
-      "entityDescription": "설명(선택)"
+      "entityDescription": "설명(선택)",
+      "buildFromOkf": {
+        "title": "Build graph from OKF",
+        "description": "Build entities and relations from this case's OKF artifacts (or cleaned Markdown) via native LightRAG primitives, no LLM needed."
+      },
+      "buildSource": "Source",
+      "buildResult": "Created {{entities}} entities, {{relations}} relations, skipped {{skipped}}",
+      "building": "Building…",
+      "assistant": {
+        "title": "Chat to edit graph",
+        "description": "Issue graph-edit instructions in natural language; the assistant calls LightRAG primitives to merge, delete, edit or add nodes and query subgraphs.",
+        "placeholder": "e.g. delete entity \"Zhang San\" / merge \"A\" into \"B\" / add entity \"C\"",
+        "hint": "Supports: merge, delete, edit, add, subgraph query. Operations run through native primitives and take effect immediately.",
+        "required": "Please enter an instruction",
+        "result": "Executed {{operation}}: {{status}}",
+        "applied": "Graph edit applied",
+        "apply": "Apply",
+        "applying": "Applying…"
+      },
+      "buildMode": {
+        "reprocess": "Reprocess pending/failed docs (extract & build graph)",
+        "scan": "Scan new documents to index & build graph"
+      },
+      "buildTriggered": "Native pipeline triggered to build the graph"
     },
     "ontology": {
       "searchPlaceholder": "Filter entity types",
@@ -738,7 +761,10 @@
       "addFailed": "추가 실패(중복일 수 있음).",
       "added": "개념이 추가되었습니다.",
       "emptyConcepts": "아직 원자 개념이 없습니다 — AI 추출 또는 수동 추가.",
-      "graphTitle": "사건 그래프(읽기 전욜)"
+      "graphTitle": "사건 그래프(읽기 전욜)",
+      "fromOkf": "Generate from OKF",
+      "generating": "Generating…",
+      "sourceOkf": "OKF-derived"
     },
     "settings": {
       "tabs": {
@@ -849,7 +875,14 @@
       "versionLabel": "v{{version}}",
       "versionsTitle": "버전 기록",
       "versionsLoadFailed": "버전 기록을 사용할 수 없습니다",
-      "versionsEmpty": "저장된 버전이 아직 없습니다"
+      "versionsEmpty": "저장된 버전이 아직 없습니다",
+      "generateOkf": "Generate OKF",
+      "generateRag": "Generate RAG",
+      "generating": "Generating…",
+      "okfGenerated": "OKF generated",
+      "ragGenerated": "RAG generated",
+      "ragFailed": "RAG failed (retry)",
+      "retry": "Retry"
     },
     "analysis": {
       "selectCase": "Select the current case on the left first.",

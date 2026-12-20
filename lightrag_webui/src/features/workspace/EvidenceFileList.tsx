@@ -1,8 +1,22 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { DownloadIcon, EyeIcon, FileTextIcon, PencilIcon, RefreshCwIcon, BoxesIcon } from 'lucide-react'
+import { toast } from 'sonner'
+import {
+  DownloadIcon,
+  EyeIcon,
+  FileTextIcon,
+  PencilIcon,
+  RefreshCwIcon,
+  BoxesIcon,
+  SparklesIcon,
+  Loader2Icon,
+  CheckCircle2Icon,
+  XCircleIcon
+} from 'lucide-react'
 import Button from '@/components/ui/Button'
 import {
+  reprocessFailedDocuments,
+  scanNewDocuments,
   getDocumentsPaginated,
   type DocStatusResponse
 } from '@/api/lightrag'
@@ -11,10 +25,13 @@ import { STATUS_TONE } from './evidenceStatusTone'
 import {
   basename,
   evidenceFilesForStage,
+  isOkfReady,
   markdownFilename,
   okfFilename,
   type EvidenceStage
 } from './evidenceFiles'
+
+type GenState = 'idle' | 'working' | 'done' | 'failed'
 
 /** One page of the current case's status feed. Module-level so the effect
  *  never closes over a component-scope async setState chain. */
@@ -60,6 +77,10 @@ export default function EvidenceFileList({
   const [loadedKey, setLoadedKey] = useState('')
   const [loadFailed, setLoadFailed] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  // Per-document generation state for the two one-shot actions (OKF, RAG).
+  // Keyed by doc id so the flags survive a list refresh within the same stage.
+  const [okfState, setOkfState] = useState<Record<string, GenState>>({})
+  const [ragState, setRagState] = useState<Record<string, GenState>>({})
 
   // Loading is derived from the feed key so the effect never calls setState
   // synchronously (react-hooks/set-state-in-effect).
@@ -106,6 +127,44 @@ export default function EvidenceFileList({
 
   const handleDownload = async (document: DocStatusResponse): Promise<void> => {
     await downloadDocumentContent(document.id, basename(document.file_path) || document.id)
+  }
+
+  const handleGenerateOkf = async (document: DocStatusResponse): Promise<void> => {
+    setOkfState((prev) => ({ ...prev, [document.id]: 'working' }))
+    try {
+      // OKF = chunks_count>0, produced by the native extraction pipeline.
+      // Reuse /documents/reprocess_failed to re-run pending/failed docs; a
+      // successful trigger means the pipeline will derive OKF products.
+      const result = await reprocessFailedDocuments()
+      const ok = result.status === 'reprocessing_started'
+      setOkfState((prev) => ({ ...prev, [document.id]: ok ? 'done' : 'failed' }))
+      if (ok) toast.success(t('board.source.okfGenerated'))
+      else toast.error(result.message || t('board.source.retry'))
+      reload()
+    } catch (error) {
+      setOkfState((prev) => ({ ...prev, [document.id]: 'failed' }))
+      console.error('Failed to trigger OKF reprocessing:', error)
+      toast.error(error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  const handleGenerateRag = async (document: DocStatusResponse): Promise<void> => {
+    setRagState((prev) => ({ ...prev, [document.id]: 'working' }))
+    try {
+      // Reuse LightRAG's native /documents/scan ingestion endpoint (9621 docs).
+      // It scans the case's input dir and indexes pending documents through
+      // the normal pipeline; ScanResponse.status is the success flag. No
+      // bespoke per-document RAG endpoint needed.
+      const result = await scanNewDocuments()
+      const ok = result.status === 'scanning_started'
+      setRagState((prev) => ({ ...prev, [document.id]: ok ? 'done' : 'failed' }))
+      if (ok) toast.success(t('board.source.ragGenerated'))
+      else toast.error(result.message || t('board.source.ragFailed'))
+    } catch (error) {
+      setRagState((prev) => ({ ...prev, [document.id]: 'failed' }))
+      console.error('Failed to generate RAG:', error)
+      toast.error(error instanceof Error ? error.message : String(error))
+    }
   }
 
   if (loadFailed) {
@@ -227,28 +286,43 @@ export default function EvidenceFileList({
                   </>
                 ) : null}
                 {stage === 'cleaning' ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-8 px-2 text-xs"
-                    onClick={() => onEdit(document)}
-                    aria-label={`${t('board.source.editMarkdown')}: ${nameFor(document)}`}
-                  >
-                    <PencilIcon className="size-3.5" aria-hidden="true" />
-                    {t('board.source.editMarkdown')}
-                  </Button>
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 px-2 text-xs"
+                      onClick={() => onEdit(document)}
+                      aria-label={`${t('board.source.editMarkdown')}: ${nameFor(document)}`}
+                    >
+                      <PencilIcon className="size-3.5" aria-hidden="true" />
+                      {t('board.source.editMarkdown')}
+                    </Button>
+                    <RagAction
+                      state={ragState[document.id] ?? 'idle'}
+                      label={t('board.source.generateRag')}
+                      onClick={() => void handleGenerateRag(document)}
+                    />
+                  </>
                 ) : null}
                 {stage === 'okf' ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-8 px-2 text-xs"
-                    onClick={() => onViewOkf(document)}
-                    aria-label={`${t('board.source.viewOkf')}: ${nameFor(document)}`}
-                  >
-                    <BoxesIcon className="size-3.5" aria-hidden="true" />
-                    {t('board.source.viewOkf')}
-                  </Button>
+                  isOkfReady(document) ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 px-2 text-xs"
+                      onClick={() => onViewOkf(document)}
+                      aria-label={`${t('board.source.viewOkf')}: ${nameFor(document)}`}
+                    >
+                      <BoxesIcon className="size-3.5" aria-hidden="true" />
+                      {t('board.source.viewOkf')}
+                    </Button>
+                  ) : (
+                    <GenButton
+                      state={okfState[document.id] ?? 'idle'}
+                      idleLabel={t('board.source.generateOkf')}
+                      onClick={() => void handleGenerateOkf(document)}
+                    />
+                  )
                 ) : null}
               </div>
             </li>
@@ -280,5 +354,96 @@ export default function EvidenceFileList({
         </div>
       </div>
     </div>
+  )
+}
+
+/** One-shot OKF generation button with inline working/done/failed feedback. */
+function GenButton({
+  state,
+  idleLabel,
+  onClick
+}: {
+  state: GenState
+  idleLabel: string
+  onClick: () => void
+}) {
+  const { t } = useTranslation()
+  if (state === 'done') {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400">
+        <CheckCircle2Icon className="size-3.5" aria-hidden="true" />
+        {t('board.source.okfGenerated')}
+      </span>
+    )
+  }
+  if (state === 'failed') {
+    return (
+      <Button size="sm" variant="outline" className="h-8 px-2 text-xs" onClick={onClick}>
+        <XCircleIcon className="size-3.5 text-destructive" aria-hidden="true" />
+        {t('board.source.retry')}
+      </Button>
+    )
+  }
+  return (
+    <Button
+      size="sm"
+      variant="default"
+      className="h-8 px-2 text-xs"
+      onClick={onClick}
+      disabled={state === 'working'}
+    >
+      {state === 'working' ? (
+        <Loader2Icon className="size-3.5 animate-spin" aria-hidden="true" />
+      ) : (
+        <SparklesIcon className="size-3.5" aria-hidden="true" />
+      )}
+      {state === 'working' ? t('board.source.generating') : idleLabel}
+    </Button>
+  )
+}
+
+/** RAG generation on the cleaning tab: only marks success / failure. */
+function RagAction({
+  state,
+  label,
+  onClick
+}: {
+  state: GenState
+  label: string
+  onClick: () => void
+}) {
+  const { t } = useTranslation()
+  if (state === 'done') {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400">
+        <CheckCircle2Icon className="size-3.5" aria-hidden="true" />
+        {t('board.source.ragGenerated')}
+      </span>
+    )
+  }
+  if (state === 'failed') {
+    return (
+      <Button size="sm" variant="ghost" className="h-8 px-2 text-xs" onClick={onClick}>
+        <XCircleIcon className="size-3.5 text-destructive" aria-hidden="true" />
+        {t('board.source.ragFailed')}
+      </Button>
+    )
+  }
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      className="h-8 px-2 text-xs"
+      onClick={onClick}
+      disabled={state === 'working'}
+      title={label}
+    >
+      {state === 'working' ? (
+        <Loader2Icon className="size-3.5 animate-spin" aria-hidden="true" />
+      ) : (
+        <SparklesIcon className="size-3.5" aria-hidden="true" />
+      )}
+      {state === 'working' ? t('board.source.generating') : label}
+    </Button>
   )
 }

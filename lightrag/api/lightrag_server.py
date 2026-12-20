@@ -87,7 +87,6 @@ from lightrag.api.ui_customization import (
     resolve_ui_customization_snapshot,
 )
 # law-case-workbench extension routes (kept when merging the workbench delivery)
-from lightrag.api.document_ext_routes import create_document_ext_routes
 from lightrag.api.graph_edit_routes import create_graph_edit_routes
 from lightrag.api.graph_assistant_routes import create_graph_assistant_routes
 
@@ -108,7 +107,6 @@ from lightrag.api.auth import auth_handler
 from lightrag.api.login_rate_limit import LoginRateLimiter
 from lightrag.api.case_registry import CaseRegistry
 from lightrag.api.case_routes import create_case_routes
-from lightrag.api.document_ext_routes import create_document_ext_routes
 from lightrag.api.member_routes import MemberStore, create_member_routes
 from lightrag.api.config_routes import create_config_routes
 from lightrag.api.workspace_registry import (
@@ -118,6 +116,7 @@ from lightrag.api.workspace_registry import (
     validate_workspace_name,
     workspace_rejection,
 )
+from lightrag.utils import workspace_storage_dirname
 
 # use the .env that is inside the current folder
 # allows to use different .env file for each lightrag instance
@@ -2848,6 +2847,19 @@ def create_app(args):
                 create_role_llm_model_kwargs(role, meta),
             )
         )
+
+        # The document-extension routes (markdown read/edit, OKF generate,
+        # RAG generate, graph build) resolve an artifact's input path from
+        # ``rag.input_dir``. LightRAG itself has no such attribute and every
+        # workspace instance is built here — without it these routes fell
+        # back to an empty path, wrote OKF artifacts into a stray ``.okf/.okf``
+        # under the process CWD, and the graph build silently saw zero
+        # artifacts. Expose the SAME workspace-isolated input dir the
+        # DocumentManager uses (base_input_dir / workspace_storage_dirname),
+        # so all extension routes agree on one location per case.
+        rag.input_dir = str(
+            Path(args.input_dir) / workspace_storage_dirname(workspace)
+        )
         return rag
 
     def create_doc_manager(workspace: str) -> DocumentManager:
@@ -2917,8 +2929,10 @@ def create_app(args):
     )
 
     # law-case-workbench extension routes (the /cases, /users, /ontology and
-    # /config families above already use the app.state-backed factories)
-    app.include_router(create_document_ext_routes(rag, api_key))
+    # /config families above already use the app.state-backed factories).
+    # The document extension router is mounted ONCE above; mounting it twice
+    # registers every /documents/{id}/* handler twice and shadows the richer
+    # document-router endpoint with the second copy.
     app.include_router(create_graph_edit_routes(rag, api_key))
     app.include_router(create_graph_assistant_routes(rag, api_key))
 

@@ -62,10 +62,16 @@ describe('evidence stage lists', () => {
     expect(EVIDENCE_STAGES).toEqual(['raw', 'cleaning', 'okf'])
   })
 
-  test('raw lists everything, cleaning and OKF narrow it down', () => {
+  test('raw lists everything; cleaning and OKF list generation candidates', () => {
     expect(evidenceFilesForStage(docs, 'raw').map((d) => d.id)).toEqual(['pending', 'converted', 'okf'])
     expect(evidenceFilesForStage(docs, 'cleaning').map((d) => d.id)).toEqual(['converted', 'okf'])
-    expect(evidenceFilesForStage(docs, 'okf').map((d) => d.id)).toEqual(['okf'])
+    // The OKF tab lists every cleaned candidate, not just the already-generated
+    // ones — otherwise a document with no OKF yet is invisible and the tab
+    // looks permanently stuck in "处理中" with no generate action to click.
+    expect(evidenceFilesForStage(docs, 'okf').map((d) => d.id)).toEqual(['converted', 'okf'])
+    // isOkfReady still distinguishes the two so the UI shows generate vs view.
+    expect(isOkfReady(docs[1])).toBe(false)
+    expect(isOkfReady(docs[2])).toBe(true)
   })
 
   test('tab counts agree with the lists', () => {

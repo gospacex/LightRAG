@@ -892,8 +892,9 @@ export type OntologyClassNode = {
 
 export type OntologyClassesResponse = {
   class_tree: OntologyClassNode[]
-  /** 'extracted' once an AI extraction has completed, else 'aggregated'. */
-  source: 'extracted' | 'aggregated'
+  /** 'okf' when induced from OKF artifacts, 'extracted' after an AI
+   *  extraction, else 'aggregated' from raw graph labels. */
+  source: 'okf' | 'extracted' | 'aggregated'
   entities_with_class?: number | null
   total_entities?: number
 }
@@ -1127,6 +1128,39 @@ export type OkfSummary = {
   confidence: number
 }
 
+/** Result of the native GET /ontology/okf derivation (concepts / alignments / coverage). */
+export type OntologyOkfResponse = {
+  source: 'okf'
+  generated_at: number
+  concepts: {
+    class_tree: OntologyClassNode[]
+    atomic_concepts: string[]
+    entities_with_class: number
+  }
+  alignments: OntologyAlignmentsResponse
+  coverage: {
+    documents: { doc_id: string; file_path: string; entity_count: number }[]
+    documents_okf_ready: number
+    total_documents: number
+    entities_okf: number
+    relations_okf: number
+    ratio: number
+  }
+}
+
+/** Result of a chat-driven graph edit (merge / delete / edit / add / query). */
+export type GraphAssistantResponse = {
+  operation: string
+  status: string
+  endpoint?: string
+  entity_name?: string
+  kept?: string
+  merged_attributes?: number
+  edge_count?: number
+  message?: string
+  parsed?: Record<string, unknown>
+}
+
 export const getDocumentStats = async (): Promise<DocumentStats> => {
   const response = await axiosInstance.get('/documents/stats')
   return response.data
@@ -1136,6 +1170,19 @@ export const getOkfSummary = async (docId: string): Promise<OkfSummary> => {
   const response = await axiosInstance.get(`/documents/${encodeURIComponent(docId)}/okf_summary`)
   return response.data
 }
+
+/** Run a natural-language graph edit through the assistant router. */
+export const graphAssistant = async (instruction: string): Promise<GraphAssistantResponse> => {
+  const response = await axiosInstance.post('/graph/assistant', { instruction })
+  return response.data
+}
+
+/** Derive the ontology (concepts / alignments / coverage) from OKF products — native GET /ontology/okf. */
+export const deriveOntologyFromOkf = async (): Promise<OntologyOkfResponse> => {
+  const response = await axiosInstance.get('/ontology/okf')
+  return response.data
+}
+
 
 // API methods
 export const queryGraphs = async (

@@ -100,23 +100,63 @@ class MarkdownUpdateRequest(BaseModel):
 # ── Depends: workspace entry resolver ───────────────────────────────────
 
 
-async def get_workspace_entry(request: Request):
-    """FastAPI dependency: resolve the per-request workspace entry.
+def _server_default_workspace(request: Request, rag) -> str:
+    """The workspace a request WITHOUT a header targets.
 
-    Reads the LIGHTRAG-WORKSPACE header, validates it, and returns the
-    workspace's LightRAG entry from the registry. Auto-creates on first
-    use (per the workspace registry contract for data endpoints).
+    ``app.state.default_workspace`` (server args) wins, then the factory rag's
+    own workspace, then the registry's adopted default entry. The old literal
+    ``"default"`` fallback was wrong: a server launched with an empty
+    ``WORKSPACE`` has its data in the empty-namespace entry, so every
+    extension route silently read an unused ``"default"`` workspace — the
+    stats/markdown/OKF views showed nothing while /documents/paginated (which
+    resolves through the factory rag) showed the real documents.
     """
-    from lightrag.api.workspace_registry import resolve_workspace
+    explicit = getattr(request.app.state, "default_workspace", None)
+    if explicit is not None:
+        return explicit
+    rag_workspace = getattr(rag, "workspace", None)
+    if rag_workspace is not None:
+        return rag_workspace
+    registry = getattr(request.app.state, "registry", None)
+    if registry is not None:
+        names = registry.list_workspaces()
+        if names:
+            return names[0]
+    return ""
 
-    default = getattr(request.app.state, "default_workspace", "default")
-    header = request.headers.get("LIGHTRAG-WORKSPACE")
-    workspace = resolve_workspace(header, default)
 
-    ws_registry = getattr(request.app.state, "registry", None)
-    if ws_registry is None:
-        raise HTTPException(status_code=503, detail="Workspace registry not available")
-    return await ws_registry.get_or_create(workspace)
+def make_workspace_entry_dependency(rag):
+    """Build the per-request workspace dependency bound to the factory rag.
+
+    Returned from the router factory so the "no header" default is the
+    factory rag's own workspace (the server's ``args.workspace``), not a
+    literal name. Kept as a factory-level function because FastAPI resolves
+    ``Depends(get_workspace_entry)`` by object identity.
+    """
+
+    async def get_workspace_entry(request: Request):
+        from lightrag.api.workspace_registry import (
+            InvalidWorkspaceError,
+            WORKSPACE_HEADER,
+            resolve_workspace,
+            workspace_rejection,
+        )
+
+        default = _server_default_workspace(request, rag)
+        try:
+            workspace = resolve_workspace(request.headers.get(WORKSPACE_HEADER), default)
+        except InvalidWorkspaceError as exc:
+            raise workspace_rejection(exc) from exc
+
+        ws_registry = getattr(request.app.state, "registry", None)
+        if ws_registry is None:
+            raise HTTPException(status_code=503, detail="Workspace registry not available")
+        try:
+            return await ws_registry.get_or_create(workspace)
+        except ValueError as exc:
+            raise workspace_rejection(exc) from exc
+
+    return get_workspace_entry
 
 
 # ── Helpers ─────────────────────────────────────────────────────────────
@@ -301,6 +341,7 @@ def create_document_ext_routes(rag, api_key: Optional[str] = None):
     from lightrag.base import DocStatus
 
     combined_auth = get_combined_auth_dependency(api_key)
+    get_workspace_entry = make_workspace_entry_dependency(rag)
 
     # ── GET /documents/stats ───────────────────────────────────────────
 

@@ -41,13 +41,20 @@ export const isCleaningReady = (doc: DocStatusResponse): boolean =>
 /** Mirrors /documents/stats' okf_ready predicate. */
 export const isOkfReady = (doc: DocStatusResponse): boolean => (doc.chunks_count ?? 0) > 0
 
-/** The stage's evidence-file list, derived from one page of status rows. */
+/** The stage's evidence-file list, derived from one page of status rows.
+ *
+ * The OKF tab lists every *candidate* that has a cleaned Markdown body (the
+ * same predicate as the 清洗 tab), not only the ones already generated. A
+ * document with ``chunks_count === 0`` still shows here with a "生成 OKF"
+ * action — filtering it out used to leave the tab apparently stuck in
+ * "处理中" with no document to act on.
+ */
 export const evidenceFilesForStage = (
   docs: DocStatusResponse[],
   stage: EvidenceStage
 ): DocStatusResponse[] => {
   if (stage === 'cleaning') return docs.filter(isCleaningReady)
-  if (stage === 'okf') return docs.filter(isOkfReady)
+  if (stage === 'okf') return docs.filter(isCleaningReady)
   return docs
 }
 
