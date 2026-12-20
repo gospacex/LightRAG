@@ -705,10 +705,9 @@
       "entityDescription": "描述（可選）",
       "buildFromOkf": {
         "title": "从 OKF 生成图谱",
-        "description": "从本案 OKF 产物（或清洗后的 Markdown）用 LightRAG 原生接口生成实体与关系，无需 LLM。"
+        "description": "復用 LightRAG 原生文件介面（/documents/reprocess_failed 或 /documents/scan）重跑抽取，從本案 OKF 產物或清洗後的 Markdown 產生實體與關係；需先設定 LLM。"
       },
       "buildSource": "数据来源",
-      "buildResult": "已建实体 {{entities}}、关系 {{relations}}，跳过 {{skipped}}",
       "building": "生成中…",
       "assistant": {
         "title": "对话调整图谱",

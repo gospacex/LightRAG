@@ -705,10 +705,9 @@
       "entityDescription": "Beschreibung (optional)",
       "buildFromOkf": {
         "title": "Build graph from OKF",
-        "description": "Build entities and relations from this case's OKF artifacts (or cleaned Markdown) via native LightRAG primitives, no LLM needed."
+        "description": "Reuse LightRAG's native document endpoints (/documents/reprocess_failed or /documents/scan) to rerun extraction from this case's OKF artifacts or cleaned Markdown; a configured LLM is required."
       },
       "buildSource": "Source",
-      "buildResult": "Created {{entities}} entities, {{relations}} relations, skipped {{skipped}}",
       "building": "Building…",
       "assistant": {
         "title": "Chat to edit graph",

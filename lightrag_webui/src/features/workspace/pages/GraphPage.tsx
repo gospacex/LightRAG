@@ -478,9 +478,11 @@ const EntityCreateDialog = ({
 }
 
 /**
- * POST /graph/build: build the case graph from its OKF artifacts (or the
- * cleaned Markdown fallback) using the native LightRAG primitives. No LLM:
- * the build is deterministic and cannot stall behind extraction.
+ * Build the case graph from its OKF artifacts (or the cleaned Markdown
+ * fallback) by reusing the native document endpoints already listed in the
+ * 9621 docs: POST /documents/reprocess_failed and POST /documents/scan.
+ * Both drive the original extraction pipeline (which needs a configured LLM)
+ * and write entities/relations into the case's graph — no bespoke endpoint.
  */
 const GraphBuildDialog = ({
   open,
