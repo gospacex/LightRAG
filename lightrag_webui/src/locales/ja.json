@@ -702,7 +702,30 @@
       "entityName": "エンティティ名",
       "entityType": "タイプ（任意）",
       "entityTypePlaceholder": "例: PERSON, ORGANIZATION",
-      "entityDescription": "説明（任意）"
+      "entityDescription": "説明（任意）",
+      "buildFromOkf": {
+        "title": "Build graph from OKF",
+        "description": "Build entities and relations from this case's OKF artifacts (or cleaned Markdown) via native LightRAG primitives, no LLM needed."
+      },
+      "buildSource": "Source",
+      "buildResult": "Created {{entities}} entities, {{relations}} relations, skipped {{skipped}}",
+      "building": "Building…",
+      "assistant": {
+        "title": "Chat to edit graph",
+        "description": "Issue graph-edit instructions in natural language; the assistant calls LightRAG primitives to merge, delete, edit or add nodes and query subgraphs.",
+        "placeholder": "e.g. delete entity \"Zhang San\" / merge \"A\" into \"B\" / add entity \"C\"",
+        "hint": "Supports: merge, delete, edit, add, subgraph query. Operations run through native primitives and take effect immediately.",
+        "required": "Please enter an instruction",
+        "result": "Executed {{operation}}: {{status}}",
+        "applied": "Graph edit applied",
+        "apply": "Apply",
+        "applying": "Applying…"
+      },
+      "buildMode": {
+        "reprocess": "Reprocess pending/failed docs (extract & build graph)",
+        "scan": "Scan new documents to index & build graph"
+      },
+      "buildTriggered": "Native pipeline triggered to build the graph"
     },
     "ontology": {
       "searchPlaceholder": "Filter entity types",
@@ -748,7 +771,10 @@
       "okfEntities": "属性付きエンティティ",
       "okfEntitiesWithClass": "{{count}} 件がクラス付き",
       "okfRelations": " · 関係 {{count}} 件",
-      "okfRatio": " · OKF カバー {{percent}}%"
+      "okfRatio": " · OKF カバー {{percent}}%",
+      "fromOkf": "Generate from OKF",
+      "generating": "Generating…",
+      "sourceOkf": "OKF-derived"
     },
     "settings": {
       "tabs": {
@@ -905,7 +931,20 @@
       "versionLabel": "v{{version}}",
       "versionsTitle": "バージョン履歴",
       "versionsLoadFailed": "バージョン履歴を利用できません",
-      "versionsEmpty": "保存されたバージョンはまだありません"
+      "versionsEmpty": "保存されたバージョンはまだありません",
+      "generateOkf": "Generate OKF",
+      "generateRag": "Generate RAG",
+      "generating": "Generating…",
+      "okfGenerated": "OKF generated",
+      "ragGenerated": "RAG generated",
+      "ragFailed": "RAG failed (retry)",
+      "ragTag": {
+        "ready": "RAG ready",
+        "working": "RAG indexing",
+        "failed": "RAG failed",
+        "pending": "RAG not indexed"
+      },
+      "retry": "Retry"
     },
     "analysis": {
       "selectCase": "Select the current case on the left first.",

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   BoxesIcon,
@@ -26,26 +26,19 @@ import {
   type OntologyOkfResponse
 } from '@/api/lightrag'
 
-// The interactive graph is the admin entry's viewer, loaded on demand so the
-// workspace entry's first load stays free of sigma/graphology/mermaid (the
-// same lazy source the graph page reuses — W2's single component source).
-const GraphViewer = lazy(() => import('@/features/GraphViewer'))
-
 /**
  * 本体管理 (W3 + law-case-workbench): the case's knowledge-graph ontology —
  * the class tree (/ontology/classes), manual concept alignments
- * (/ontology/alignments), the AI extraction task (/ontology/extract) and
- * atomic concepts (/ontology/concepts), plus the same read-only graph viewer
- * the graph page renders (W2's single component source).
+ * (/ontology/alignments), the OKF-driven ontology derivation
+ * (native GET /ontology/okf) and atomic concepts (/ontology/concepts).
  *
- * Extraction is an independent async LLM task: POST returns a pending task_id,
- * then the class tree is polled until its source flips to 'extracted'. A
- * failed task leaves the previous tree intact (the backend stores nothing on
- * failure), so retrying is always safe; force=true bypasses the 409 while a
- * task is still running.
+ * The ontology is derived from the case's OKF products by the native
+ * GET /ontology/okf (synchronous, LLM-free); the derivation result is shown
+ * in its own panel — concepts, alignments and coverage in one build. The
+ * interactive graph lives in its own 图谱 module; this page stays a
+ * text/tree view of the ontology.
  */
 export default function OntologyPage() {
-  const { t } = useTranslation()
   const [extractRequested, setExtractRequested] = useState(false)
   const [okfResult, setOkfResult] = useState<OntologyOkfResponse | null>(null)
 
@@ -58,120 +51,19 @@ export default function OntologyPage() {
       {okfResult ? (
         <OkfResultPanel
           result={okfResult}
-          onRefresh={() =>
-            void deriveOntologyFromOkf().then((next) => setOkfResult(next))
-          }
+          onRefresh={() => void deriveOntologyFromOkf().then((next) => setOkfResult(next))}
         />
       ) : null}
       <ClassTreePanel extractRequested={extractRequested} />
       <AlignmentsPanel />
       <ConceptsPanel />
-      <div className="flex min-h-[320px] flex-col gap-2 rounded-xl border border-border bg-card p-3">
-        <div className="flex items-center gap-2">
-          <BoxesIcon className="size-4 shrink-0 text-primary" aria-hidden="true" />
-          <p className="text-xs text-muted-foreground">{t('board.ontology.graphTitle')}</p>
-        </div>
-        <div className="min-h-0 grow overflow-hidden">
-          <Suspense
-            fallback={
-              <div className="flex h-full items-center justify-center">
-                <Loader2Icon className="size-6 animate-spin text-muted-foreground" aria-hidden="true" />
-              </div>
-            }
-          >
-            <GraphViewer />
-          </Suspense>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/** Extract button, OKF derivation + export download. */
-function OntologyToolbar({
-  onExtractRequested,
-  onOkfGenerated
-}: {
-  onExtractRequested: () => void
-  onOkfGenerated: (result: OntologyOkfResponse) => void
-}) {
-  const { t } = useTranslation()
-  const [extracting, setExtracting] = useState(false)
-  const [deriving, setDeriving] = useState(false)
-
-  const runExtract = useCallback(async (): Promise<void> => {
-    setExtracting(true)
-    try {
-      await triggerOntologyExtraction()
-      // Extraction is async: the store flips on completion, and
-      // ClassTreePanel polls until then. Surface errors there.
-      onExtractRequested()
-    } catch (error) {
-      console.error('Failed to trigger ontology extraction:', error)
-    } finally {
-      setExtracting(false)
-    }
-  }, [onExtractRequested])
-
-  const runOkfDerivation = useCallback(async (): Promise<void> => {
-    setDeriving(true)
-    try {
-      // OKF products already exist: one synchronous call returns the whole
-      // build — concepts, alignments and coverage together.
-      onOkfGenerated(await deriveOntologyFromOkf())
-    } catch (error) {
-      console.error('Failed to derive the ontology from OKF products:', error)
-    } finally {
-      setDeriving(false)
-    }
-  }, [onOkfGenerated])
-
-  const runExport = useCallback(async (): Promise<void> => {
-    try {
-      const blob = await exportOntology()
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = 'ontology.json'
-      anchor.click()
-      URL.revokeObjectURL(url)
-    } catch (error) {
-      console.error('Failed to export the ontology:', error)
-    }
-  }, [])
-
-  return (
-    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">
-      <Button size="sm" onClick={() => void runExtract()} disabled={extracting}>
-        {extracting ? (
-          <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
-        ) : (
-          <SparklesIcon className="size-4" aria-hidden="true" />
-        )}
-        {extracting
-          ? t('board.ontology.extracting')
-          : t('board.ontology.extract')}
-      </Button>
-      <Button size="sm" variant="outline" onClick={() => void runOkfDerivation()} disabled={deriving}>
-        {deriving ? (
-          <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
-        ) : (
-          <BoxesIcon className="size-4" aria-hidden="true" />
-        )}
-        {deriving ? t('board.ontology.okfDeriving') : t('board.ontology.deriveFromOkf')}
-      </Button>
-      <Button size="sm" variant="outline" onClick={() => void runExport()}>
-        <DownloadIcon className="size-4" aria-hidden="true" />
-        {t('board.ontology.export')}
-      </Button>
-      <p className="ml-auto text-xs text-muted-foreground">{t('board.ontology.readOnly')}</p>
     </div>
   )
 }
 
 /**
- * OKF derivation results: the three faces one build yields — concept /
- * alignment / coverage counts, plus the per-document OKF-ready share.
+ * OKF derivation results: concepts / alignments / coverage, plus the
+ * per-document OKF-ready share. Reuses the native /ontology/okf response.
  */
 function OkfResultPanel({
   result,
@@ -214,6 +106,91 @@ function ResultRow({ label, value }: { label: string; value: string | number }) 
     <div className="flex flex-col">
       <dt className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</dt>
       <dd className="font-mono text-sm">{value}</dd>
+    </div>
+  )
+}
+
+/** From-OKF generation (primary), AI extraction (fallback) + export download. */
+function OntologyToolbar({
+  onExtractRequested,
+  onOkfGenerated
+}: {
+  onExtractRequested: () => void
+  onOkfGenerated: (result: OntologyOkfResponse) => void
+}) {
+  const { t } = useTranslation()
+  const [extracting, setExtracting] = useState(false)
+  const [fromOkf, setFromOkf] = useState(false)
+
+  // Primary path: derive the ontology from the case's OKF products via the
+  // native GET /ontology/okf (one synchronous, LLM-free call). The derivation
+  // is read-only — its result is rendered directly, no store write to poll.
+  const runFromOkf = useCallback(async (): Promise<void> => {
+    setFromOkf(true)
+    try {
+      onOkfGenerated(await deriveOntologyFromOkf())
+    } catch (error) {
+      console.error('Failed to derive ontology from OKF:', error)
+    } finally {
+      setFromOkf(false)
+    }
+  }, [onOkfGenerated])
+
+  const runExtract = useCallback(async (): Promise<void> => {
+    setExtracting(true)
+    try {
+      await triggerOntologyExtraction()
+      // Extraction is async: the store flips on completion, and
+      // ClassTreePanel polls until then. Surface errors there.
+      onExtractRequested()
+    } catch (error) {
+      console.error('Failed to trigger ontology extraction:', error)
+    } finally {
+      setExtracting(false)
+    }
+  }, [onExtractRequested])
+
+  const runExport = useCallback(async (): Promise<void> => {
+    try {
+      const blob = await exportOntology()
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = 'ontology.json'
+      anchor.click()
+      URL.revokeObjectURL(url)
+    } catch (error) {
+      console.error('Failed to export the ontology:', error)
+    }
+  }, [])
+
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">
+      <Button size="sm" onClick={() => void runFromOkf()} disabled={fromOkf || extracting}>
+        {fromOkf ? (
+          <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
+        ) : (
+          <SparklesIcon className="size-4" aria-hidden="true" />
+        )}
+        {fromOkf
+          ? t('board.ontology.generating')
+          : t('board.ontology.fromOkf')}
+      </Button>
+      <Button size="sm" variant="outline" onClick={() => void runExtract()} disabled={extracting || fromOkf}>
+        {extracting ? (
+          <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
+        ) : (
+          <Wand2Icon className="size-4" aria-hidden="true" />
+        )}
+        {extracting
+          ? t('board.ontology.extracting')
+          : t('board.ontology.extract')}
+      </Button>
+      <Button size="sm" variant="outline" onClick={() => void runExport()}>
+        <DownloadIcon className="size-4" aria-hidden="true" />
+        {t('board.ontology.export')}
+      </Button>
+      <p className="ml-auto text-xs text-muted-foreground">{t('board.ontology.readOnly')}</p>
     </div>
   )
 }
@@ -292,7 +269,11 @@ function ClassTreePanel({ extractRequested }: { extractRequested: boolean }) {
   }
 
   const sourceLabel =
-    meta?.source === 'extracted' ? t('board.ontology.sourceExtracted') : t('board.ontology.sourceAggregated')
+    meta?.source === 'okf'
+      ? t('board.ontology.sourceOkf')
+      : meta?.source === 'extracted'
+        ? t('board.ontology.sourceExtracted')
+        : t('board.ontology.sourceAggregated')
 
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">

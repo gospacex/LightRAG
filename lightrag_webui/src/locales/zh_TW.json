@@ -702,7 +702,30 @@
       "entityName": "實體名稱",
       "entityType": "類型（可選）",
       "entityTypePlaceholder": "如 PERSON, ORGANIZATION, LOCATION",
-      "entityDescription": "描述（可選）"
+      "entityDescription": "描述（可選）",
+      "buildFromOkf": {
+        "title": "从 OKF 生成图谱",
+        "description": "从本案 OKF 产物（或清洗后的 Markdown）用 LightRAG 原生接口生成实体与关系，无需 LLM。"
+      },
+      "buildSource": "数据来源",
+      "buildResult": "已建实体 {{entities}}、关系 {{relations}}，跳过 {{skipped}}",
+      "building": "生成中…",
+      "assistant": {
+        "title": "对话调整图谱",
+        "description": "用自然语言下达图谱调整指令，自动调用 LightRAG 接口执行节点合并、删除、编辑、新增与子图查询。",
+        "placeholder": "例如：删除实体「张三」 / 合并「李四」到「李西」 / 添加实体「王五」",
+        "hint": "支持：合并、删除、编辑、新增、查询子图。操作通过原生接口执行并即时生效。",
+        "required": "请输入调整指令",
+        "result": "已执行 {{operation}}：{{status}}",
+        "applied": "图谱调整已应用",
+        "apply": "执行",
+        "applying": "执行中…"
+      },
+      "buildMode": {
+        "reprocess": "重跑待处理/失败文档（抽取建图）",
+        "scan": "扫描新文档入库建图"
+      },
+      "buildTriggered": "已触发原生 pipeline 建图"
     },
     "ontology": {
       "searchPlaceholder": "Filter entity types",
@@ -748,7 +771,10 @@
       "okfEntities": "已歸因實體",
       "okfEntitiesWithClass": "{{count}} 個帶類別",
       "okfRelations": " · {{count}} 條關係",
-      "okfRatio": " · {{percent}}% 文件就緒"
+      "okfRatio": " · {{percent}}% 文件就緒",
+      "fromOkf": "从 OKF 生成",
+      "generating": "生成中…",
+      "sourceOkf": "OKF 归纳"
     },
     "settings": {
       "tabs": {
@@ -905,7 +931,20 @@
       "versionLabel": "v{{version}}",
       "versionsTitle": "版本歷史",
       "versionsLoadFailed": "版本歷史不可用",
-      "versionsEmpty": "尚無已儲存的版本"
+      "versionsEmpty": "尚無已儲存的版本",
+      "generateOkf": "生成 OKF",
+      "generateRag": "生成 RAG",
+      "generating": "生成中…",
+      "okfGenerated": "OKF 已生成",
+      "ragGenerated": "RAG 生成成功",
+      "ragFailed": "RAG 生成失败（点击重试）",
+      "ragTag": {
+        "ready": "RAG 已完成",
+        "working": "RAG 產生中",
+        "failed": "RAG 產生失敗",
+        "pending": "RAG 未完成"
+      },
+      "retry": "重试"
     },
     "analysis": {
       "selectCase": "Select the current case on the left first.",

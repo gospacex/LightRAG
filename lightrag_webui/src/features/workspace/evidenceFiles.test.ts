@@ -7,8 +7,10 @@ import {
   evidenceStageCounts,
   isCleaningReady,
   isOkfReady,
+  isRagReady,
   markdownFilename,
-  okfFilename
+  okfFilename,
+  ragTagState
 } from './evidenceFiles'
 
 const doc = (id: string, patch: Partial<DocStatusResponse> = {}): DocStatusResponse => ({
@@ -51,6 +53,30 @@ describe('evidence stage predicates (same as /documents/stats)', () => {
   })
 })
 
+describe('RAG tag states', () => {
+  test('indexed chunks mean RAG is done even while status lags', () => {
+    expect(isRagReady(doc('a', { status: 'processing', chunks_count: 4 }))).toBe(true)
+    expect(ragTagState(doc('a', { status: 'processing', chunks_count: 4 }))).toBe('ready')
+    expect(isRagReady(doc('b', { status: 'processed', chunks_count: 0 }))).toBe(false)
+    expect(ragTagState(doc('b', { status: 'processed', chunks_count: 0 }))).toBe('pending')
+  })
+
+  test('pipeline phases show working; failed and pending are distinct', () => {
+    expect(ragTagState(doc('a', { status: 'processing' }))).toBe('working')
+    expect(ragTagState(doc('b', { status: 'parsing' }))).toBe('working')
+    expect(ragTagState(doc('c', { status: 'failed' }))).toBe('failed')
+    expect(ragTagState(doc('d', { status: 'pending' }))).toBe('pending')
+  })
+
+  test('local trigger result wins until the status feed catches up', () => {
+    const pendingDoc = doc('a', { status: 'pending' })
+    expect(ragTagState(pendingDoc, 'working')).toBe('working')
+    expect(ragTagState(pendingDoc, 'done')).toBe('ready')
+    expect(ragTagState(pendingDoc, 'failed')).toBe('failed')
+    expect(ragTagState(pendingDoc, 'idle')).toBe('pending')
+  })
+})
+
 describe('evidence stage lists', () => {
   const docs = [
     doc('pending'),
@@ -62,10 +88,16 @@ describe('evidence stage lists', () => {
     expect(EVIDENCE_STAGES).toEqual(['raw', 'cleaning', 'okf'])
   })
 
-  test('raw lists everything, cleaning and OKF narrow it down', () => {
+  test('raw lists everything; cleaning and OKF list generation candidates', () => {
     expect(evidenceFilesForStage(docs, 'raw').map((d) => d.id)).toEqual(['pending', 'converted', 'okf'])
     expect(evidenceFilesForStage(docs, 'cleaning').map((d) => d.id)).toEqual(['converted', 'okf'])
-    expect(evidenceFilesForStage(docs, 'okf').map((d) => d.id)).toEqual(['okf'])
+    // The OKF tab lists every cleaned candidate, not just the already-generated
+    // ones — otherwise a document with no OKF yet is invisible and the tab
+    // looks permanently stuck in "处理中" with no generate action to click.
+    expect(evidenceFilesForStage(docs, 'okf').map((d) => d.id)).toEqual(['converted', 'okf'])
+    // isOkfReady still distinguishes the two so the UI shows generate vs view.
+    expect(isOkfReady(docs[1])).toBe(false)
+    expect(isOkfReady(docs[2])).toBe(true)
   })
 
   test('tab counts agree with the lists', () => {

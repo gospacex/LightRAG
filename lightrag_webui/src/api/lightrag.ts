@@ -966,8 +966,9 @@ export type OntologyClassNode = {
 
 export type OntologyClassesResponse = {
   class_tree: OntologyClassNode[]
-  /** 'extracted' once an AI extraction has completed, else 'aggregated'. */
-  source: 'extracted' | 'aggregated'
+  /** 'okf' when induced from OKF artifacts, 'extracted' after an AI
+   *  extraction, else 'aggregated' from raw graph labels. */
+  source: 'okf' | 'extracted' | 'aggregated'
   entities_with_class?: number | null
   total_entities?: number
 }
@@ -1227,6 +1228,19 @@ export type OkfSummary = {
   confidence: number
 }
 
+/** Result of a chat-driven graph edit (merge / delete / edit / add / query). */
+export type GraphAssistantResponse = {
+  operation: string
+  status: string
+  endpoint?: string
+  entity_name?: string
+  kept?: string
+  merged_attributes?: number
+  edge_count?: number
+  message?: string
+  parsed?: Record<string, unknown>
+}
+
 export const getDocumentStats = async (): Promise<DocumentStats> => {
   const response = await axiosInstance.get('/documents/stats')
   return response.data
@@ -1236,6 +1250,13 @@ export const getOkfSummary = async (docId: string): Promise<OkfSummary> => {
   const response = await axiosInstance.get(`/documents/${encodeURIComponent(docId)}/okf_summary`)
   return response.data
 }
+
+/** Run a natural-language graph edit through the assistant router. */
+export const graphAssistant = async (instruction: string): Promise<GraphAssistantResponse> => {
+  const response = await axiosInstance.post('/graph/assistant', { instruction })
+  return response.data
+}
+
 
 // API methods
 export const queryGraphs = async (

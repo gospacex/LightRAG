@@ -192,6 +192,31 @@ def _attribution_file_ref(props: dict) -> str:
     return ref if isinstance(ref, str) else ""
 
 
+async def _all_doc_rows(rag) -> dict[str, dict]:
+    """All doc-status rows as ``{doc_id: record}``, backend-agnostic.
+
+    ``get_all_docs`` is not implemented by every storage backend (notably
+    JsonDocStatusStorage), while ``get_docs_paginated`` is the portable
+    contract. Read every page through it so OKF derivation works on all
+    backends. Records are normalized to dicts for the ``_doc_field`` readers.
+    """
+    doc_status = rag.doc_status
+    rows: dict[str, dict] = {}
+    page = 1
+    while True:
+        result = await doc_status.get_docs_paginated(page=page, page_size=100)
+        page_rows = result[0] if isinstance(result, tuple) else result
+        total = result[1] if isinstance(result, tuple) and len(result) > 1 else len(page_rows)
+        for doc_id, record in page_rows:
+            rows[str(doc_id)] = (
+                record if isinstance(record, dict) else vars(record)
+            )
+        if len(page_rows) < 100 or len(rows) >= total:
+            break
+        page += 1
+    return rows
+
+
 async def _okf_doc_records(rag) -> list[tuple[str, dict]]:
     """The workspace's documents, as ``(doc_id, record)`` rows that carry
     graph attribution (an OKF product).
@@ -203,11 +228,9 @@ async def _okf_doc_records(rag) -> list[tuple[str, dict]]:
     """
     doc_status = rag.doc_status
     try:
-        docs = await doc_status.get_all_docs()
+        docs = await _all_doc_rows(rag)
     except Exception as exc:
         raise ValueError(f"cannot read document statuses: {exc}") from exc
-    if not isinstance(docs, dict):
-        return []
 
     okf: list[tuple[str, dict]] = []
     for doc_id, record in docs.items():
@@ -395,9 +418,8 @@ async def _run_okf_derivation(rag) -> dict:
 
     total_docs = 0
     try:
-        docs = await rag.doc_status.get_all_docs()
-        if isinstance(docs, dict):
-            total_docs = len(docs)
+        docs = await _all_doc_rows(rag)
+        total_docs = len(docs)
     except Exception as exc:
         logger.warning("Failed reading total document count during OKF derivation: %s", exc)
 

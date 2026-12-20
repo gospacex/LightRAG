@@ -41,13 +41,52 @@ export const isCleaningReady = (doc: DocStatusResponse): boolean =>
 /** Mirrors /documents/stats' okf_ready predicate. */
 export const isOkfReady = (doc: DocStatusResponse): boolean => (doc.chunks_count ?? 0) > 0
 
-/** The stage's evidence-file list, derived from one page of status rows. */
+/** True when the document's chunks are in the RAG index. The status feed's
+ *  chunks_count is the durable evidence of indexing; `status` is only the
+ *  pipeline phase and can lag behind (e.g. still `processing` after chunks
+ *  were written). */
+export const isRagReady = (doc: DocStatusResponse): boolean => (doc.chunks_count ?? 0) > 0
+
+/** The four states the per-file RAG tag can show. `working` covers any
+ *  pipeline phase that has not indexed chunks yet. */
+export type RagTagState = 'ready' | 'working' | 'failed' | 'pending'
+
+const PIPELINE_PHASES: ReadonlySet<string> = new Set([
+  'parsing',
+  'analyzing',
+  'processing',
+  'preprocessed'
+])
+
+/** Resolve the tag from the status feed, with the local one-shot trigger
+ *  result taking precedence while the feed catches up. */
+export const ragTagState = (
+  doc: DocStatusResponse,
+  local: 'idle' | 'working' | 'done' | 'failed' = 'idle'
+): RagTagState => {
+  if (local === 'working') return 'working'
+  if (local === 'done') return 'ready'
+  if (local === 'failed') return 'failed'
+  if (isRagReady(doc)) return 'ready'
+  if (doc.status === 'failed') return 'failed'
+  if (PIPELINE_PHASES.has(doc.status)) return 'working'
+  return 'pending'
+}
+
+/** The stage's evidence-file list, derived from one page of status rows.
+ *
+ * The OKF tab lists every *candidate* that has a cleaned Markdown body (the
+ * same predicate as the 清洗 tab), not only the ones already generated. A
+ * document with ``chunks_count === 0`` still shows here with a "生成 OKF"
+ * action — filtering it out used to leave the tab apparently stuck in
+ * "处理中" with no document to act on.
+ */
 export const evidenceFilesForStage = (
   docs: DocStatusResponse[],
   stage: EvidenceStage
 ): DocStatusResponse[] => {
   if (stage === 'cleaning') return docs.filter(isCleaningReady)
-  if (stage === 'okf') return docs.filter(isOkfReady)
+  if (stage === 'okf') return docs.filter(isCleaningReady)
   return docs
 }
 

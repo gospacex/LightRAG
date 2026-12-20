@@ -638,23 +638,21 @@ class TestExtRoutesServeDictRows:
         rag = SimpleNamespace(
             input_dir=str(tmp_path),
             doc_status=_DictRowDocStatus(rows),
-            get_graph=AsyncMock(
-                return_value={
-                    "nodes": [
-                        {
-                            "properties": {
-                                "file_path": "evidence/contract.pdf clause 1"
-                            }
-                        }
-                    ],
-                    "edges": [
-                        {
-                            "properties": {
-                                "file_path": "evidence/contract.pdf clause 2"
-                            }
-                        }
-                    ],
-                }
+            # The graph store's portable contract (get_all_nodes/get_all_edges).
+            # LightRAG has no get_graph() method, so a stub on that name would
+            # hide the production path that always failed to count attribution.
+            chunk_entity_relation_graph=SimpleNamespace(
+                get_all_nodes=AsyncMock(
+                    return_value=[
+                        {"properties": {"file_path": "evidence/contract.pdf clause 1"}},
+                        {"properties": {"file_path": "evidence/other.pdf"}},
+                    ]
+                ),
+                get_all_edges=AsyncMock(
+                    return_value=[
+                        {"properties": {"file_path": "evidence/contract.pdf clause 2"}}
+                    ]
+                ),
             ),
         )
         registry = WorkspaceRegistry(

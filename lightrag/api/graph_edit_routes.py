@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from lightrag.utils import logger
@@ -96,19 +96,46 @@ class GraphMergeRequest(BaseModel):
 
 def create_graph_edit_routes(rag: Any, api_key: Optional[str] = None) -> APIRouter:
     """Build a fresh router. Delegates durable writes to ``rag.amerge_entities``."""
-    router = APIRouter(tags=["graph-edit"])
     from lightrag.api.utils_api import get_combined_auth_dependency
+    from lightrag.api.workspace_registry import (
+        InvalidWorkspaceError,
+        WORKSPACE_HEADER,
+        resolve_workspace,
+        workspace_rejection,
+    )
 
+    router = APIRouter(tags=["graph-edit"])
     combined_auth = get_combined_auth_dependency(api_key)
 
+    async def resolve_edit_rag(fastapi_request: Request) -> Any:
+        try:
+            workspace = resolve_workspace(
+                fastapi_request.headers.get(WORKSPACE_HEADER),
+                getattr(rag, "workspace", "") or "",
+            )
+        except InvalidWorkspaceError as exc:
+            raise workspace_rejection(exc) from exc
+        registry = getattr(fastapi_request.app.state, "registry", None)
+        if registry is None:
+            return rag
+        try:
+            return (await registry.get_or_create(workspace)).rag
+        except ValueError as exc:
+            raise workspace_rejection(exc) from exc
+
     @router.post("/graph/edit/merge", dependencies=[Depends(combined_auth)])
-    async def graph_edit_merge(request: GraphMergeRequest):
+    async def graph_edit_merge(
+        request: GraphMergeRequest,
+        fastapi_request: Request,
+        workspace_rag: Any = Depends(resolve_edit_rag),
+    ):
+        target_rag = workspace_rag if workspace_rag is not None else rag
         if not request.entities_to_change:
             raise HTTPException(status_code=400, detail="entities_to_change must not be empty")
         if not request.entity_to_change_into.strip():
             raise HTTPException(status_code=400, detail="entity_to_change_into must not be empty")
         try:
-            result = await rag.amerge_entities(
+            result = await target_rag.amerge_entities(
                 source_entities=request.entities_to_change,
                 target_entity=request.entity_to_change_into,
             )

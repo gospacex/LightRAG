@@ -100,23 +100,63 @@ class MarkdownUpdateRequest(BaseModel):
 # ── Depends: workspace entry resolver ───────────────────────────────────
 
 
-async def get_workspace_entry(request: Request):
-    """FastAPI dependency: resolve the per-request workspace entry.
+def _server_default_workspace(request: Request, rag) -> str:
+    """The workspace a request WITHOUT a header targets.
 
-    Reads the LIGHTRAG-WORKSPACE header, validates it, and returns the
-    workspace's LightRAG entry from the registry. Auto-creates on first
-    use (per the workspace registry contract for data endpoints).
+    ``app.state.default_workspace`` (server args) wins, then the factory rag's
+    own workspace, then the registry's adopted default entry. The old literal
+    ``"default"`` fallback was wrong: a server launched with an empty
+    ``WORKSPACE`` has its data in the empty-namespace entry, so every
+    extension route silently read an unused ``"default"`` workspace — the
+    stats/markdown/OKF views showed nothing while /documents/paginated (which
+    resolves through the factory rag) showed the real documents.
     """
-    from lightrag.api.workspace_registry import resolve_workspace
+    explicit = getattr(request.app.state, "default_workspace", None)
+    if explicit is not None:
+        return explicit
+    rag_workspace = getattr(rag, "workspace", None)
+    if rag_workspace is not None:
+        return rag_workspace
+    registry = getattr(request.app.state, "registry", None)
+    if registry is not None:
+        names = registry.list_workspaces()
+        if names:
+            return names[0]
+    return ""
 
-    default = getattr(request.app.state, "default_workspace", "default")
-    header = request.headers.get("LIGHTRAG-WORKSPACE")
-    workspace = resolve_workspace(header, default)
 
-    ws_registry = getattr(request.app.state, "registry", None)
-    if ws_registry is None:
-        raise HTTPException(status_code=503, detail="Workspace registry not available")
-    return await ws_registry.get_or_create(workspace)
+def make_workspace_entry_dependency(rag):
+    """Build the per-request workspace dependency bound to the factory rag.
+
+    Returned from the router factory so the "no header" default is the
+    factory rag's own workspace (the server's ``args.workspace``), not a
+    literal name. Kept as a factory-level function because FastAPI resolves
+    ``Depends(get_workspace_entry)`` by object identity.
+    """
+
+    async def get_workspace_entry(request: Request):
+        from lightrag.api.workspace_registry import (
+            InvalidWorkspaceError,
+            WORKSPACE_HEADER,
+            resolve_workspace,
+            workspace_rejection,
+        )
+
+        default = _server_default_workspace(request, rag)
+        try:
+            workspace = resolve_workspace(request.headers.get(WORKSPACE_HEADER), default)
+        except InvalidWorkspaceError as exc:
+            raise workspace_rejection(exc) from exc
+
+        ws_registry = getattr(request.app.state, "registry", None)
+        if ws_registry is None:
+            raise HTTPException(status_code=503, detail="Workspace registry not available")
+        try:
+            return await ws_registry.get_or_create(workspace)
+        except ValueError as exc:
+            raise workspace_rejection(exc) from exc
+
+    return get_workspace_entry
 
 
 # ── Helpers ─────────────────────────────────────────────────────────────
@@ -301,6 +341,7 @@ def create_document_ext_routes(rag, api_key: Optional[str] = None):
     from lightrag.base import DocStatus
 
     combined_auth = get_combined_auth_dependency(api_key)
+    get_workspace_entry = make_workspace_entry_dependency(rag)
 
     # ── GET /documents/stats ───────────────────────────────────────────
 
@@ -390,22 +431,27 @@ def create_document_ext_routes(rag, api_key: Optional[str] = None):
         relation_count = 0
         if okf_ready:
             try:
-                graph = await target_rag.get_graph()
-                nodes = graph.get("nodes", []) if isinstance(graph, dict) else []
-                edges = graph.get("edges", []) if isinstance(graph, dict) else []
+                # The graph store's portable contract — LightRAG itself has no
+                # get_graph() method, so attribute OKF entities/relations via
+                # the same get_all_nodes/get_all_edges calls the native OKF
+                # derivation uses. Properties are flat on these rows (some
+                # backends nest them under "properties").
+                graph_store = target_rag.chunk_entity_relation_graph
+                nodes = await graph_store.get_all_nodes()
+                edges = await graph_store.get_all_edges()
 
                 doc_file_path = _doc_field(doc, "file_path", "")
-                for node in nodes:
-                    props = node.get("properties", {}) if isinstance(node, dict) else {}
-                    file_refs = props.get("file_path", props.get("source_file", ""))
-                    if isinstance(file_refs, str) and doc_file_path in file_refs:
-                        entity_count += 1
 
-                for edge in edges:
-                    props = edge.get("properties", {}) if isinstance(edge, dict) else {}
-                    file_refs = props.get("file_path", props.get("source_file", ""))
-                    if isinstance(file_refs, str) and doc_file_path in file_refs:
-                        relation_count += 1
+                def _attributed_to_this_doc(row: object) -> bool:
+                    if not isinstance(row, dict) or not doc_file_path:
+                        return False
+                    props = row.get("properties")
+                    props = props if isinstance(props, dict) else row
+                    ref = props.get("file_path") or props.get("source_file") or ""
+                    return isinstance(ref, str) and doc_file_path in ref
+
+                entity_count = sum(1 for node in nodes or [] if _attributed_to_this_doc(node))
+                relation_count = sum(1 for edge in edges or [] if _attributed_to_this_doc(edge))
             except Exception as e:
                 logger.warning("Failed to count OKF attribution for %s: %s", doc_id, e)
 
