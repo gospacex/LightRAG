@@ -859,6 +859,7 @@
       "timelineFailed": "事件链提取失败——",
       "timelineEmpty": "点击「提取事件链」生成本案时间线。",
       "caseLabel": "案件",
+      "caseScope": "问答与检索均限定本案证据",
       "provenance": "证据来源",
       "chunkTypes": "块类型",
       "prompt": "分析提示词",

@@ -859,6 +859,7 @@
       "timelineFailed": "이벤트 연쇄 추출 실패 — ",
       "timelineEmpty": "\"이벤트 연쇄 추출\"을 클릭하여 이 사건의 타임라인을 생성합니다.",
       "caseLabel": "사건",
+      "caseScope": "Q&A and retrieval are scoped to this case's evidence",
       "provenance": "증거 출처",
       "chunkTypes": "청크 유형",
       "prompt": "분석 프롬프트",

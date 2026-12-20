@@ -859,6 +859,7 @@
       "timelineFailed": "イベント連の抽出に失敗しました — ",
       "timelineEmpty": "「イベント連を抽出」をクリックしてこの案件のタイムラインを生成します。",
       "caseLabel": "案件",
+      "caseScope": "Q&A and retrieval are scoped to this case's evidence",
       "provenance": "証拠の出所",
       "chunkTypes": "ブロックタイプ",
       "prompt": "分析プロンプト",

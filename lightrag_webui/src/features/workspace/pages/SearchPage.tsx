@@ -1,8 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useParams } from 'react-router-dom'
 import { useIdentityEpochStore } from '@/lib/loginIdentity'
 import { useQuerySettingsStore } from '@/stores/querySettings'
+import { useWorkspaceStore } from '@/stores/workspace'
 import WorkspaceQueryView from '../WorkspaceQueryView'
+import {
+  analysisCaseSelection,
+  resolveAnalysisCase
+} from '../caseContext'
 import {
   buildFilterPatch,
   type SearchFilterState
@@ -14,17 +20,38 @@ import { PRESET_PROMPTS } from '../analysisPresets'
  * shell gets its module nav. A workspace-specific filter bar (source / doc /
  * element type / traceability) feeds the shared query session through the
  * querySettings store — the backend /query filter parameters already exist.
+ *
+ * Case scope (bug4): the page defaults to the CURRENT CASE. The ``:case``
+ * route param (deep links) is adopted as the workspace selection, so every
+ * question — typed or preset — is answered against that case's evidence
+ * with the request layer's LIGHTRAG-WORKSPACE header; without a param the
+ * page follows the board's selected case. The banner makes the scope
+ * explicit instead of implicit.
  */
 export default function SearchPage() {
   const { t } = useTranslation()
   const identityEpoch = useIdentityEpochStore((state) => state.epoch)
   const updateQuerySettings = useQuerySettingsStore.use.updateQuerySettings()
+  const currentWorkspace = useWorkspaceStore.use.workspace()
+  const setWorkspace = useWorkspaceStore.use.setWorkspace()
+  const { case: caseParam } = useParams<{ case: string }>()
   const [filters, setFilters] = useState<SearchFilterState>({
     source: 'all',
     docId: '',
     elementType: 'all',
     traceability: true
   })
+
+  // Adopt the deep link's case as the current case (bug4): switching the
+  // store selection is what injects the case workspace into every request
+  // the query session sends. setWorkspace no-ops when the selection already
+  // is the case, so the epoch-bump remount this effect survives cannot loop.
+  useEffect(() => {
+    const selection = analysisCaseSelection(caseParam, currentWorkspace)
+    if (selection) setWorkspace(selection)
+  }, [caseParam, currentWorkspace, setWorkspace])
+
+  const scope = resolveAnalysisCase(caseParam, currentWorkspace)
 
   const apply = (next: SearchFilterState) => {
     setFilters(next)
@@ -84,6 +111,22 @@ export default function SearchPage() {
           />
           {t('board.search.traceability')}
         </label>
+      </div>
+      {/* Case context (bug4): which case the Q&A below is scoped to — the
+          deep link's case, else the board's selected case; the note states
+          the scope instead of leaving it implicit. */}
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-3 py-2 text-xs">
+        <span className="shrink-0 text-muted-foreground">{t('board.analysis.caseLabel')}</span>
+        {scope ? (
+          <>
+            <span className="truncate font-medium text-foreground" title={scope}>
+              {scope}
+            </span>
+            <span className="ml-auto shrink-0 text-muted-foreground">{t('board.analysis.caseScope')}</span>
+          </>
+        ) : (
+          <span className="text-muted-foreground">{t('board.analysis.selectCase')}</span>
+        )}
       </div>
       <div className="min-h-0 grow">
         <WorkspaceQueryView key={identityEpoch} presets={PRESET_PROMPTS} />
