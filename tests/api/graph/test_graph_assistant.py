@@ -91,6 +91,18 @@ def test_nl_edit_and_query_are_parsed():
     assert assistant.run("查询子图 金融行业")["operation"] == "graph/subgraph/query"
 
 
+def test_instruction_punctuation_is_stripped_from_entity_names():
+    from lightrag.api.graph_assistant_routes import rule_parser
+
+    assert rule_parser("查询子图：沈")["entity_name"] == "沈"
+    assert rule_parser("添加实体「王五」")["entity_name"] == "王五"
+    assert rule_parser("删除实体: 张三")["entity_name"] == "张三"
+    assert rule_parser('编辑实体 "银行体系"')["entity_name"] == "银行体系"
+    merge = rule_parser("合并「A」和「B」")
+    assert merge["source_entities"] == ["A"]
+    assert merge["target_entity"] == "B"
+
+
 def test_ambiguous_instruction_errors():
     from lightrag.api.graph_assistant_routes import GraphAssistant, rule_parser
 

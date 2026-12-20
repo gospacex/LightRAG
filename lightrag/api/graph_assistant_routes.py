@@ -74,10 +74,25 @@ _QUERY_VERBS = ("查询子图", "查子图", "查", "query", "subgraph")
 _ADD_VERBS = ("添加", "新建", "新增", "add", "create")
 
 
+def _clean_name(value: str) -> str:
+    """Strip instruction-only punctuation so the name matches a real node.
+
+    Chat instructions commonly wrap names in Chinese quotes or prefix them
+    with a connective colon (e.g. ``查询子图：沈`` or ``添加实体「王五」``).
+    Passing those through verbatim creates/edits/queries a node whose name
+    includes the punctuation instead of the intended entity.
+    """
+    name = re.sub(r"^[：:、,，\s]+", "", (value or "").strip())
+    name = re.sub(r"^[「『\"'“‘(\[【]+", "", name)
+    name = re.sub(r"[」』\"'”’)\]】]+$", "", name)
+    return name.strip()
+
+
 def _split_entities(text: str) -> list[str]:
     """Split entity names on common Chinese/English separators."""
     parts = re.split(r"[和、,，/]| 和 | and ", text)
-    return [p.strip() for p in parts if p.strip()]
+    names = [_clean_name(p) for p in parts]
+    return [name for name in names if name]
 
 
 def rule_parser(instruction: str) -> Optional[dict[str, Any]]:
@@ -95,7 +110,9 @@ def rule_parser(instruction: str) -> Optional[dict[str, Any]]:
         return re.split(pattern, text, maxsplit=1, flags=re.IGNORECASE)[-1].strip()
 
     def _name_after(pattern: str) -> str:
-        return re.sub(r"^(实体|entity)\s*", "", _rest_after(pattern), flags=re.IGNORECASE).strip()
+        return _clean_name(
+            re.sub(r"^(实体|entity)\s*", "", _rest_after(pattern), flags=re.IGNORECASE)
+        )
 
     # Merge: "合并 A 和 B" / "merge A and B"
     for verb in _MERGE_VERBS:
