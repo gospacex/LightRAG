@@ -7,8 +7,10 @@ import {
   evidenceStageCounts,
   isCleaningReady,
   isOkfReady,
+  isRagReady,
   markdownFilename,
-  okfFilename
+  okfFilename,
+  ragTagState
 } from './evidenceFiles'
 
 const doc = (id: string, patch: Partial<DocStatusResponse> = {}): DocStatusResponse => ({
@@ -48,6 +50,30 @@ describe('evidence stage predicates (same as /documents/stats)', () => {
     expect(isOkfReady(doc('a', { chunks_count: 3 }))).toBe(true)
     expect(isOkfReady(doc('b', { chunks_count: 0 }))).toBe(false)
     expect(isOkfReady(doc('c'))).toBe(false)
+  })
+})
+
+describe('RAG tag states', () => {
+  test('indexed chunks mean RAG is done even while status lags', () => {
+    expect(isRagReady(doc('a', { status: 'processing', chunks_count: 4 }))).toBe(true)
+    expect(ragTagState(doc('a', { status: 'processing', chunks_count: 4 }))).toBe('ready')
+    expect(isRagReady(doc('b', { status: 'processed', chunks_count: 0 }))).toBe(false)
+    expect(ragTagState(doc('b', { status: 'processed', chunks_count: 0 }))).toBe('pending')
+  })
+
+  test('pipeline phases show working; failed and pending are distinct', () => {
+    expect(ragTagState(doc('a', { status: 'processing' }))).toBe('working')
+    expect(ragTagState(doc('b', { status: 'parsing' }))).toBe('working')
+    expect(ragTagState(doc('c', { status: 'failed' }))).toBe('failed')
+    expect(ragTagState(doc('d', { status: 'pending' }))).toBe('pending')
+  })
+
+  test('local trigger result wins until the status feed catches up', () => {
+    const pendingDoc = doc('a', { status: 'pending' })
+    expect(ragTagState(pendingDoc, 'working')).toBe('working')
+    expect(ragTagState(pendingDoc, 'done')).toBe('ready')
+    expect(ragTagState(pendingDoc, 'failed')).toBe('failed')
+    expect(ragTagState(pendingDoc, 'idle')).toBe('pending')
   })
 })
 

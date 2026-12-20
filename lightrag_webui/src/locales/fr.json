@@ -890,6 +890,12 @@
       "okfGenerated": "OKF generated",
       "ragGenerated": "RAG generated",
       "ragFailed": "RAG failed (retry)",
+      "ragTag": {
+        "ready": "RAG ready",
+        "working": "RAG indexing",
+        "failed": "RAG failed",
+        "pending": "RAG not indexed"
+      },
       "retry": "Retry"
     },
     "analysis": {

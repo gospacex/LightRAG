@@ -11,7 +11,8 @@ import {
   SparklesIcon,
   Loader2Icon,
   CheckCircle2Icon,
-  XCircleIcon
+  XCircleIcon,
+  CircleIcon
 } from 'lucide-react'
 import Button from '@/components/ui/Button'
 import {
@@ -28,7 +29,9 @@ import {
   isOkfReady,
   markdownFilename,
   okfFilename,
-  type EvidenceStage
+  ragTagState,
+  type EvidenceStage,
+  type RagTagState
 } from './evidenceFiles'
 
 type GenState = 'idle' | 'working' | 'done' | 'failed'
@@ -254,6 +257,7 @@ export default function EvidenceFileList({
                   {stage !== 'raw' ? (
                     <span>{t('board.source.chunks', { count: document.chunks_count ?? 0 })}</span>
                   ) : null}
+                  <RagTag state={ragTagState(document, ragState[document.id] ?? 'idle')} />
                 </p>
               </div>
 
@@ -354,6 +358,41 @@ export default function EvidenceFileList({
         </div>
       </div>
     </div>
+  )
+}
+
+/** Per-file RAG state tag. Static status text + icon (never color alone),
+ *  shown on every evidence stage list, nowrap so a compact label never wraps. */
+const RAG_TAG_TONE: Record<RagTagState, string> = {
+  ready: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30 dark:text-emerald-400',
+  working: 'bg-lane-investigating/15 text-lane-investigating border-lane-investigating/40',
+  failed: 'bg-destructive/15 text-destructive border-destructive/40',
+  pending: 'bg-secondary text-muted-foreground border-border'
+}
+
+function RagTag({ state }: { state: RagTagState }) {
+  const { t } = useTranslation()
+  const label = t(`board.source.ragTag.${state}`)
+  return (
+    <span
+      className={[
+        'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5',
+        RAG_TAG_TONE[state]
+      ].join(' ')}
+      aria-label={label}
+      title={label}
+    >
+      {state === 'ready' ? (
+        <CheckCircle2Icon className="size-2.5" aria-hidden="true" />
+      ) : state === 'working' ? (
+        <Loader2Icon className="size-2.5 animate-spin" aria-hidden="true" />
+      ) : state === 'failed' ? (
+        <XCircleIcon className="size-2.5" aria-hidden="true" />
+      ) : (
+        <CircleIcon className="size-2.5" aria-hidden="true" />
+      )}
+      {label}
+    </span>
   )
 }
 

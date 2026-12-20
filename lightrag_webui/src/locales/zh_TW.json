@@ -890,6 +890,12 @@
       "okfGenerated": "OKF 已生成",
       "ragGenerated": "RAG 生成成功",
       "ragFailed": "RAG 生成失败（点击重试）",
+      "ragTag": {
+        "ready": "RAG 已完成",
+        "working": "RAG 產生中",
+        "failed": "RAG 產生失敗",
+        "pending": "RAG 未完成"
+      },
       "retry": "重试"
     },
     "analysis": {
