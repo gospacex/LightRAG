@@ -973,6 +973,32 @@ export const addOntologyConcept = async (
   return response.data
 }
 
+export type OntologyOkfResponse = {
+  source: 'okf'
+  generated_at: number
+  concepts: {
+    class_tree: OntologyClassNode[]
+    atomic_concepts: string[]
+    entities_with_class: number
+  }
+  alignments: OntologyAlignmentsResponse
+  coverage: {
+    documents: { doc_id: string; file_path: string; entity_count: number }[]
+    documents_okf_ready: number
+    total_documents: number
+    entities_okf: number
+    relations_okf: number
+    /** documents_okf_ready / total_documents */
+    ratio: number
+  }
+}
+
+/** Derive the ontology (concepts / alignments / coverage) from OKF products. */
+export const deriveOntologyFromOkf = async (): Promise<OntologyOkfResponse> => {
+  const response = await axiosInstance.get('/ontology/okf')
+  return response.data
+}
+
 // ── Law-case-workbench: case operations ──────────────────────────────────
 
 export type TimelineEntry = {

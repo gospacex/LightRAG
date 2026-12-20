@@ -14,6 +14,7 @@ import Input from '@/components/ui/Input'
 import {
   addOntologyConcept,
   createOntologyAlignment,
+  deriveOntologyFromOkf,
   exportOntology,
   getOntologyAlignments,
   getOntologyClasses,
@@ -21,7 +22,8 @@ import {
   triggerOntologyExtraction,
   type OntologyAlignment,
   type OntologyClassNode,
-  type OntologyClassesResponse
+  type OntologyClassesResponse,
+  type OntologyOkfResponse
 } from '@/api/lightrag'
 
 // The interactive graph is the admin entry's viewer, loaded on demand so the
@@ -45,10 +47,22 @@ const GraphViewer = lazy(() => import('@/features/GraphViewer'))
 export default function OntologyPage() {
   const { t } = useTranslation()
   const [extractRequested, setExtractRequested] = useState(false)
+  const [okfResult, setOkfResult] = useState<OntologyOkfResponse | null>(null)
 
   return (
     <div className="flex h-full flex-col gap-3 overflow-auto p-4 md:p-6">
-      <OntologyToolbar onExtractRequested={() => setExtractRequested(true)} />
+      <OntologyToolbar
+        onExtractRequested={() => setExtractRequested(true)}
+        onOkfGenerated={(result) => setOkfResult(result)}
+      />
+      {okfResult ? (
+        <OkfResultPanel
+          result={okfResult}
+          onRefresh={() =>
+            void deriveOntologyFromOkf().then((next) => setOkfResult(next))
+          }
+        />
+      ) : null}
       <ClassTreePanel extractRequested={extractRequested} />
       <AlignmentsPanel />
       <ConceptsPanel />
@@ -73,10 +87,17 @@ export default function OntologyPage() {
   )
 }
 
-/** Extract button + export download. */
-function OntologyToolbar({ onExtractRequested }: { onExtractRequested: () => void }) {
+/** Extract button, OKF derivation + export download. */
+function OntologyToolbar({
+  onExtractRequested,
+  onOkfGenerated
+}: {
+  onExtractRequested: () => void
+  onOkfGenerated: (result: OntologyOkfResponse) => void
+}) {
   const { t } = useTranslation()
   const [extracting, setExtracting] = useState(false)
+  const [deriving, setDeriving] = useState(false)
 
   const runExtract = useCallback(async (): Promise<void> => {
     setExtracting(true)
@@ -91,6 +112,19 @@ function OntologyToolbar({ onExtractRequested }: { onExtractRequested: () => voi
       setExtracting(false)
     }
   }, [onExtractRequested])
+
+  const runOkfDerivation = useCallback(async (): Promise<void> => {
+    setDeriving(true)
+    try {
+      // OKF products already exist: one synchronous call returns the whole
+      // build — concepts, alignments and coverage together.
+      onOkfGenerated(await deriveOntologyFromOkf())
+    } catch (error) {
+      console.error('Failed to derive the ontology from OKF products:', error)
+    } finally {
+      setDeriving(false)
+    }
+  }, [onOkfGenerated])
 
   const runExport = useCallback(async (): Promise<void> => {
     try {
@@ -118,11 +152,68 @@ function OntologyToolbar({ onExtractRequested }: { onExtractRequested: () => voi
           ? t('board.ontology.extracting')
           : t('board.ontology.extract')}
       </Button>
+      <Button size="sm" variant="outline" onClick={() => void runOkfDerivation()} disabled={deriving}>
+        {deriving ? (
+          <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
+        ) : (
+          <BoxesIcon className="size-4" aria-hidden="true" />
+        )}
+        {deriving ? t('board.ontology.okfDeriving') : t('board.ontology.deriveFromOkf')}
+      </Button>
       <Button size="sm" variant="outline" onClick={() => void runExport()}>
         <DownloadIcon className="size-4" aria-hidden="true" />
         {t('board.ontology.export')}
       </Button>
       <p className="ml-auto text-xs text-muted-foreground">{t('board.ontology.readOnly')}</p>
+    </div>
+  )
+}
+
+/**
+ * OKF derivation results: the three faces one build yields — concept /
+ * alignment / coverage counts, plus the per-document OKF-ready share.
+ */
+function OkfResultPanel({
+  result,
+  onRefresh
+}: {
+  result: OntologyOkfResponse
+  onRefresh: () => void
+}) {
+  const { t } = useTranslation()
+  const coverage = result.coverage
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <BoxesIcon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+        <h2 className="text-sm font-medium">{t('board.ontology.okfResult')}</h2>
+        <Button variant="ghost" size="sm" className="ml-auto" onClick={onRefresh}>
+          {t('board.ontology.refresh')}
+        </Button>
+      </div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs sm:grid-cols-4">
+        <ResultRow label={t('board.ontology.okfConcepts')} value={result.concepts.atomic_concepts.length} />
+        <ResultRow label={t('board.ontology.okfAlignments')} value={result.alignments.total} />
+        <ResultRow
+          label={t('board.ontology.okfCoverage')}
+          value={`${coverage.documents_okf_ready}/${coverage.total_documents}`}
+        />
+        <ResultRow label={t('board.ontology.okfEntities')} value={coverage.entities_okf} />
+      </dl>
+      <p className="text-xs text-muted-foreground">
+        {t('board.ontology.okfEntitiesWithClass', { count: result.concepts.entities_with_class })}
+        {t('board.ontology.okfRelations', { count: coverage.relations_okf })}
+        {t('board.ontology.okfRatio', { percent: Math.round(coverage.ratio * 100) })}
+      </p>
+    </div>
+  )
+}
+
+function ResultRow({ label, value }: { label: string; value: string | number }) {
+  return (
+    <div className="flex flex-col">
+      <dt className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</dt>
+      <dd className="font-mono text-sm">{value}</dd>
     </div>
   )
 }

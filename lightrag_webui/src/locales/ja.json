@@ -738,7 +738,17 @@
       "addFailed": "追加に失敗しました（重複の可能性）。",
       "added": "概念を追加しました。",
       "emptyConcepts": "まだ原子概念がありません — AI 帰納または手動で追加してください。",
-      "graphTitle": "案件グラフ（読み取り専用の閲覧）"
+      "graphTitle": "案件グラフ（読み取り専用の閲覧）",
+      "deriveFromOkf": "OKF から生成",
+      "okfDeriving": "生成中…",
+      "okfResult": "OKF 製品から生成",
+      "okfConcepts": "概念",
+      "okfAlignments": "対応",
+      "okfCoverage": "OKF ドキュメント",
+      "okfEntities": "属性付きエンティティ",
+      "okfEntitiesWithClass": "{{count}} 件がクラス付き",
+      "okfRelations": " · 関係 {{count}} 件",
+      "okfRatio": " · OKF カバー {{percent}}%"
     },
     "settings": {
       "tabs": {
