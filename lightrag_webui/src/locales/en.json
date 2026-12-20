@@ -738,7 +738,17 @@
       "addFailed": "Failed to add the concept (it may already exist).",
       "added": "Concept added.",
       "emptyConcepts": "No atomic concepts yet — induce them or add manually.",
-      "graphTitle": "Case graph (read-only browsing)"
+      "graphTitle": "Case graph (read-only browsing)",
+      "deriveFromOkf": "Generate from OKF",
+      "okfDeriving": "Deriving…",
+      "okfResult": "Built from OKF products",
+      "okfConcepts": "Concepts",
+      "okfAlignments": "Alignments",
+      "okfCoverage": "OKF documents",
+      "okfEntities": "Attributed entities",
+      "okfEntitiesWithClass": "{{count}} with class labels",
+      "okfRelations": " · {{count}} relations",
+      "okfRatio": " · {{percent}}% OKF coverage"
     },
     "settings": {
       "tabs": {

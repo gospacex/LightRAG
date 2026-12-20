@@ -738,7 +738,17 @@
       "addFailed": "新增失敗（可能重名）。",
       "added": "概念已新增。",
       "emptyConcepts": "還沒有原子概念——AI 歸納或手動新增。",
-      "graphTitle": "案件圖譜（唯讀瀏覽）"
+      "graphTitle": "案件圖譜（唯讀瀏覽）",
+      "deriveFromOkf": "從 OKF 生成",
+      "okfDeriving": "產生中…",
+      "okfResult": "已從 OKF 產生",
+      "okfConcepts": "概念",
+      "okfAlignments": "對齊",
+      "okfCoverage": "OKF 文件",
+      "okfEntities": "已歸因實體",
+      "okfEntitiesWithClass": "{{count}} 個帶類別",
+      "okfRelations": " · {{count}} 條關係",
+      "okfRatio": " · {{percent}}% 文件就緒"
     },
     "settings": {
       "tabs": {

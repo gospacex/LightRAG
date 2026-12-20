@@ -738,7 +738,17 @@
       "addFailed": "추가 실패(중복일 수 있음).",
       "added": "개념이 추가되었습니다.",
       "emptyConcepts": "아직 원자 개념이 없습니다 — AI 추출 또는 수동 추가.",
-      "graphTitle": "사건 그래프(읽기 전욜)"
+      "graphTitle": "사건 그래프(읽기 전욜)",
+      "deriveFromOkf": "OKF에서 생성",
+      "okfDeriving": "생성 중…",
+      "okfResult": "OKF 제품에서 생성됨",
+      "okfConcepts": "개념",
+      "okfAlignments": "정렬",
+      "okfCoverage": "OKF 문서",
+      "okfEntities": "어트리뷰트된 엔티티",
+      "okfEntitiesWithClass": "클래스 {{count}}개",
+      "okfRelations": " · 관계 {{count}}개",
+      "okfRatio": " · OKF 문서 {{percent}}%"
     },
     "settings": {
       "tabs": {

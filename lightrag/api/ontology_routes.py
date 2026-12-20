@@ -34,8 +34,11 @@ from lightrag.api.workspace_registry import (
     resolve_workspace,
     workspace_rejection,
 )
+from lightrag.constants import KG_WRITE_STATE_GRAPH_MUTATION_STARTED
+from lightrag.utils_pipeline import doc_status_kg_write_state
 
 _MAX_ENTITY_PROMPT_CHARS = 12000
+_OKF_NAME_SIMILARITY_THRESHOLD = 0.3
 
 
 def _require_nonempty(value: str, what: str) -> str:
@@ -168,6 +171,256 @@ async def _entity_class_labels(rag) -> tuple[dict[str, str], int]:
         if cls is not None:
             classed[name] = cls
     return classed, len(labels)
+
+
+def _doc_field(doc: Any, name: str, default=None):
+    """Read one field from a doc-status record (dict or attribute holder)."""
+    if isinstance(doc, dict):
+        return doc.get(name, default)
+    return getattr(doc, name, default)
+
+
+def _props_of(node: dict) -> dict:
+    """A graph node/edge's properties: flat nodes carry them at top level."""
+    props = node.get("properties")
+    return props if isinstance(props, dict) else node
+
+
+def _attribution_file_ref(props: dict) -> str:
+    """The file reference carried by a graph node/edge's properties."""
+    ref = props.get("file_path") or props.get("source_file") or ""
+    return ref if isinstance(ref, str) else ""
+
+
+async def _okf_doc_records(rag) -> list[tuple[str, dict]]:
+    """The workspace's documents, as ``(doc_id, record)`` rows that carry
+    graph attribution (an OKF product).
+
+    A document qualifies when its ``kg_write_state`` marker says graph
+    mutation started, or the marker is absent (a document predating it) and
+    it still records chunks — the same readiness rule the OKF summary
+    endpoint applies.
+    """
+    doc_status = rag.doc_status
+    try:
+        docs = await doc_status.get_all_docs()
+    except Exception as exc:
+        raise ValueError(f"cannot read document statuses: {exc}") from exc
+    if not isinstance(docs, dict):
+        return []
+
+    okf: list[tuple[str, dict]] = []
+    for doc_id, record in docs.items():
+        if not isinstance(record, dict):
+            continue
+        chunks = _doc_field(record, "chunks_count", 0) or 0
+        marker = doc_status_kg_write_state(record)
+        ready = marker == KG_WRITE_STATE_GRAPH_MUTATION_STARTED or (
+            marker is None and chunks > 0
+        )
+        if ready:
+            okf.append((str(doc_id), record))
+    return okf
+
+
+def _okf_doc_file_ref(record: dict) -> str:
+    """The file reference a doc-status record attributes graph rows to."""
+    metadata = _doc_field(record, "metadata", {})
+    return (
+        _attribution_file_ref(metadata)
+        if isinstance(metadata, dict)
+        else ""
+    ) or _doc_field(record, "file_path", "")
+
+
+async def _okf_graph_rows(rag, okf_docs: list[tuple[str, dict]]) -> tuple[dict[str, dict], dict[str, set[str]]]:
+    """One graph pass yielding (attributed entities, per-doc entity names).
+
+    A node/edge belongs to a document when its ``file_path`` / ``source_file``
+    property matches that document's recorded path (the same attribution rule
+    the OKF summary endpoint applies). ``attributed`` is keyed by entity name;
+    ``per_doc`` names which entities each OKF document emitted.
+    """
+    graph = rag.chunk_entity_relation_graph
+    try:
+        nodes = await graph.get_all_nodes()
+    except Exception as exc:
+        raise ValueError(f"cannot read the graph: {exc}") from exc
+    if not isinstance(nodes, list):
+        return {}, {doc_id: set() for doc_id, _ in okf_docs}
+
+    doc_refs = {doc_id: _okf_doc_file_ref(record) for doc_id, record in okf_docs}
+    attributed: dict[str, dict] = {}
+    per_doc: dict[str, set[str]] = {doc_id: set() for doc_id, _ in okf_docs}
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        # Node shapes differ by backend: some carry the name in data, others
+        # only the id / entity_name; the graph node id is the entity name.
+        name = node.get("name") or node.get("id") or node.get("entity_name")
+        if not isinstance(name, str) or not name.strip():
+            continue
+        ref = _attribution_file_ref(_props_of(node))
+        for doc_id, doc_ref in doc_refs.items():
+            if not doc_ref or not ref:
+                continue
+            if ref == doc_ref or doc_ref in ref:
+                attributed[name] = node
+                per_doc[doc_id].add(name.strip())
+                break
+    return attributed, per_doc
+
+
+def _name_bigrams(name: str) -> set[str]:
+    """Character bigrams of a normalized name (name-similarity token set)."""
+    chars = re.sub(r"\s+", "", name.strip().lower())
+    if len(chars) < 2:
+        return {chars} if chars else set()
+    return {chars[i : i + 2] for i in range(len(chars) - 1)}
+
+
+def _name_similarity(a: str, b: str) -> tuple[float, str]:
+    """Similarity between two concept names (bigram Jaccard).
+
+    Identical names across two documents are the same concept attested
+    twice ('okf-name-exact'); anything else needs real token overlap
+    ('okf-name-jaccard', 0 below the threshold).
+    """
+    if a == b:
+        return 1.0, "okf-name-exact"
+    bigrams_a, bigrams_b = _name_bigrams(a), _name_bigrams(b)
+    if not bigrams_a or not bigrams_b:
+        return 0.0, "okf-name-jaccard"
+    intersection = len(bigrams_a & bigrams_b)
+    if intersection == 0:
+        return 0.0, "okf-name-jaccard"
+    similarity = round(intersection / len(bigrams_a | bigrams_b), 4)
+    if similarity < _OKF_NAME_SIMILARITY_THRESHOLD:
+        return 0.0, "okf-name-jaccard"
+    return similarity, "okf-name-jaccard"
+
+
+def _derive_okf_alignments(per_doc: dict[str, set[str]]) -> list[dict]:
+    """Concept alignments derived from two documents agreeing on a name.
+
+    Only cross-document pairs participate: the same concept written in two
+    source documents is an alignment evidence nothing else yields. Within a
+    single document names merely co-occur and say nothing about alignment.
+    """
+    name_docs: dict[str, list[str]] = {}
+    for doc_id, names in per_doc.items():
+        for name in names:
+            name_docs.setdefault(name, []).append(doc_id)
+
+    pairs: dict[tuple[str, str], dict] = {}
+    for name, doc_ids in name_docs.items():
+        if len(doc_ids) < 2:
+            continue
+        # A name attested in several documents aligns those documents' views
+        # of that concept; the entry itself is the name's cross-document span.
+        for other_name, other_docs in name_docs.items():
+            if other_name == name:
+                continue
+            shared = set(doc_ids) & set(other_docs)
+            if len(shared) < 2:
+                continue
+            similarity, method = _name_similarity(name, other_name)
+            if similarity <= 0:
+                continue
+            pair = tuple(sorted((name, other_name)))
+            existing = pairs.get(pair)
+            if existing is None or similarity > existing["similarity"]:
+                pairs[pair] = {
+                    "concept_a": pair[0],
+                    "concept_b": pair[1],
+                    "similarity": similarity,
+                    "similarity_method": method,
+                    "shared_documents": sorted(shared),
+                    "derived_from": "okf",
+                }
+    return [
+        {
+            "id": uuid.uuid4().hex[:12],
+            **entry,
+            "created_at": time.time(),
+        }
+        for entry in sorted(
+            pairs.values(), key=lambda e: (-e["similarity"], e["concept_a"], e["concept_b"])
+        )
+    ]
+
+
+async def _run_okf_derivation(rag) -> dict:
+    """Derive the ontology (concepts / alignments / coverage) from OKF docs.
+
+    Synchronous by design: the OKF products already exist in the workspace,
+    so there is no LLM round-trip and no background task — one call is the
+    whole build.
+    """
+    okf_docs = await _okf_doc_records(rag)
+    attributed, per_doc_names = await _okf_graph_rows(rag, okf_docs)
+
+    # Concepts: the attributed entities' class labels induce the tree; the
+    # entities themselves are the atomic concepts.
+    labels: dict[str, str] = {}
+    for name, node in attributed.items():
+        cls = _class_of(_props_of(node))
+        if cls is not None:
+            labels[name] = cls
+    class_tree = _build_tree(labels)
+
+    # Coverage: per-document contribution plus the ready ratio.
+    coverage_docs = [
+        {
+            "doc_id": doc_id,
+            "file_path": _okf_doc_file_ref(record),
+            "entity_count": len(per_doc_names.get(doc_id, set())),
+        }
+        for doc_id, record in okf_docs
+    ]
+    entities_okf = len(attributed)
+
+    relations_okf = 0
+    try:
+        edges = await rag.chunk_entity_relation_graph.get_all_edges()
+        doc_refs = [_okf_doc_file_ref(record) for _, record in okf_docs if _okf_doc_file_ref(record)]
+        for edge in edges if isinstance(edges, list) else []:
+            if not isinstance(edge, dict):
+                continue
+            ref = _attribution_file_ref(_props_of(edge))
+            if any(ref and doc_ref and (ref == doc_ref or doc_ref in ref) for doc_ref in doc_refs):
+                relations_okf += 1
+    except Exception as exc:  # coverage counts are best-effort inside the build
+        logger.warning("Failed counting OKF relations during OKF derivation: %s", exc)
+
+    total_docs = 0
+    try:
+        docs = await rag.doc_status.get_all_docs()
+        if isinstance(docs, dict):
+            total_docs = len(docs)
+    except Exception as exc:
+        logger.warning("Failed reading total document count during OKF derivation: %s", exc)
+
+    alignments = _derive_okf_alignments(per_doc_names)
+
+    return {
+        "source": "okf",
+        "generated_at": time.time(),
+        "concepts": {
+            "class_tree": class_tree,
+            "atomic_concepts": sorted(attributed),
+            "entities_with_class": len(labels),
+        },
+        "alignments": {"alignments": alignments, "total": len(alignments)},
+        "coverage": {
+            "documents": coverage_docs,
+            "documents_okf_ready": len(okf_docs),
+            "total_documents": total_docs,
+            "entities_okf": entities_okf,
+            "relations_okf": relations_okf,
+            "ratio": round(len(okf_docs) / total_docs, 4) if total_docs else 0.0,
+        },
+    }
 
 
 async def _graph_distance(graph, a: str, b: str) -> int | None:
@@ -488,6 +741,34 @@ def create_ontology_routes(rag, api_key: Optional[str] = None):
             raise
         except Exception as e:
             logger.error(f"Error triggering ontology extraction: {e}")
+            raise internal_server_error(e)
+
+    @router.get("/ontology/okf", dependencies=[Depends(combined_auth)])
+    async def derive_from_okf(
+        workspace_rag: Any = Depends(resolve_ontology_workspace_rag),
+    ):
+        """Derive the ontology from the workspace's OKF products, one call.
+
+        OKF documents (documents carrying graph attribution) contribute:
+        - **concepts** — their entities' ``class`` labels induce the class
+          tree; the entities themselves are the atomic concepts;
+        - **alignments** — cross-document evidence only: two names attested in
+          the same two documents whose names are near-identical spellings
+          are the same concept written in two sources;
+        - **coverage** — per-document contribution counts plus the share of
+          the workspace's documents that are OKF-ready.
+
+        Synchronous and LLM-free: the OKF products already exist, so one
+        request is the whole build. No task, no polling — unlike
+        ``/ontology/extract`` (an AI induction over the current entities).
+        """
+        rag = _adopt_ontology_workspace_rag(workspace_rag)
+        try:
+            return await _run_okf_derivation(rag)
+        except ValueError as e:
+            raise HTTPException(status_code=500, detail=str(e)) from e
+        except Exception as e:
+            logger.error(f"Error deriving ontology from OKF: {e}")
             raise internal_server_error(e)
 
     @router.get("/ontology/export", dependencies=[Depends(combined_auth)])
