@@ -5,6 +5,7 @@ import {
   Loader2Icon,
   PencilIcon,
   PlugIcon,
+  RefreshCwIcon,
   SaveIcon,
   ServerCogIcon,
   UsersIcon,
@@ -14,11 +15,14 @@ import Button from '@/components/ui/Button'
 import Input from '@/components/ui/Input'
 import {
   getConfig,
+  resetConfig,
   saveConfig,
   testConnection,
   type ConfigGroup,
   type ConnectionTestResponse
 } from '@/api/lightrag'
+import { MembersTab } from './SettingsMembersTab'
+import { PermissionsTab } from './SettingsPermissionsTab'
 
 type SettingsTab = 'llm' | 'members' | 'permissions'
 
@@ -36,8 +40,9 @@ const fetchConfig = async (): Promise<ConfigGroup[] | null> => {
   }
 }
 
+
 /**
- * 设置 (W3): three sub-pages under one shell (the 案件 option tab was removed
+ * 设置 (W3 / item 50): three sub-pages under one shell (the 案件 option tab was removed
  * per owner's 2026-12-19 instruction; case management lives on the board's
  * header switcher + 新建案件 button already).
  *
@@ -47,9 +52,11 @@ const fetchConfig = async (): Promise<ConfigGroup[] | null> => {
  *   no hot-reload), and 连接测试 probes the running instance's LLM and
  *   Embedding bindings. Saving never claims the probe reflects unsaved or
  *   not-yet-restarted values — the UI states the restart requirement.
- * - Members / permissions: explicit read-only shells — the backend does not
- *   model per-workspace membership or roles yet, so writing here would be a
- *   fiction; the badge says so instead of a form that pretends to work.
+ * - Members: GET /users list + POST /users create + PUT /users/{id} update.
+ *   The backend rejects an unknown role with 400 and an unknown id with 404;
+ *   both surface as the server's own detail message.
+ * - Permissions: GET /permissions matrix + PUT /permissions save. Roles and
+ *   features come from the endpoint itself — the UI never invents vocabulary.
  */
 export default function SettingsPage() {
   const { t } = useTranslation()
@@ -85,8 +92,8 @@ export default function SettingsPage() {
 
       <div className="min-h-0 grow">
         {tab === 'llm' ? <LlmSettings /> : null}
-        {tab === 'members' ? <ReadOnlyShell icon={UsersIcon} /> : null}
-        {tab === 'permissions' ? <ReadOnlyShell icon={KeyRoundIcon} /> : null}
+        {tab === 'members' ? <MembersTab /> : null}
+        {tab === 'permissions' ? <PermissionsTab /> : null}
       </div>
     </div>
   )
@@ -160,6 +167,9 @@ function LlmSettings() {
   const [saving, setSaving] = useState(false)
   const [saveFailed, setSaveFailed] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [savedKeys, setSavedKeys] = useState<string[]>([])
+  const [savingAll, setSavingAll] = useState(false)
+  const [resetting, setResetting] = useState(false)
 
   const load = useCallback((): void => {
     void fetchConfig()
@@ -212,8 +222,49 @@ function LlmSettings() {
     setSaveFailed(false)
   }, [])
 
-  /** Only changed keys are written: /config/save merges into .env atomically
-   *  and never rewrites unrelated lines or comments. */
+  /** Save through the always-visible form: current .env values are written back
+   *  as-is (an atomic merge that leaves untouched keys alone) and the response
+   *  echoes restart_required plus the updated keys. */
+  const saveAll = useCallback(async (): Promise<void> => {
+    if (!groups) return
+    const current: Record<string, string> = {}
+    for (const group of groups) {
+      for (const field of group.fields) current[field.key] = field.value
+    }
+    setSavingAll(true)
+    setSaveFailed(false)
+    try {
+      const response = await saveConfig(current)
+      load()
+      setSaved(true)
+      setSavedKeys(response.updated_keys)
+    } catch (error) {
+      console.error('Failed to save the configuration:', error)
+      setSaveFailed(true)
+    } finally {
+      setSavingAll(false)
+    }
+  }, [groups, load])
+
+  const resetToDefaults = useCallback(async (): Promise<void> => {
+    setResetting(true)
+    setSaveFailed(false)
+    setSaved(false)
+    try {
+      const response = await resetConfig()
+      load()
+      setSaved(true)
+      setSavedKeys(response.updated_keys)
+    } catch (error) {
+      console.error('Failed to reset the configuration:', error)
+      setSaveFailed(true)
+    } finally {
+      setResetting(false)
+    }
+  }, [load])
+
+  /** Only changed keys are written in edit mode: /config/save merges into .env
+   *  atomically and never rewrites unrelated lines or comments. */
   const saveEdit = useCallback(async (): Promise<void> => {
     if (!groups) return
     const original: Record<string, string> = {}
@@ -231,17 +282,17 @@ function LlmSettings() {
     setSaving(true)
     setSaveFailed(false)
     try {
-      await saveConfig(changed)
+      const response = await saveConfig(changed)
       cancelEdit()
       setSaved(true)
-      load()
+      setSavedKeys(response.updated_keys)
     } catch (error) {
       console.error('Failed to save the configuration:', error)
       setSaveFailed(true)
     } finally {
       setSaving(false)
     }
-  }, [groups, draft, cancelEdit, load])
+  }, [groups, draft, cancelEdit])
 
   if (loadFailed) {
     return (
@@ -288,10 +339,43 @@ function LlmSettings() {
                 </Button>
               </>
             ) : (
-              <Button size="sm" variant="outline" onClick={startEdit}>
-                <PencilIcon className="size-4" aria-hidden="true" />
-                {t('board.settings.llm.edit')}
-              </Button>
+              <>
+                <Button size="sm" variant="outline" onClick={startEdit}>
+                  <PencilIcon className="size-4" aria-hidden="true" />
+                  {t('board.settings.llm.edit')}
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => void saveAll()}
+                  disabled={savingAll || editing}
+                  title={t('board.settings.llm.saveTitle')}
+                >
+                  {savingAll ? (
+                    <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <SaveIcon className="size-4" aria-hidden="true" />
+                  )}
+                  {savingAll ? t('board.settings.llm.saving') : t('board.settings.llm.saveForm')}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    void (window.confirm(t('board.settings.reset.confirm'))
+                      ? resetToDefaults()
+                      : Promise.resolve())
+                  }
+                  disabled={resetting || editing}
+                  title={t('board.settings.reset.title')}
+                >
+                  {resetting ? (
+                    <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <RefreshCwIcon className="size-4" aria-hidden="true" />
+                  )}
+                  {resetting ? t('board.settings.llm.saving') : t('board.settings.reset.action')}
+                </Button>
+              </>
             )}
             <Button size="sm" variant="outline" onClick={() => void runTest()} disabled={testing}>
               {testing ? (
@@ -306,6 +390,9 @@ function LlmSettings() {
         {saved ? (
           <p className="text-xs text-emerald-600 dark:text-emerald-400" role="status">
             {t('board.settings.llm.saved')}
+            {savedKeys.length > 0
+              ? ` ${t('board.settings.llm.updatedKeys', { keys: savedKeys.join(', ') })}`
+              : ''}
           </p>
         ) : null}
         {saveFailed ? (
@@ -369,25 +456,6 @@ function LlmSettings() {
           </dl>
         </div>
       ))}
-    </div>
-  )
-}
-
-/** Members / permissions shells: no backend model yet, so the page says so. */
-function ReadOnlyShell({ icon: Icon }: { icon: typeof UsersIcon }) {
-  const { t } = useTranslation()
-  return (
-    <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
-      <Icon className="size-8 text-muted-foreground/40" aria-hidden="true" />
-      <div className="flex items-center gap-2">
-        <span
-          className="rounded-full border border-border bg-secondary px-2 py-0.5 text-xs text-muted-foreground"
-          role="status"
-        >
-          {t('board.settings.readOnly')}
-        </span>
-      </div>
-      <p className="text-sm text-muted-foreground">{t('board.settings.readOnlyDescription')}</p>
     </div>
   )
 }

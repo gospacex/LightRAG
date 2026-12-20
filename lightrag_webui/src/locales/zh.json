@@ -757,7 +757,10 @@
         "saving": "保存中…",
         "saved": "已保存到 .env，重启服务后生效；连接测试探测的是当前运行实例。",
         "saveFailed": "保存失败，原始 .env 未改动。",
-        "editDescription": "编辑 .env 键值，保存后需重启服务生效；连接测试探测当前运行实例。"
+        "editDescription": "编辑 .env 键值，保存后需重启服务生效；连接测试探测当前运行实例。",
+        "saveForm": "保存设置",
+        "saveTitle": "将当前部署配置保存到 .env",
+        "updatedKeys": "已更新键：{keys}"
       },
       "readOnly": "只读",
       "readOnlyDescription": "后端尚未建模按案件的成员与权限，本页仅展示现状。",
@@ -777,7 +780,50 @@
         "failed": "连接测试请求失败。",
         "llm": "大模型",
         "embedding": "向量化"
-      }
+      },
+      "reset": {
+        "title": "将所有 .env 键恢复为 env.example 默认值",
+        "confirm": "将每个 .env 键恢复为 env.example 默认值？需重启服务后生效。",
+        "action": "恢复默认"
+      },
+      "members": {
+        "description": "成员列表与案件分配；角色枚举由后端定义。",
+        "addMember": "新增成员",
+        "collapse": "收起表单",
+        "name": "姓名",
+        "email": "邮箱",
+        "role": "角色",
+        "cases": "分配案件（逗号分隔）",
+        "casesPlaceholder": "案件甲, 案件乙",
+        "create": "创建",
+        "creating": "创建中…",
+        "createFailed": "创建失败，成员未写入。",
+        "updating": "保存中…",
+        "update": "保存修改",
+        "updateFailed": "更新失败，内容未改动。",
+        "loadFailed": "加载成员失败。",
+        "retry": "重试",
+        "empty": "暂无成员。",
+        "unassigned": "未分配",
+        "online": "在线",
+        "onlineYes": "在线",
+        "onlineNo": "离线",
+        "edit": "编辑",
+        "actions": "操作",
+        "formLabel": "新增成员表单"
+      },
+      "permissions": {
+        "description": "角色 × 权限特征矩阵；保存经 PUT /permissions 写回已编辑单元格。",
+        "save": "保存矩阵",
+        "saving": "保存中…",
+        "saved": "矩阵已保存。",
+        "saveFailed": "矩阵保存失败。",
+        "loadFailed": "加载权限矩阵失败。",
+        "role": "角色",
+        "toggle": "权限开关",
+        "formLabel": "权限矩阵"
+      },
+      "toggle": "权限开关"
     },
     "source": {
       "tabs": {

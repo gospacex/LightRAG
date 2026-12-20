@@ -213,6 +213,8 @@ test.describe('row 26 — users CRUD (POST/PUT /users)', () => {
   test('create 201 echoes MemberResponse; illegal role 400; update echoes new role; unknown 404', async ({ page }) => {
     await enterWorkspace(page)
     await openModule(page, 'settings')
+    // The members form lives on its own tab: switch before probing controls.
+    await page.getByRole('tab', { name: /成员|Members/ }).click()
 
     const created = await api(page, 'post', '/users', {
       name: MEMBER_NAME,
@@ -327,6 +329,8 @@ test.describe('row 27 — 权限矩阵 (GET/PUT /permissions)', () => {
   test('GET returns matrix + vocabularies; PUT echoes flipped cell; unknown role/feature 400', async ({ page }) => {
     await enterWorkspace(page)
     await openModule(page, 'settings')
+    // The permission matrix lives on its own tab: switch before probing controls.
+    await page.getByRole('tab', { name: /权限|Permissions/ }).click()
 
     const fetched = await api(page, 'get', '/permissions')
     const fetchedBody = fetched.data as {
