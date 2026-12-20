@@ -5,12 +5,17 @@ import {
   basename,
   evidenceFilesForStage,
   evidenceStageCounts,
+  derivedMarkdownDoc,
   isCleaningReady,
   isOkfGraphReady,
   isOkfReady,
   isRagReady,
   markdownFilename,
+  isMarkdownRecord,
   okfFilename,
+  readinessRow,
+  regenerateTarget,
+  sourceDocOf,
   ragTagState
 } from './evidenceFiles'
 
@@ -126,5 +131,60 @@ describe('evidence stage lists', () => {
   test('an empty feed yields empty lists, never a crash', () => {
     expect(evidenceFilesForStage([], 'cleaning')).toEqual([])
     expect(evidenceStageCounts([])).toEqual({ raw: 0, cleaning: 0, okf: 0 })
+  })
+})
+
+describe('edited Markdown re-derivation', () => {
+  const done = { status: 'processed' as const, chunks_count: 1, metadata: { kg_write_state: 'graph_mutation_started' } }
+  const source = doc('docx', { file_path: 'inputs/合同.docx', ...done })
+  const ingested = doc('md1', { file_path: 'inputs/合同.md', ...done })
+  const other = doc('o', { file_path: 'inputs/别的.docx', ...done })
+
+  test('the ingested .md row of the same stem is the edit target', () => {
+    expect(derivedMarkdownDoc([source, ingested, other], source)?.id).toBe('md1')
+    // No Markdown ingested yet, or the row is itself the .md: nothing to replace.
+    expect(derivedMarkdownDoc([source, other], source)).toBeNull()
+    expect(derivedMarkdownDoc([source, ingested], ingested)).toBeNull()
+  })
+
+  test('a .md row is its own regenerate target; a source row is not', () => {
+    expect(regenerateTarget([source, ingested], ingested)?.id).toBe('md1')
+    expect(regenerateTarget([source, ingested], source)?.id).toBe('md1')
+    expect(regenerateTarget([source], source)).toBeNull()
+  })
+
+  test('readiness is read from the .md row, which carries the edited products', () => {
+    const stale = { ...source, id: 'docx' }
+    const edited = doc('md1', { file_path: 'inputs/合同.md', status: 'failed' })
+    expect(readinessRow([stale, edited], stale).id).toBe('md1')
+    expect(isRagReady(readinessRow([stale, edited], stale))).toBe(false)
+    expect(readinessRow([source], source).id).toBe('docx')
+    expect(isMarkdownRecord(ingested)).toBe(true)
+    expect(isMarkdownRecord(source)).toBe(false)
+  })
+
+  test('readiness resolves against the fresh feed, not the stale object', () => {
+    const stale = { ...ingested, status: 'processing' as const }
+    const fresh = doc('md1', { file_path: 'inputs/合同.md', ...done })
+    // Same id and path re-ingested: the fresh processed row wins.
+    expect(isRagReady(readinessRow([fresh, source], stale))).toBe(true)
+    // Still mid-extraction in the feed: not ready, whatever the old object said.
+    const stillRunning = { ...ingested, status: 'processing' as const }
+    expect(isRagReady(readinessRow([stillRunning, source], ingested))).toBe(false)
+  })
+
+  test('the write-back row of a .md row is its same-stem source upload', () => {
+    expect(sourceDocOf([source, ingested], ingested)?.id).toBe('docx')
+    // A source row writes back through itself; a lone .md upload has none.
+    expect(sourceDocOf([source, ingested], source)?.id).toBe('docx')
+    expect(sourceDocOf([ingested], ingested)).toBeNull()
+  })
+
+  test('cleaning and OKF list one row per stem, the .md row winning', () => {
+    const docs = [ingested, source, other]
+    const cleaning = evidenceFilesForStage(docs, 'cleaning')
+    expect(cleaning.map((d) => d.id)).toEqual(['md1', 'o'])
+    expect(evidenceFilesForStage(docs, 'okf').map((d) => d.id)).toEqual(['md1', 'o'])
+    expect(evidenceStageCounts(docs)).toEqual({ raw: 3, cleaning: 2, okf: 2 })
   })
 })

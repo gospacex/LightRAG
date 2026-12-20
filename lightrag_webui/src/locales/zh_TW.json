@@ -724,7 +724,8 @@
         "reprocess": "重跑待处理/失败文档（抽取建图）",
         "scan": "扫描新文档入库建图"
       },
-      "buildTriggered": "已触发原生 pipeline 建图"
+      "buildTriggered": "已触发原生 pipeline 建图",
+      "buildResult": "處理已完成，圖譜已按最新證據更新"
     },
     "ontology": {
       "searchPlaceholder": "Filter entity types",
@@ -943,7 +944,8 @@
         "failed": "RAG 產生失敗",
         "pending": "RAG 未完成"
       },
-      "retry": "重试"
+      "retry": "重试",
+      "notReady": "重新產生後仍未完成，請檢查 LLM 設定或稍後重試"
     },
     "analysis": {
       "selectCase": "Select the current case on the left first.",

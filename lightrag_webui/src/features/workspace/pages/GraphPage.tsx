@@ -29,6 +29,7 @@ import {
   graphAssistant,
   mergeEntities
 } from '@/api/lightrag'
+import { waitForPipelineIdle } from '../regenerate'
 import { useGraphStore } from '@/stores/graph'
 import EntityDeleteDialog from '@/components/graph/EntityDeleteDialog'
 
@@ -502,14 +503,20 @@ const GraphBuildDialog = ({
     setError(null)
     setResult(null)
     try {
-      // Reuse the native pipeline: documents are extracted through the
-      // original LightRAG ainsert path, which builds entities/relations into
-      // the case graph. No bespoke graph-build endpoint.
-      const response =
-        mode === 'reprocess'
-          ? await reprocessFailedDocuments()
-          : await scanNewDocuments()
-      setResult(response.message || t('board.graph.buildTriggered'))
+      // Reuse the native document endpoints: both modes drive the original
+      // extraction pipeline, which writes entities/relations into the case
+      // graph. The outcome is reported after the pipeline has gone idle
+      // again — the trigger response only says "accepted".
+      if (mode === 'reprocess') {
+        await reprocessFailedDocuments()
+      } else {
+        const scan = await scanNewDocuments()
+        if (scan.status !== 'scanning_started') {
+          throw new Error(scan.message || t('board.graph.buildTriggered'))
+        }
+      }
+      await waitForPipelineIdle()
+      setResult(t('board.graph.buildResult'))
       useGraphStore.getState().incrementGraphDataVersion()
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))

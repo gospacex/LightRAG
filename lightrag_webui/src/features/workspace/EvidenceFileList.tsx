@@ -16,13 +16,12 @@ import {
 } from 'lucide-react'
 import Button from '@/components/ui/Button'
 import {
-  reprocessFailedDocuments,
-  scanNewDocuments,
   getDocumentsPaginated,
   type DocStatusResponse
 } from '@/api/lightrag'
 import { downloadDocumentContent } from './documentContent'
 import { STATUS_TONE } from './evidenceStatusTone'
+import { regenerateEvidence } from './regenerate'
 import {
   basename,
   evidenceFilesForStage,
@@ -132,43 +131,42 @@ export default function EvidenceFileList({
     await downloadDocumentContent(document.id, basename(document.file_path) || document.id)
   }
 
-  const handleGenerateOkf = async (document: DocStatusResponse): Promise<void> => {
-    setOkfState((prev) => ({ ...prev, [document.id]: 'working' }))
+  /** One regeneration per case: the pipeline is a single shared resource. */
+  const [generating, setGenerating] = useState(false)
+
+  /**
+   * One action for OKF and RAG: both are products of the same native
+   * extraction, so "生成 OKF" and "生成 RAG" run the same regeneration.
+   * The outcome label comes from the re-read status feed, never from the
+   * trigger response — `/documents/reprocess_failed` answers "started" even
+   * when it resets zero rows, which used to report success for a no-op.
+   */
+  const handleGenerate = async (document: DocStatusResponse, kind: 'okf' | 'rag') => {
+    const set = kind === 'okf' ? setOkfState : setRagState
+    set((prev) => ({ ...prev, [document.id]: 'working' }))
+    setGenerating(true)
     try {
-      // OKF = chunks_count>0, produced by the native extraction pipeline.
-      // Reuse /documents/reprocess_failed to re-run pending/failed docs; a
-      // successful trigger means the pipeline will derive OKF products.
-      const result = await reprocessFailedDocuments()
-      const ok = result.status === 'reprocessing_started'
-      setOkfState((prev) => ({ ...prev, [document.id]: ok ? 'done' : 'failed' }))
-      if (ok) toast.success(t('board.source.okfGenerated'))
-      else toast.error(result.message || t('board.source.retry'))
-      reload()
+      const outcome = await regenerateEvidence(document, documents)
+      set((prev) => ({ ...prev, [document.id]: outcome.ok ? 'done' : 'failed' }))
+      if (outcome.ok) {
+        toast.success(t(kind === 'okf' ? 'board.source.okfGenerated' : 'board.source.ragGenerated'))
+      } else {
+        toast.error(t(outcome.reason === 'busy' ? 'board.source.retry' : 'board.source.notReady'))
+      }
+      void reload()
     } catch (error) {
-      setOkfState((prev) => ({ ...prev, [document.id]: 'failed' }))
-      console.error('Failed to trigger OKF reprocessing:', error)
+      set((prev) => ({ ...prev, [document.id]: 'failed' }))
+      console.error('Failed to regenerate evidence:', error)
       toast.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      setGenerating(false)
     }
   }
 
-  const handleGenerateRag = async (document: DocStatusResponse): Promise<void> => {
-    setRagState((prev) => ({ ...prev, [document.id]: 'working' }))
-    try {
-      // Reuse LightRAG's native /documents/scan ingestion endpoint (9621 docs).
-      // It scans the case's input dir and indexes pending documents through
-      // the normal pipeline; ScanResponse.status is the success flag. No
-      // bespoke per-document RAG endpoint needed.
-      const result = await scanNewDocuments()
-      const ok = result.status === 'scanning_started'
-      setRagState((prev) => ({ ...prev, [document.id]: ok ? 'done' : 'failed' }))
-      if (ok) toast.success(t('board.source.ragGenerated'))
-      else toast.error(result.message || t('board.source.ragFailed'))
-    } catch (error) {
-      setRagState((prev) => ({ ...prev, [document.id]: 'failed' }))
-      console.error('Failed to generate RAG:', error)
-      toast.error(error instanceof Error ? error.message : String(error))
-    }
-  }
+  const handleGenerateOkf = (document: DocStatusResponse): Promise<void> =>
+    handleGenerate(document, 'okf')
+  const handleGenerateRag = (document: DocStatusResponse): Promise<void> =>
+    handleGenerate(document, 'rag')
 
   if (loadFailed) {
     return (
@@ -260,6 +258,7 @@ export default function EvidenceFileList({
                   <RagTag
                     state={ragTagState(document, ragState[document.id] ?? 'idle')}
                     onGenerate={() => void handleGenerateRag(document)}
+                    disabled={generating}
                   />
                 </p>
               </div>
@@ -308,6 +307,7 @@ export default function EvidenceFileList({
                       state={ragState[document.id] ?? 'idle'}
                       label={t('board.source.generateRag')}
                       onClick={() => void handleGenerateRag(document)}
+                      disabled={generating}
                     />
                   </>
                 ) : null}
@@ -328,6 +328,7 @@ export default function EvidenceFileList({
                       state={okfState[document.id] ?? 'idle'}
                       idleLabel={t('board.source.generateOkf')}
                       onClick={() => void handleGenerateOkf(document)}
+                      disabled={generating}
                     />
                   )
                 ) : null}
@@ -373,7 +374,15 @@ const RAG_TAG_TONE: Record<RagTagState, string> = {
   pending: 'bg-secondary text-muted-foreground border-border'
 }
 
-function RagTag({ state, onGenerate }: { state: RagTagState; onGenerate?: () => void }) {
+function RagTag({
+  state,
+  onGenerate,
+  disabled = false
+}: {
+  state: RagTagState
+  onGenerate?: () => void
+  disabled?: boolean
+}) {
   const { t } = useTranslation()
   const label = t(`board.source.ragTag.${state}`)
   const classes = [
@@ -408,7 +417,7 @@ function RagTag({ state, onGenerate }: { state: RagTagState; onGenerate?: () => 
       type="button"
       className={[...classes, 'transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'].join(' ')}
       onClick={onGenerate}
-      disabled={state === 'working'}
+      disabled={state === 'working' || disabled}
       aria-label={`${label} · ${actionLabel}`}
       title={`${label} · ${actionLabel}`}
     >
@@ -422,11 +431,13 @@ function RagTag({ state, onGenerate }: { state: RagTagState; onGenerate?: () => 
 function GenButton({
   state,
   idleLabel,
-  onClick
+  onClick,
+  disabled = false
 }: {
   state: GenState
   idleLabel: string
   onClick: () => void
+  disabled?: boolean
 }) {
   const { t } = useTranslation()
   if (state === 'done') {
@@ -451,7 +462,7 @@ function GenButton({
       variant="default"
       className="h-8 px-2 text-xs"
       onClick={onClick}
-      disabled={state === 'working'}
+      disabled={state === 'working' || disabled}
     >
       {state === 'working' ? (
         <Loader2Icon className="size-3.5 animate-spin" aria-hidden="true" />
@@ -467,11 +478,13 @@ function GenButton({
 function RagAction({
   state,
   label,
-  onClick
+  onClick,
+  disabled = false
 }: {
   state: GenState
   label: string
   onClick: () => void
+  disabled?: boolean
 }) {
   const { t } = useTranslation()
   if (state === 'done') {
@@ -496,7 +509,7 @@ function RagAction({
       variant="ghost"
       className="h-8 px-2 text-xs"
       onClick={onClick}
-      disabled={state === 'working'}
+      disabled={state === 'working' || disabled}
       title={label}
     >
       {state === 'working' ? (

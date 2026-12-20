@@ -98,18 +98,101 @@ export const ragTagState = (
  * action — filtering it out used to leave the tab apparently stuck in
  * "处理中" with no document to act on.
  */
+/** True when a record IS the converted Markdown file (`合同.md`). */
+export const isMarkdownRecord = (doc: DocStatusResponse): boolean =>
+  basename(doc.file_path).toLowerCase().endsWith('.md')
+
+/**
+ * The already-indexed Markdown document derived from `doc` — same stem,
+ * `.md` suffix, a different row id. `null` when the edit target is itself
+ * the `.md` row or no Markdown row has been ingested yet.
+ *
+ * Why it matters: editing the Markdown (PUT /documents/{id}/markdown) only
+ * rewrites the file under the case input dir. Neither /documents/scan
+ * (deduplicates by path: "Skipping already processed file") nor
+ * /documents/reprocess_failed (FAILED/PENDING/interrupted rows only) will
+ * re-extract a Markdown row that was already ingested, so a later edit would
+ * never reach OKF / RAG / the graph. The native way out is to delete that
+ * stale row (its chunks, vectors and graph entries go with it) and let the
+ * next scan ingest the edited file as a fresh row.
+ */
+export const derivedMarkdownDoc = (
+  docs: DocStatusResponse[],
+  doc: DocStatusResponse
+): DocStatusResponse | null => {
+  if (isMarkdownRecord(doc)) return null
+  const mdName = markdownFilename(doc.file_path)
+  return docs.find((d) => d.id !== doc.id && basename(d.file_path) === mdName) ?? null
+}
+
+/**
+ * The non-Markdown row a `.md` row was converted from (same stem). Deleting
+ * an ingested `.md` row also removes the edited file under the input dir, so
+ * the edit must be written back — and the write endpoint keys on a row id,
+ * which after the delete is this source row.
+ */
+export const sourceDocOf = (
+  docs: DocStatusResponse[],
+  doc: DocStatusResponse
+): DocStatusResponse | null => {
+  if (!isMarkdownRecord(doc)) return doc
+  const mdName = basename(doc.file_path)
+  return (
+    docs.find((d) => d.id !== doc.id && markdownFilename(d.file_path) === mdName) ?? null
+  )
+}
+
+/**
+ * The row a regenerate action must replace: the ingested `.md` row — the
+ * edited file itself when `doc` is that row, otherwise the derived one.
+ */
+export const regenerateTarget = (
+  docs: DocStatusResponse[],
+  doc: DocStatusResponse
+): DocStatusResponse | null => (isMarkdownRecord(doc) ? doc : derivedMarkdownDoc(docs, doc))
+
+/**
+ * The row whose readiness answers "did regeneration succeed": the `.md` row
+ * for the same stem when one exists (it carries the edited content's
+ * products), otherwise the original row.
+ */
+export const readinessRow = (
+  docs: DocStatusResponse[],
+  doc: DocStatusResponse
+): DocStatusResponse => {
+  // Resolve against the FRESH feed: the row may have been deleted and
+  // re-ingested since `doc` was read (same id and path, new status).
+  const base = docs.find((d) => d.id === doc.id || d.file_path === doc.file_path) ?? doc
+  return derivedMarkdownDoc(docs, base) ?? base
+}
+
+/** One row per evidence stem, the `.md` row winning over its source upload.
+ *  After an edit both rows exist (the source `合同.docx` and the ingested
+ *  `合同.md`); listing both rendered two identical `合同.md` names. */
+const onePerStem = (docs: DocStatusResponse[]): DocStatusResponse[] => {
+  const byStem = new Map<string, DocStatusResponse>()
+  for (const doc of docs) {
+    const stem = markdownFilename(doc.file_path)
+    const current = byStem.get(stem)
+    if (!current || (isMarkdownRecord(doc) && !isMarkdownRecord(current))) {
+      byStem.set(stem, doc)
+    }
+  }
+  return docs.filter((doc) => byStem.get(markdownFilename(doc.file_path)) === doc)
+}
+
 export const evidenceFilesForStage = (
   docs: DocStatusResponse[],
   stage: EvidenceStage
 ): DocStatusResponse[] => {
-  if (stage === 'cleaning') return docs.filter(isCleaningReady)
-  if (stage === 'okf') return docs.filter(isCleaningReady)
+  if (stage === 'cleaning') return onePerStem(docs.filter(isCleaningReady))
+  if (stage === 'okf') return onePerStem(docs.filter(isCleaningReady))
   return docs
 }
 
 /** Tab badge counts from the same feed (not from the aggregate endpoint). */
 export const evidenceStageCounts = (docs: DocStatusResponse[]): Record<EvidenceStage, number> => ({
   raw: docs.length,
-  cleaning: docs.filter(isCleaningReady).length,
-  okf: docs.filter(isOkfReady).length
+  cleaning: onePerStem(docs.filter(isCleaningReady)).length,
+  okf: onePerStem(docs.filter(isCleaningReady)).filter(isOkfReady).length
 })
