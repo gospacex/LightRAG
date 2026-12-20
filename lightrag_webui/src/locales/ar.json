@@ -764,7 +764,15 @@
       "graphTitle": "案件图谱（只读浏览）",
       "fromOkf": "Generate from OKF",
       "generating": "Generating…",
-      "sourceOkf": "OKF-derived"
+      "sourceOkf": "OKF-derived",
+      "okfResult": "تم الإنشاء من منتجات OKF",
+      "okfConcepts": "المفاهيم",
+      "okfAlignments": "المطابقات",
+      "okfCoverage": "مستندات OKF",
+      "okfEntities": "الكيانات المنسوبة",
+      "okfEntitiesWithClass": "{{count}} مع الفئات",
+      "okfRelations": " · {{count}} علاقة",
+      "okfRatio": " · {{percent}}% تغطية OKF"
     },
     "settings": {
       "tabs": {

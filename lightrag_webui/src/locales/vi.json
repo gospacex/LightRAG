@@ -764,7 +764,15 @@
       "graphTitle": "案件图谱（只读浏览）",
       "fromOkf": "Generate from OKF",
       "generating": "Generating…",
-      "sourceOkf": "OKF-derived"
+      "sourceOkf": "OKF-derived",
+      "okfResult": "Đã tạo từ sản phẩm OKF",
+      "okfConcepts": "Khái niệm",
+      "okfAlignments": "Sự tương ứng",
+      "okfCoverage": "Tài liệu OKF",
+      "okfEntities": "Thực thể được quy",
+      "okfEntitiesWithClass": "{{count}} có lớp",
+      "okfRelations": " · {{count}} quan hệ",
+      "okfRatio": " · {{percent}}% tài liệu OKF"
     },
     "settings": {
       "tabs": {

@@ -764,7 +764,15 @@
       "graphTitle": "案件图谱（只读浏览）",
       "fromOkf": "从 OKF 生成",
       "generating": "生成中…",
-      "sourceOkf": "OKF 归纳"
+      "sourceOkf": "OKF 归纳",
+      "okfResult": "已从 OKF 生成",
+      "okfConcepts": "概念",
+      "okfAlignments": "对齐",
+      "okfCoverage": "OKF 文档",
+      "okfEntities": "已归因实体",
+      "okfEntitiesWithClass": "{{count}} 个带类标签",
+      "okfRelations": " · {{count}} 条关系",
+      "okfRatio": " · {{percent}}% 文档就绪"
     },
     "settings": {
       "tabs": {

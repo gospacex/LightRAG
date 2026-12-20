@@ -26,6 +26,7 @@ import importlib
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
@@ -169,16 +170,20 @@ def test_okf_summary_counts_graph_attribution(tmp_path):
     doc = _doc("doc_okf", chunks_count=12)
     rag = _fake_rag(tmp_path, {"doc_okf": doc})
 
-    async def _graph():
-        return {
-            "nodes": [
+    # Stub the real graph-store contract (get_all_nodes/get_all_edges), not
+    # rag.get_graph() — that method never existed on LightRAG, which is why
+    # attribution counts were always zero in production.
+    rag.chunk_entity_relation_graph = SimpleNamespace(
+        get_all_nodes=AsyncMock(
+            return_value=[
                 {"properties": {"file_path": "contract.pdf"}},
                 {"properties": {"file_path": "other.pdf"}},
-            ],
-            "edges": [{"properties": {"file_path": "contract.pdf"}}],
-        }
-
-    rag.get_graph = _graph
+            ]
+        ),
+        get_all_edges=AsyncMock(
+            return_value=[{"properties": {"file_path": "contract.pdf"}}]
+        ),
+    )
     client = _build_single_client(rag)
 
     response = client.get("/documents/doc_okf/okf_summary", headers=_HEADERS)

@@ -431,22 +431,27 @@ def create_document_ext_routes(rag, api_key: Optional[str] = None):
         relation_count = 0
         if okf_ready:
             try:
-                graph = await target_rag.get_graph()
-                nodes = graph.get("nodes", []) if isinstance(graph, dict) else []
-                edges = graph.get("edges", []) if isinstance(graph, dict) else []
+                # The graph store's portable contract — LightRAG itself has no
+                # get_graph() method, so attribute OKF entities/relations via
+                # the same get_all_nodes/get_all_edges calls the native OKF
+                # derivation uses. Properties are flat on these rows (some
+                # backends nest them under "properties").
+                graph_store = target_rag.chunk_entity_relation_graph
+                nodes = await graph_store.get_all_nodes()
+                edges = await graph_store.get_all_edges()
 
                 doc_file_path = _doc_field(doc, "file_path", "")
-                for node in nodes:
-                    props = node.get("properties", {}) if isinstance(node, dict) else {}
-                    file_refs = props.get("file_path", props.get("source_file", ""))
-                    if isinstance(file_refs, str) and doc_file_path in file_refs:
-                        entity_count += 1
 
-                for edge in edges:
-                    props = edge.get("properties", {}) if isinstance(edge, dict) else {}
-                    file_refs = props.get("file_path", props.get("source_file", ""))
-                    if isinstance(file_refs, str) and doc_file_path in file_refs:
-                        relation_count += 1
+                def _attributed_to_this_doc(row: object) -> bool:
+                    if not isinstance(row, dict) or not doc_file_path:
+                        return False
+                    props = row.get("properties")
+                    props = props if isinstance(props, dict) else row
+                    ref = props.get("file_path") or props.get("source_file") or ""
+                    return isinstance(ref, str) and doc_file_path in ref
+
+                entity_count = sum(1 for node in nodes or [] if _attributed_to_this_doc(node))
+                relation_count = sum(1 for edge in edges or [] if _attributed_to_this_doc(edge))
             except Exception as e:
                 logger.warning("Failed to count OKF attribution for %s: %s", doc_id, e)
 

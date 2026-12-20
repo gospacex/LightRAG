@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
+  BoxesIcon,
   ChevronRightIcon,
   DownloadIcon,
   Loader2Icon,
@@ -21,7 +22,8 @@ import {
   triggerOntologyExtraction,
   type OntologyAlignment,
   type OntologyClassNode,
-  type OntologyClassesResponse
+  type OntologyClassesResponse,
+  type OntologyOkfResponse
 } from '@/api/lightrag'
 
 /**
@@ -30,26 +32,80 @@ import {
  * (/ontology/alignments), the OKF-driven ontology derivation
  * (native GET /ontology/okf) and atomic concepts (/ontology/concepts).
  *
- * The ontology is induced from the case's OKF artifacts (the derived
- * knowledge product), deterministically — no LLM needed, so it cannot stall
- * behind an unreachable extraction model. The interactive graph lives in its
- * own 图谱 module; this page stays a text/tree view of the ontology.
+ * The ontology is derived from the case's OKF products by the native
+ * GET /ontology/okf (synchronous, LLM-free); the derivation result is shown
+ * in its own panel — concepts, alignments and coverage in one build. The
+ * interactive graph lives in its own 图谱 module; this page stays a
+ * text/tree view of the ontology.
  */
 export default function OntologyPage() {
   const [extractRequested, setExtractRequested] = useState(false)
-  const [treeReloadNonce, setTreeReloadNonce] = useState(0)
-
-  const reloadTree = (): void => setTreeReloadNonce((value) => value + 1)
+  const [okfResult, setOkfResult] = useState<OntologyOkfResponse | null>(null)
 
   return (
     <div className="flex h-full flex-col gap-3 overflow-auto p-4 md:p-6">
       <OntologyToolbar
         onExtractRequested={() => setExtractRequested(true)}
-        onOkfGenerated={reloadTree}
+        onOkfGenerated={(result) => setOkfResult(result)}
       />
-      <ClassTreePanel extractRequested={extractRequested} reloadNonce={treeReloadNonce} />
+      {okfResult ? (
+        <OkfResultPanel
+          result={okfResult}
+          onRefresh={() => void deriveOntologyFromOkf().then((next) => setOkfResult(next))}
+        />
+      ) : null}
+      <ClassTreePanel extractRequested={extractRequested} />
       <AlignmentsPanel />
       <ConceptsPanel />
+    </div>
+  )
+}
+
+/**
+ * OKF derivation results: concepts / alignments / coverage, plus the
+ * per-document OKF-ready share. Reuses the native /ontology/okf response.
+ */
+function OkfResultPanel({
+  result,
+  onRefresh
+}: {
+  result: OntologyOkfResponse
+  onRefresh: () => void
+}) {
+  const { t } = useTranslation()
+  const coverage = result.coverage
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <BoxesIcon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+        <h2 className="text-sm font-medium">{t('board.ontology.okfResult')}</h2>
+        <Button variant="ghost" size="sm" className="ml-auto" onClick={onRefresh}>
+          {t('board.ontology.refresh')}
+        </Button>
+      </div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs sm:grid-cols-4">
+        <ResultRow label={t('board.ontology.okfConcepts')} value={result.concepts.atomic_concepts.length} />
+        <ResultRow label={t('board.ontology.okfAlignments')} value={result.alignments.total} />
+        <ResultRow
+          label={t('board.ontology.okfCoverage')}
+          value={`${coverage.documents_okf_ready}/${coverage.total_documents}`}
+        />
+        <ResultRow label={t('board.ontology.okfEntities')} value={coverage.entities_okf} />
+      </dl>
+      <p className="text-xs text-muted-foreground">
+        {t('board.ontology.okfEntitiesWithClass', { count: result.concepts.entities_with_class })}
+        {t('board.ontology.okfRelations', { count: coverage.relations_okf })}
+        {t('board.ontology.okfRatio', { percent: Math.round(coverage.ratio * 100) })}
+      </p>
+    </div>
+  )
+}
+
+function ResultRow({ label, value }: { label: string; value: string | number }) {
+  return (
+    <div className="flex flex-col">
+      <dt className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</dt>
+      <dd className="font-mono text-sm">{value}</dd>
     </div>
   )
 }
@@ -60,20 +116,19 @@ function OntologyToolbar({
   onOkfGenerated
 }: {
   onExtractRequested: () => void
-  onOkfGenerated: () => void
+  onOkfGenerated: (result: OntologyOkfResponse) => void
 }) {
   const { t } = useTranslation()
   const [extracting, setExtracting] = useState(false)
   const [fromOkf, setFromOkf] = useState(false)
 
   // Primary path: derive the ontology from the case's OKF products via the
-  // native GET /ontology/okf (one synchronous, LLM-free call). The class tree
-  // reloads from /ontology/classes after the derivation writes the store.
+  // native GET /ontology/okf (one synchronous, LLM-free call). The derivation
+  // is read-only — its result is rendered directly, no store write to poll.
   const runFromOkf = useCallback(async (): Promise<void> => {
     setFromOkf(true)
     try {
-      await deriveOntologyFromOkf()
-      onOkfGenerated()
+      onOkfGenerated(await deriveOntologyFromOkf())
     } catch (error) {
       console.error('Failed to derive ontology from OKF:', error)
     } finally {
@@ -144,13 +199,7 @@ function OntologyToolbar({
  * Class tree with the extraction poll. source flips to 'extracted' when the
  * AI task completes; until then the aggregated (label-derived) tree is shown.
  */
-function ClassTreePanel({
-  extractRequested,
-  reloadNonce
-}: {
-  extractRequested: boolean
-  reloadNonce: number
-}) {
+function ClassTreePanel({ extractRequested }: { extractRequested: boolean }) {
   const { t } = useTranslation()
   const [meta, setMeta] = useState<OntologyClassesResponse | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
@@ -179,7 +228,7 @@ function ClassTreePanel({
     return () => {
       cancelled = true
     }
-  }, [reloadNonce])
+  }, [])
 
   // Poll the class tree after an extraction is requested, until the store
   // flips to 'extracted'. A failed task keeps the previous tree, so polling

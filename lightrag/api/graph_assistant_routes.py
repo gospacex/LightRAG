@@ -88,10 +88,19 @@ def rule_parser(instruction: str) -> Optional[dict[str, Any]]:
 
     lowered = text.lower()
 
+    # Split the ORIGINAL text (case-insensitive verb match) so entity names
+    # keep their spelling — lowercasing the whole instruction used to corrupt
+    # mixed-case / hex-bearing names such as "<0xA9>亚雄" into "<0xa9>亚雄".
+    def _rest_after(pattern: str) -> str:
+        return re.split(pattern, text, maxsplit=1, flags=re.IGNORECASE)[-1].strip()
+
+    def _name_after(pattern: str) -> str:
+        return re.sub(r"^(实体|entity)\s*", "", _rest_after(pattern), flags=re.IGNORECASE).strip()
+
     # Merge: "合并 A 和 B" / "merge A and B"
     for verb in _MERGE_VERBS:
         if verb in lowered:
-            rest = re.split(r"合并|归并|merge", lowered, maxsplit=1)[-1].strip()
+            rest = _rest_after(r"合并|归并|merge")
             names = _split_entities(rest)
             # Last name is the target. A single name means the instruction is
             # incomplete ("merge A" has no target) — it still parses as a merge
@@ -107,8 +116,7 @@ def rule_parser(instruction: str) -> Optional[dict[str, Any]]:
     # Delete: "删除实体 X" / "delete entity X"
     for verb in _DELETE_VERBS:
         if verb in lowered:
-            rest = re.split(r"删除|移除|delete|remove", lowered, maxsplit=1)[-1].strip()
-            name = re.sub(r"^(实体|entity)\s*", "", rest).strip()
+            name = _name_after(r"删除|移除|delete|remove")
             if name:
                 return {"operation": OPS["delete"], "entity_name": name}
             return None
@@ -116,8 +124,7 @@ def rule_parser(instruction: str) -> Optional[dict[str, Any]]:
     # Edit: "编辑实体 X" / "update entity X"
     for verb in _EDIT_VERBS:
         if verb in lowered:
-            rest = re.split(r"编辑|修改|更新|edit|update", lowered, maxsplit=1)[-1].strip()
-            name = re.sub(r"^(实体|entity)\s*", "", rest).strip()
+            name = _name_after(r"编辑|修改|更新|edit|update")
             if name:
                 return {"operation": OPS["edit"], "entity_name": name, "updated_data": {}}
             return None
@@ -125,8 +132,7 @@ def rule_parser(instruction: str) -> Optional[dict[str, Any]]:
     # Query subgraph: "查询子图 X"
     for verb in _QUERY_VERBS:
         if verb in lowered:
-            rest = re.split(r"查询子图|查子图|查询|查|query|subgraph", lowered, maxsplit=1)[-1].strip()
-            name = re.sub(r"^(实体|entity)\s*", "", rest).strip()
+            name = _name_after(r"查询子图|查子图|查询|查|query|subgraph")
             if name:
                 return {"operation": OPS["query"], "entity_name": name}
             return None
@@ -134,8 +140,7 @@ def rule_parser(instruction: str) -> Optional[dict[str, Any]]:
     # Add: "添加实体 X"
     for verb in _ADD_VERBS:
         if verb in lowered:
-            rest = re.split(r"添加|新建|新增|add|create", lowered, maxsplit=1)[-1].strip()
-            name = re.sub(r"^(实体|entity)\s*", "", rest).strip()
+            name = _name_after(r"添加|新建|新增|add|create")
             if name:
                 # The native acreate_entity primitive refuses an empty
                 # description; seed a minimal one so a chat "新增实体 X"

@@ -764,7 +764,15 @@
       "graphTitle": "Case graph (read-only browsing)",
       "fromOkf": "Generate from OKF",
       "generating": "Generating…",
-      "sourceOkf": "OKF-derived"
+      "sourceOkf": "OKF-derived",
+      "okfResult": "Built from OKF products",
+      "okfConcepts": "Concepts",
+      "okfAlignments": "Alignments",
+      "okfCoverage": "OKF documents",
+      "okfEntities": "Attributed entities",
+      "okfEntitiesWithClass": "{{count}} with class labels",
+      "okfRelations": " · {{count}} relations",
+      "okfRatio": " · {{percent}}% OKF coverage"
     },
     "settings": {
       "tabs": {

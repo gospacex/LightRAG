@@ -764,7 +764,15 @@
       "graphTitle": "사건 그래프(읽기 전욜)",
       "fromOkf": "Generate from OKF",
       "generating": "Generating…",
-      "sourceOkf": "OKF-derived"
+      "sourceOkf": "OKF-derived",
+      "okfResult": "OKF 제품에서 생성됨",
+      "okfConcepts": "개념",
+      "okfAlignments": "정렬",
+      "okfCoverage": "OKF 문서",
+      "okfEntities": "어트리뷰트된 엔티티",
+      "okfEntitiesWithClass": "클래스 {{count}}개",
+      "okfRelations": " · 관계 {{count}}개",
+      "okfRatio": " · OKF 문서 {{percent}}%"
     },
     "settings": {
       "tabs": {

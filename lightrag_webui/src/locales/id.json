@@ -764,7 +764,15 @@
       "graphTitle": "案件图谱（只读浏览）",
       "fromOkf": "Generate from OKF",
       "generating": "Generating…",
-      "sourceOkf": "OKF-derived"
+      "sourceOkf": "OKF-derived",
+      "okfResult": "Dibangun dari OKF",
+      "okfConcepts": "Konsep",
+      "okfAlignments": "Padanan",
+      "okfCoverage": "Dokumen OKF",
+      "okfEntities": "Entitas terattribusi",
+      "okfEntitiesWithClass": "{{count}} dengan kelas",
+      "okfRelations": " · {{count}} relasi",
+      "okfRatio": " · {{percent}}% dokumen OKF"
     },
     "settings": {
       "tabs": {
