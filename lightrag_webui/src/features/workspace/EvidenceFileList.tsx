@@ -26,7 +26,7 @@ import { STATUS_TONE } from './evidenceStatusTone'
 import {
   basename,
   evidenceFilesForStage,
-  isOkfReady,
+  isOkfGraphReady,
   markdownFilename,
   okfFilename,
   ragTagState,
@@ -257,7 +257,10 @@ export default function EvidenceFileList({
                   {stage !== 'raw' ? (
                     <span>{t('board.source.chunks', { count: document.chunks_count ?? 0 })}</span>
                   ) : null}
-                  <RagTag state={ragTagState(document, ragState[document.id] ?? 'idle')} />
+                  <RagTag
+                    state={ragTagState(document, ragState[document.id] ?? 'idle')}
+                    onGenerate={() => void handleGenerateRag(document)}
+                  />
                 </p>
               </div>
 
@@ -309,7 +312,7 @@ export default function EvidenceFileList({
                   </>
                 ) : null}
                 {stage === 'okf' ? (
-                  isOkfReady(document) ? (
+                  isOkfGraphReady(document) ? (
                     <Button
                       size="sm"
                       variant="outline"
@@ -370,29 +373,48 @@ const RAG_TAG_TONE: Record<RagTagState, string> = {
   pending: 'bg-secondary text-muted-foreground border-border'
 }
 
-function RagTag({ state }: { state: RagTagState }) {
+function RagTag({ state, onGenerate }: { state: RagTagState; onGenerate?: () => void }) {
   const { t } = useTranslation()
   const label = t(`board.source.ragTag.${state}`)
+  const classes = [
+    'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5',
+    RAG_TAG_TONE[state]
+  ]
+  const icon =
+    state === 'ready' ? (
+      <CheckCircle2Icon className="size-2.5" aria-hidden="true" />
+    ) : state === 'working' ? (
+      <Loader2Icon className="size-2.5 animate-spin" aria-hidden="true" />
+    ) : state === 'failed' ? (
+      <XCircleIcon className="size-2.5" aria-hidden="true" />
+    ) : (
+      <CircleIcon className="size-2.5" aria-hidden="true" />
+    )
+
+  // Ready is a static status badge. Not-ready tags are the "generate RAG"
+  // entry point: one click drives the native /documents/scan ingestion and
+  // the tag flips to working/done/failed with the native status response.
+  if (state === 'ready' || !onGenerate) {
+    return (
+      <span className={classes.join(' ')} aria-label={label} title={label}>
+        {icon}
+        {label}
+      </span>
+    )
+  }
+  const actionLabel = t('board.source.generateRag')
   return (
-    <span
-      className={[
-        'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5',
-        RAG_TAG_TONE[state]
-      ].join(' ')}
-      aria-label={label}
-      title={label}
+    <button
+      type="button"
+      className={[...classes, 'transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'].join(' ')}
+      onClick={onGenerate}
+      disabled={state === 'working'}
+      aria-label={`${label} · ${actionLabel}`}
+      title={`${label} · ${actionLabel}`}
     >
-      {state === 'ready' ? (
-        <CheckCircle2Icon className="size-2.5" aria-hidden="true" />
-      ) : state === 'working' ? (
-        <Loader2Icon className="size-2.5 animate-spin" aria-hidden="true" />
-      ) : state === 'failed' ? (
-        <XCircleIcon className="size-2.5" aria-hidden="true" />
-      ) : (
-        <CircleIcon className="size-2.5" aria-hidden="true" />
-      )}
+      {icon}
       {label}
-    </span>
+    </button>
   )
 }
 
