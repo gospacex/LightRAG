@@ -41,11 +41,28 @@ export const isCleaningReady = (doc: DocStatusResponse): boolean =>
 /** Mirrors /documents/stats' okf_ready predicate. */
 export const isOkfReady = (doc: DocStatusResponse): boolean => (doc.chunks_count ?? 0) > 0
 
-/** True when the document's chunks are in the RAG index. The status feed's
- *  chunks_count is the durable evidence of indexing; `status` is only the
- *  pipeline phase and can lag behind (e.g. still `processing` after chunks
- *  were written). */
-export const isRagReady = (doc: DocStatusResponse): boolean => (doc.chunks_count ?? 0) > 0
+/** The native KG-write marker from doc-status metadata. `None` means a
+ *  document predating the marker; `pre_graph` means the extraction never
+ *  reached the graph, so no OKF/graph products exist yet. */
+export const okfGraphWriteState = (doc: DocStatusResponse): string | null => {
+  const raw = doc.metadata?.kg_write_state
+  return typeof raw === 'string' ? raw : null
+}
+
+/** True when the document really has OKF-derived graph products. Chunks alone
+ *  are not enough: an interrupted extraction can leave chunks staged while the
+ *  graph is still empty (`kg_write_state: pre_graph`). */
+export const isOkfGraphReady = (doc: DocStatusResponse): boolean => {
+  const marker = okfGraphWriteState(doc)
+  if (marker === null) return isOkfReady(doc)
+  return marker === 'graph_mutation_started'
+}
+
+/** True when the document finished the native pipeline and its chunks are in
+ *  the RAG index. A `processing` row with staged chunks is not done: the
+ *  extraction LLM may still fail, which is exactly the "处理中" stuck state. */
+export const isRagReady = (doc: DocStatusResponse): boolean =>
+  doc.status === 'processed' && isOkfGraphReady(doc) && (doc.chunks_count ?? 0) > 0
 
 /** The four states the per-file RAG tag can show. `working` covers any
  *  pipeline phase that has not indexed chunks yet. */

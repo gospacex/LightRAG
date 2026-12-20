@@ -6,6 +6,7 @@ import {
   evidenceFilesForStage,
   evidenceStageCounts,
   isCleaningReady,
+  isOkfGraphReady,
   isOkfReady,
   isRagReady,
   markdownFilename,
@@ -54,11 +55,29 @@ describe('evidence stage predicates (same as /documents/stats)', () => {
 })
 
 describe('RAG tag states', () => {
-  test('indexed chunks mean RAG is done even while status lags', () => {
-    expect(isRagReady(doc('a', { status: 'processing', chunks_count: 4 }))).toBe(true)
-    expect(ragTagState(doc('a', { status: 'processing', chunks_count: 4 }))).toBe('ready')
-    expect(isRagReady(doc('b', { status: 'processed', chunks_count: 0 }))).toBe(false)
-    expect(ragTagState(doc('b', { status: 'processed', chunks_count: 0 }))).toBe('pending')
+  test('an interrupted extraction is not RAG ready despite staged chunks', () => {
+    const stuck = doc('a', {
+      status: 'processing',
+      chunks_count: 1,
+      metadata: { kg_write_state: 'pre_graph' }
+    })
+    expect(isOkfGraphReady(stuck)).toBe(false)
+    expect(isRagReady(stuck)).toBe(false)
+    expect(ragTagState(stuck)).toBe('working')
+  })
+
+  test('a completed native pipeline is RAG ready', () => {
+    const done = doc('a', {
+      status: 'processed',
+      chunks_count: 4,
+      metadata: { kg_write_state: 'graph_mutation_started' }
+    })
+    expect(isOkfGraphReady(done)).toBe(true)
+    expect(isRagReady(done)).toBe(true)
+    expect(ragTagState(done)).toBe('ready')
+    // Documents predating the marker fall back to the chunks predicate.
+    expect(isOkfGraphReady(doc('b', { status: 'processed', chunks_count: 4 }))).toBe(true)
+    expect(isRagReady(doc('c', { status: 'processed', chunks_count: 0 }))).toBe(false)
   })
 
   test('pipeline phases show working; failed and pending are distinct', () => {
