@@ -1013,6 +1013,22 @@
           "hybrid": "Combines entity and relation retrieval.",
           "mix": "Entities + relations + passages: the most thorough, and the slowest."
         }
+      },
+      "similar": {
+        "title": "مرجع أحكام مشابهة",
+        "queryPlaceholder": "كلمات مفتاحية للقضية، أسباب النزاع…",
+        "fromCase": "اجلب من القضية الحالية",
+        "casesHeading": "مرجع الأحكام",
+        "updatesHeading": "آخر المستجدات",
+        "cite": "استشهاد بوصف دليل قضائي",
+        "citing": "جارٍ الاستشهاد…",
+        "cited": "تم الاستشهاد — قائمة المستندات",
+        "statusOk": "تمام",
+        "statusUnconfigured": "غير مهيّأ — راجع الإعدادات",
+        "statusError": "غير متاح",
+        "emptyHint": "لا توجد نتائج بعد. اضبط الكلمات المفتاحية.",
+        "query": "بحث",
+        "citeFailed": "فشل الاستشهاد — لم تتغير قاعدة المعارف."
       }
     },
     "search": {

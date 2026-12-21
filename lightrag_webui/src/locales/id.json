@@ -1013,6 +1013,22 @@
           "hybrid": "Combines entity and relation retrieval.",
           "mix": "Entities + relations + passages: the most thorough, and the slowest."
         }
+      },
+      "similar": {
+        "title": "Referensi kasus serupa",
+        "queryPlaceholder": "Kata kunci kasus, dasar sengketa…",
+        "fromCase": "Ambil dari kasus aktif",
+        "casesHeading": "Referensi kasus serupa",
+        "updatesHeading": "Perkembangan terkini",
+        "cite": "Jadikan bukti kutipan",
+        "citing": "Sedang dikutip…",
+        "cited": "Dikutip — masuk daftar dokumen",
+        "statusOk": "oke",
+        "statusUnconfigured": "Belum dikonfigurasi — lihat pengaturan",
+        "statusError": "Tidak tersedia",
+        "emptyHint": "Belum ada hasil. Sesuaikan kata kuncinya.",
+        "query": "Cari",
+        "citeFailed": "Kutipan gagal — basis pengetahuan tidak berubah."
       }
     },
     "search": {

@@ -1013,6 +1013,22 @@
           "hybrid": "Combines entity and relation retrieval.",
           "mix": "Entities + relations + passages: the most thorough, and the slowest."
         }
+      },
+      "similar": {
+        "title": "Référence de jurisprudence",
+        "queryPlaceholder": "Mots-clés de l'affaire, fondements du litige…",
+        "fromCase": "Reprendre depuis l'affaire active",
+        "casesHeading": "Référence de jurisprudence",
+        "updatesHeading": "Dernières évolutions",
+        "cite": "Citer comme preuve",
+        "citing": "Citation en cours…",
+        "cited": "Cité — voir la liste des documents",
+        "statusOk": "ok",
+        "statusUnconfigured": "Non configuré — voir les réglages",
+        "statusError": "Indisponible",
+        "emptyHint": "Aucun résultat pour l'instant. Affinez les mots-clés.",
+        "query": "Rechercher",
+        "citeFailed": "Échec de la citation — la base de connaissances est inchangée."
       }
     },
     "search": {

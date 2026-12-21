@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { renderWithProviders } from '@/test/render'
+import * as apiModule from '@/api/lightrag'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useQuerySettingsStore, defaultQuerySettings } from '@/stores/querySettings'
@@ -133,5 +134,211 @@ describe('SearchPage case scope (bug4)', () => {
 
     expect(useWorkspaceStore.getState().workspace).toBe('')
     expect(screen.getByText(/Select the current case on the left first/)).toBeTruthy()
+  })
+})
+
+/**
+ * 类案参考: the dual-source similar-case panel embedded above the query
+ * session. Dual channels into the form (manual typing, pull-from-case), one
+ * backend call POST /analysis/similar-cases rendered as two segments whose
+ * per-source status is always visible, and cited cases written through the
+ * native /documents/text + /documents/scan chain.
+ */
+describe('SearchPage similar-case panel', () => {
+  /** The shared en locale (renderWithProviders) keeps these strings English. */
+  const SECTION_LABEL = 'Similar Case Reference'
+
+  const SIMILAR_PAYLOAD = {
+    cases: [
+      {
+        title: '合同纠纷案',
+        court: '北京一中院',
+        date: '2023-06-15',
+        url: 'https://x/1'
+      }
+    ],
+    updates: [{ title: '新解释出台', source: '人民法院报', published: '2026-12-01', url: 'https://x/2' }],
+    meta: { devnors: { status: 'ok', n: 1 }, anysearch: { status: 'ok', n: 1 } },
+    elapsed_ms: 12
+  }
+
+  const aboxPayload = (facts: { entity: string; class: string }[]) => ({
+    facts,
+    coverage: {
+      total_entities: facts.length,
+      classed_entities: facts.length,
+      fact_assertions: 0,
+      ratio: 1
+    },
+    distribution: []
+  })
+
+  const similarSection = () => document.querySelector(`section[aria-label="${SECTION_LABEL}"]`) as HTMLElement
+
+  /** axios transforms the request body (JSON.stringify) before the adapter
+   *  runs, so a recorded body is a string a test re-reads. */
+  const readJsonBody = (call: { body: unknown } | undefined): Record<string, unknown> => {
+    if (typeof call?.body === 'string') return JSON.parse(call.body)
+    return (call?.body ?? {}) as Record<string, unknown>
+  }
+
+  /** Drive one similar-case lookup through the shipped panel: fill the form,
+   *  submit, and wait until the request has reached the API layer. */
+  const submitSimilarQuery = async (inputValue: string, requests: { url: string }[]) => {
+    const section = similarSection()
+    const input = section.querySelector('input') as HTMLInputElement
+    fireEvent.change(input, { target: { value: inputValue } })
+    const submit = [...section.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Search')
+    ) as HTMLButtonElement
+    fireEvent.click(submit)
+    await waitFor(() => expect(requests.some((r) => r.url === '/analysis/similar-cases')).toBe(true))
+  }
+
+  afterEach(() => {
+    apiModule.__setAxiosAdapterForTests(undefined)
+  })
+
+  test('a manual query renders both segments with per-source status', async () => {
+    const requests: { url: string; body: unknown }[] = []
+    apiModule.__setAxiosAdapterForTests(async (config: any) => {
+      requests.push({ url: config.url, body: config.data })
+      if (config.url === '/analysis/similar-cases') {
+        return { data: SIMILAR_PAYLOAD, status: 200, statusText: 'OK', headers: {}, config }
+      }
+      return { data: {}, status: 200, statusText: 'OK', headers: {}, config }
+    })
+
+    renderAt('/analysis/case-a') // deep link adopts the workspace like bug4 does
+    await submitSimilarQuery('买卖合同 违约责任', requests)
+
+    // The manual channel reaches the backend as the whole query body.
+    // axios serializes the body before the adapter runs, so re-read it.
+    const body = readJsonBody(requests.find((r) => r.url === '/analysis/similar-cases'))
+    expect(body).toBeTruthy()
+    expect(body.query).toBe('买卖合同 违约责任')
+    expect(body.auto_from_case).toBe(false)
+
+    // Both segments render their entries: one case + one update.
+    await waitFor(() => expect(similarSection().querySelectorAll('article').length).toBe(2))
+    expect(similarSection().textContent).toContain('合同纠纷案')
+    expect(similarSection().textContent).toContain('北京一中院')
+    expect(similarSection().textContent).toContain('新解释出台')
+
+    // Per-source meta status is visible in the section.
+    expect(similarSection().textContent).toContain('ok')
+
+    // The devnors case entry carries the cite button (native documents chain).
+    const citeButton = similarSection().querySelector('article button') as HTMLButtonElement
+    expect(citeButton?.textContent).toContain('Cite as Evidence')
+  })
+
+  test('pull from the current case fills the form before the lookup', async () => {
+    const requests: { url: string; body: unknown }[] = []
+    apiModule.__setAxiosAdapterForTests(async (config: any) => {
+      requests.push({ url: config.url, body: config.data })
+      if (config.url?.includes('/ontology/abox')) {
+        return {
+          data: aboxPayload([
+            { entity: '违约责任', class: '违约责任' },
+            { entity: '违约金', class: '违约责任' },
+            { entity: '担保', class: '担保合同' }
+          ]),
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config
+        }
+      }
+      if (config.url === '/analysis/similar-cases') {
+        return { data: SIMILAR_PAYLOAD, status: 200, statusText: 'OK', headers: {}, config }
+      }
+      return { data: {}, status: 200, statusText: 'OK', headers: {}, config }
+    })
+
+    renderAt('/analysis/case-a')
+    const section = similarSection()
+    const input = section.querySelector('input') as HTMLInputElement
+
+    const pullButton = [...section.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Pull from current case')
+    ) as HTMLButtonElement
+    fireEvent.click(pullButton)
+
+    // The derived top-frequency concept fills the form (manual entry stays a
+    // channel: the earlier manual value would win only if it existed).
+    await waitFor(() => expect(input.value).toBe('违约责任'))
+    await submitSimilarQuery(input.value, requests)
+
+    const body = readJsonBody(requests.find((r) => r.url === '/analysis/similar-cases'))
+    expect(body.query).toBe('违约责任')
+  })
+
+  test('an unconfigured source is shown per segment without failing the panel', async () => {
+    const requests: { url: string }[] = []
+    apiModule.__setAxiosAdapterForTests(async (config: any) => {
+      requests.push({ url: config.url })
+      if (config.url === '/analysis/similar-cases') {
+        return {
+          data: {
+            cases: [],
+            updates: [],
+            meta: { devnors: { status: 'unconfigured', n: 0 }, anysearch: { status: 'ok', n: 1 } },
+            elapsed_ms: 5
+          },
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config
+        }
+      }
+      return { data: {}, status: 200, statusText: 'OK', headers: {}, config }
+    })
+
+    renderAt('/analysis/case-a')
+    await submitSimilarQuery('买卖合同', requests)
+
+    // The unconfigured segment shows its grayed-out hint; the ok segment
+    // still reports status — no crash, no error text.
+    const section = similarSection()
+    expect(section.textContent).toContain('Not configured — see settings')
+    expect(section.textContent).toContain('ok')
+  })
+
+  test('citing a case writes it through the native documents chain', async () => {
+    const requests: { url: string; body: unknown }[] = []
+    let pipelineStatusCalls = 0
+    apiModule.__setAxiosAdapterForTests(async (config: any) => {
+      requests.push({ url: config.url, body: config.data })
+      if (config.url === '/analysis/similar-cases') {
+        return { data: SIMILAR_PAYLOAD, status: 200, statusText: 'OK', headers: {}, config }
+      }
+      // waitForPipelineIdle: busy once so the start window breaks, then idle
+      // so the wait resolves instead of polling for its full timeout.
+      if (config.url === '/documents/pipeline_status') {
+        pipelineStatusCalls += 1
+        return { data: { busy: pipelineStatusCalls === 1 }, status: 200, statusText: 'OK', headers: {}, config }
+      }
+      return { data: {}, status: 200, statusText: 'OK', headers: {}, config }
+    })
+
+    renderAt('/analysis/case-a')
+    await submitSimilarQuery('买卖合同 违约责任', requests)
+    await waitFor(() => expect(similarSection().querySelectorAll('article').length).toBe(2))
+
+    const citeButton = similarSection().querySelector('article button') as HTMLButtonElement
+    fireEvent.click(citeButton)
+
+    // The case card reaches the KB as /documents/text, then enters the
+    // pipeline through /documents/scan with the workspace header.
+    await waitFor(() => expect(requests.some((r) => r.url === '/documents/text')).toBe(true))
+    // axios serializes the body before the adapter runs, so re-read it.
+    const textBody = requests.find((r) => r.url === '/documents/text')?.body
+    const text =
+      typeof textBody === 'string'
+        ? (JSON.parse(textBody) as { text?: string }).text
+        : (textBody as { text?: string } | undefined)?.text
+    expect(text).toContain('合同纠纷案')
+    expect(requests.some((r) => r.url === '/documents/scan')).toBe(true)
   })
 })

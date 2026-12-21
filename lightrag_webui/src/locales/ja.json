@@ -1013,6 +1013,22 @@
           "hybrid": "Combines entity and relation retrieval.",
           "mix": "Entities + relations + passages: the most thorough, and the slowest."
         }
+      },
+      "similar": {
+        "title": "類案参考",
+        "queryPlaceholder": "事件キーワード、争点……",
+        "fromCase": "現在の事件から取り込む",
+        "casesHeading": "判例参考",
+        "updatesHeading": "最新動向",
+        "cite": "類案証拠として引用",
+        "citing": "引用中……",
+        "cited": "引用済み——文書リストに入る",
+        "statusOk": "正常",
+        "statusUnconfigured": "未設定——設定をご覧ください",
+        "statusError": "利用不可",
+        "emptyHint": "結果がまだありません。キーワードを調節してください。",
+        "query": "検索",
+        "citeFailed": "引用に失敗しました——ナレッジベースは変更されていません。"
       }
     },
     "search": {

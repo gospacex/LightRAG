@@ -1013,6 +1013,22 @@
           "hybrid": "Combines entity and relation retrieval.",
           "mix": "Entities + relations + passages: the most thorough, and the slowest."
         }
+      },
+      "similar": {
+        "title": "Посилання на схожі справи",
+        "queryPlaceholder": "Ключові слова справи, підстави позову…",
+        "fromCase": "Взяти з поточної справи",
+        "casesHeading": "Посилання на справи",
+        "updatesHeading": "Останні новини",
+        "cite": "Процитувати як доказ",
+        "citing": "Цитування…",
+        "cited": "Процитовано — у списку документів",
+        "statusOk": "Гаразд",
+        "statusUnconfigured": "Не налаштовано — див. налаштування",
+        "statusError": "Недоступно",
+        "emptyHint": "Поки що результатів немає. Змініть ключові слова.",
+        "query": "Пошук",
+        "citeFailed": "Не вдалося додати посилання — база знань не змінювалася."
       }
     },
     "search": {

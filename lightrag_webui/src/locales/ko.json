@@ -1013,6 +1013,22 @@
           "hybrid": "Combines entity and relation retrieval.",
           "mix": "Entities + relations + passages: the most thorough, and the slowest."
         }
+      },
+      "similar": {
+        "title": "유사 사례 참고",
+        "queryPlaceholder": "사건 키워드, 청구 원인…",
+        "fromCase": "현재 사건에서 가져오기",
+        "casesHeading": "판례 참고",
+        "updatesHeading": "최신 동향",
+        "cite": "유사 사례 증거로 인용",
+        "citing": "인용 중…",
+        "cited": "인용 완료 — 문서 목록에 들어갑니다",
+        "statusOk": "정상",
+        "statusUnconfigured": "설정되지 않음 — 설정 참고",
+        "statusError": "사용할 수 없음",
+        "emptyHint": "아직 결과가 없습니다. 키워드를 조정하세요.",
+        "query": "검색",
+        "citeFailed": "인용 실패 — 지식 베이스가 변경되지 않았습니다."
       }
     },
     "search": {

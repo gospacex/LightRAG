@@ -1013,6 +1013,22 @@
           "hybrid": "Combines entity and relation retrieval.",
           "mix": "Entities + relations + passages: the most thorough, and the slowest."
         }
+      },
+      "similar": {
+        "title": "Trích dẫn tương tự (類案)",
+        "queryPlaceholder": "Từ khóa vụ, căn cứ tranh chấp…",
+        "fromCase": "Lấy từ vụ hiện tại",
+        "casesHeading": "Trích dẫn tương tự",
+        "updatesHeading": "Diễn biến mới nhất",
+        "cite": "Trích dẫn làm chứng cứ",
+        "citing": "Đang trích dẫn…",
+        "cited": "Đã trích dẫn — vào danh sách tài liệu",
+        "statusOk": "Bình thường",
+        "statusUnconfigured": "Chưa cấu hình — xem cài đặt",
+        "statusError": "Không khả dụng",
+        "emptyHint": "Chưa có kết quả. Điều chỉnh từ khóa.",
+        "query": "Tìm kiếm",
+        "citeFailed": "Trích dẫn thất bại — cơ sở tri thức không đổi."
       }
     },
     "search": {

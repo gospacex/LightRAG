@@ -1013,6 +1013,22 @@
           "hybrid": "Combines entity and relation retrieval.",
           "mix": "Entities + relations + passages: the most thorough, and the slowest."
         }
+      },
+      "similar": {
+        "title": "Ссылки на похожие дела",
+        "queryPlaceholder": "Ключевые слова дела, основания спора…",
+        "fromCase": "Взять из текущего дела",
+        "casesHeading": "Ссылки на дела",
+        "updatesHeading": "Последние новости",
+        "cite": "Цитировать как доказательство",
+        "citing": "Цитирование…",
+        "cited": "Спроцировано — в списке документов",
+        "statusOk": "ОК",
+        "statusUnconfigured": "Не настроено — см. настройки",
+        "statusError": "Недоступно",
+        "emptyHint": "Результатов пока нет. Измените ключевые слова.",
+        "query": "Поиск",
+        "citeFailed": "Не удалось сослаться — база знаний не изменена."
       }
     },
     "search": {

@@ -1013,6 +1013,22 @@
           "hybrid": "Combines entity and relation retrieval.",
           "mix": "Entities + relations + passages: the most thorough, and the slowest."
         }
+      },
+      "similar": {
+        "title": "Similar Case Reference",
+        "queryPlaceholder": "Case keywords, dispute grounds…",
+        "fromCase": "Pull from current case",
+        "casesHeading": "Case Reference",
+        "updatesHeading": "Latest Developments",
+        "cite": "Cite as Evidence",
+        "citing": "Citing…",
+        "cited": "Cited — enter the document list",
+        "statusOk": "ok",
+        "statusUnconfigured": "Not configured — see settings",
+        "statusError": "Unavailable",
+        "emptyHint": "No results yet. Adjust the keywords.",
+        "query": "Search",
+        "citeFailed": "Failed to cite the case — knowledge base unchanged."
       }
     },
     "search": {

@@ -1013,6 +1013,22 @@
           "hybrid": "實體與關係結合檢索。",
           "mix": "實體 + 關係 + 原文片段：最全面，但耗時最長。"
         }
+      },
+      "similar": {
+        "title": "類案參考",
+        "queryPlaceholder": "檢索詞、爭議焦點……",
+        "fromCase": "從目前案件帶入",
+        "casesHeading": "判例參考",
+        "updatesHeading": "最新動態",
+        "cite": "引用為類案證據",
+        "citing": "正在引用……",
+        "cited": "已引用——進入文件清單",
+        "statusOk": "正常",
+        "statusUnconfigured": "未設定——見設定",
+        "statusError": "無法使用",
+        "emptyHint": "尚無結果，請調整關鍵字",
+        "query": "檢索",
+        "citeFailed": "引用失敗——知識庫未改動。"
       }
     },
     "search": {

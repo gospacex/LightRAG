@@ -1013,6 +1013,22 @@
           "hybrid": "实体与关系结合检索。",
           "mix": "实体 + 关系 + 原文片段：最全面，但耗时最长。"
         }
+      },
+      "similar": {
+        "title": "类案参考",
+        "queryPlaceholder": "检索词、争议焦点……",
+        "fromCase": "从当前案件带入",
+        "casesHeading": "判例参考",
+        "updatesHeading": "最新动态",
+        "cite": "引用为类案证据",
+        "citing": "正在引用……",
+        "cited": "已引用——进入文档列表",
+        "statusOk": "正常",
+        "statusUnconfigured": "未配置——见设置",
+        "statusError": "不可用",
+        "emptyHint": "暂无结果，调整关键词",
+        "query": "检索",
+        "citeFailed": "引用失败——知识库未改动。"
       }
     },
     "search": {
