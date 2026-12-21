@@ -109,6 +109,7 @@ from lightrag.api.case_registry import CaseRegistry
 from lightrag.api.case_routes import create_case_routes
 from lightrag.api.member_routes import MemberStore, create_member_routes
 from lightrag.api.config_routes import create_config_routes
+from lightrag.api.similar_cases_routes import create_similar_cases_routes
 from lightrag.api.workspace_registry import (
     InvalidWorkspaceError,
     WorkspaceEntry,
@@ -2916,6 +2917,9 @@ def create_app(args):
     # isolated; the single-worker deployment constraint is documented.
     app.include_router(create_member_routes(api_key))
     app.include_router(create_ontology_routes(rag, api_key))
+    # Similar-case lookup proxy: dual-source fan-out, per-source status.
+    # Devnors / AnySearch keys read at call time from .env (see the probe).
+    app.include_router(create_similar_cases_routes(api_key))
     # Law-case-workbench: settings page — read-only display (env.example
     # driven), connectivity probe, atomic .env save/reset (no hot-reload;
     # the response carries a restart hint).
