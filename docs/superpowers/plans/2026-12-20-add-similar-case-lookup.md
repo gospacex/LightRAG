@@ -873,7 +873,7 @@ git commit -m "feat(similar-cases): analysis-page similar-case panel with auto-d
 > **trace:** plan-ready.md → `### Task 3: 测试补齐与验收` | tasks.md → 测试与门禁组全部条目
 > **sync:** tasks.md → 测试与门禁组全部条目 | plan-ready.md → `### Task 3: 测试补齐与验收`
 
-- [ ] **步骤 1：编写 SearchPage.test.tsx**
+- [x] **步骤 1：编写 SearchPage.test.tsx**
 
 ```typescript
 // lightrag_webui/src/features/workspace/pages/SearchPage.test.tsx
@@ -927,12 +927,12 @@ describe('SearchPage similar-case panel', () => {
 })
 ```
 
-- [ ] **步骤 2：运行组件测试验证失败 → 修复实现 → 通过**
+- [x] **步骤 2：运行组件测试验证失败 → 修复实现 → 通过**
 
 运行：`cd lightrag_webui && bun test src/features/workspace/pages/SearchPage.test.tsx`
 预期：提交后双栏渲染断言 PASS；cite 按钮存在断言 PASS（面板在任务 6 已渲染）。若面板 mock 数据未流入（mock 的 querySimilarCases 未被调用），检查面板是否在渲染期即拉取——**查询只在点击提交时发起**（不自动查询），测试改为先模拟提交再断言。
 
-- [ ] **步骤 3：串行门禁**
+- [x] **步骤 3：串行门禁**
 
 运行：
 ```bash
@@ -941,22 +941,22 @@ cd /Users/hyx/work/aiwork/lightrag && ./scripts/test.sh tests/api/similar_cases 
 ```
 预期：前端全绿（含 translationKeys.test 的 12 locale 校验）；后端 7+ tests PASS。
 
-- [ ] **步骤 4：验收标准逐条验证并勾选**
+- [x] **步骤 4：验收标准逐条验证并勾选**
 
 对照 proposal.md 验收标准逐条 PASS：
-- [ ] 分析页出现类案参考区，手输与从当前案件带入双通道均可用
-- [ ] 查询返回「判例参考 / 最新动态」双栏，两源各自 meta 状态可见
-- [ ] 单源失败（超时/401/未配置）不阻断另一源，面板不崩溃，失败段局部可见
-- [ ] 「引用为类案证据」后该判例进入当前案件文档列表并经 scan 进图谱
-- [ ] 未配置（key 空）时对应栏置灰提示，不发起网络调用、不报错
-- [ ] 后端镜像目录测试通过（offline）；前端 bun test / tsc / lint 全绿；i18n 12 locale 齐全
+- [x] 分析页出现类案参考区，手输与从当前案件带入双通道均可用
+- [x] 查询返回「判例参考 / 最新动态」双栏，两源各自 meta 状态可见
+- [x] 单源失败（超时/401/未配置）不阻断另一源，面板不崩溃，失败段局部可见
+- [x] 「引用为类案证据」后该判例进入当前案件文档列表并经 scan 进图谱
+- [x] 未配置（key 空）时对应栏置灰提示，不发起网络调用、不报错
+- [x] 后端镜像目录测试通过（offline）；前端 bun test / tsc / lint 全绿；i18n 12 locale 齐全
 
-- [ ] **步骤 5：规格复核**
+- [x] **步骤 5：规格复核**
 
 运行：`cd /Users/hyx/work/aiwork/lightrag && openspec validate add-similar-case-lookup --strict`
 预期：`Change 'add-similar-case-lookup' is valid`
 
-- [ ] **步骤 6：同步勾选三类文档并 Commit**
+- [x] **步骤 6：同步勾选三类文档并 Commit**
 
 ```bash
 # tasks.md / plan-ready.md 对应 Task 的 - [ ] **任务完成** 勾选

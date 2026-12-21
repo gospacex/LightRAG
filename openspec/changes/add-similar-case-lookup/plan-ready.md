@@ -24,7 +24,7 @@
 
 ### Task 3: 测试补齐与验收
 
-- [ ] **任务完成**（与 superpowers plan `Task 3`、`tasks.md` 测试与门禁组同步勾选）
+- [x] **任务完成**（与 superpowers plan `Task 3`、`tasks.md` 测试与门禁组同步勾选）
 - 目标：镜像目录 offline 测试 + 前端 colocated 单测 + 验收标准逐条验证 + openspec validate 复核
 - 改动文件：创建 `tests/api/similar_cases/__init__.py`、`tests/api/similar_cases/test_similar_cases_routes.py`、`lightrag_webui/src/features/workspace/similarCases.test.ts`、`lightrag_webui/src/features/workspace/pages/SearchPage.test.tsx`
 - 验证方式：`./scripts/test.sh tests/api/similar_cases -m offline`；`cd lightrag_webui && bun test && bunx tsc --noEmit && bun run lint`；`openspec validate add-similar-case-lookup --strict`
