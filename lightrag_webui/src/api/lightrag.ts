@@ -1010,10 +1010,94 @@ export type OntologyExtractionResponse = {
 export type OntologyConceptsResponse = {
   concepts: string[]
   total: number
+  /** 'okf' when derived from the case's OKF concept entities, else 'manual'. */
+  source?: 'okf' | 'manual'
 }
 
-export const getOntologyClasses = async (): Promise<OntologyClassesResponse> => {
-  const response = await axiosInstance.get('/ontology/classes')
+export const getOntologyClasses = async (
+  scope: 'all' | 'okf' = 'all'
+): Promise<OntologyClassesResponse> => {
+  const response = await axiosInstance.get(
+    scope === 'okf' ? '/ontology/classes?scope=okf' : '/ontology/classes'
+  )
+  return response.data
+}
+
+/** ABox (assertion layer): per-case entity classification facts. */
+export type OntologyAboxCoverage = {
+  total_entities: number
+  classed_entities: number
+  /** Number of graph relations (a read-only count of assertions/edges). */
+  fact_assertions: number
+  /** classed_entities / total_entities, 0 when the graph is empty. */
+  ratio: number
+}
+
+export type OntologyAboxDistribution = {
+  label: string
+  count: number
+}
+
+export type OntologyAboxFact = {
+  entity: string
+  class: string
+  /** Deduplicated source-file count backing this entity. */
+  evidence_count: number
+}
+
+export type OntologyAboxResponse = {
+  coverage: OntologyAboxCoverage
+  distribution: OntologyAboxDistribution[]
+  facts: OntologyAboxFact[]
+}
+
+export const getOntologyAbox = async (
+  factsLimit = 50
+): Promise<OntologyAboxResponse> => {
+  const response = await axiosInstance.get(
+    `/ontology/abox?facts_limit=${factsLimit}`
+  )
+  return response.data
+}
+
+/** One OKF-attributed entity in the selected case. */
+export type OntologyEntity = {
+  name: string
+  class: string
+  evidence_count: number
+  sources: string[]
+  description: string
+  entity_type: string
+}
+
+export type OntologyEntityDetail = OntologyEntity & {
+  relations: { name: string; class: string }[]
+}
+
+export type OntologyEntitiesResponse = {
+  source: 'okf'
+  total: number
+  entities: OntologyEntity[]
+}
+
+export type OntologyEntityDetailResponse = {
+  source: 'okf'
+  entity: OntologyEntityDetail
+}
+
+/** Every entity contributed by the selected case's OKF products. */
+export const getOntologyEntities = async (): Promise<OntologyEntitiesResponse> => {
+  const response = await axiosInstance.get('/ontology/entities')
+  return response.data
+}
+
+/** One OKF entity plus its OKF-internal relations. */
+export const getOntologyEntity = async (
+  name: string
+): Promise<OntologyEntityDetailResponse> => {
+  const response = await axiosInstance.get(
+    `/ontology/entities/${encodeURIComponent(name)}`
+  )
   return response.data
 }
 
@@ -1680,6 +1764,56 @@ export const queryTextStream = async (
 
 export const insertText = async (text: string): Promise<DocActionResponse> => {
   const response = await axiosInstance.post('/documents/text', { text })
+  return response.data
+}
+
+// ── Law-case-workbench: /analysis/similar-cases (similar-case reference) ──
+
+export type SimilarCaseEntry = {
+  title: string
+  court?: string | null
+  date?: string | null
+  snippet?: string | null
+  url?: string | null
+}
+
+export type SimilarCaseUpdate = {
+  title: string
+  source?: string | null
+  published?: string | null
+  snippet?: string | null
+  url?: string | null
+}
+
+export type SimilarCaseSourceMeta = {
+  status: 'ok' | 'unconfigured' | 'error' | 'skipped'
+  n?: number
+  error?: string
+}
+
+export type SimilarCaseResponse = {
+  cases: SimilarCaseEntry[]
+  updates: SimilarCaseUpdate[]
+  meta: Record<'devnors' | 'anysearch', SimilarCaseSourceMeta>
+  elapsed_ms: number
+}
+
+/**
+ * Dual-source similar-case proxy (backend Task 1): Devnors case law plus
+ * AnySearch dynamic. Per-source isolation — one dead source never 5xxs the
+ * panel; meta reports each source's status. `auto_from_case: false` keeps
+ * the query manual; the panel derives it from the case's ABox facts.
+ */
+export const querySimilarCases = async (
+  query: string,
+  workspace: string | undefined,
+  sources?: string[]
+): Promise<SimilarCaseResponse> => {
+  const response = await axiosInstance.post('/analysis/similar-cases', {
+    query,
+    auto_from_case: false,
+    ...(sources ? { sources } : {}),
+  }, workspace ? { headers: workspaceHeaders(workspace) } : {})
   return response.data
 }
 

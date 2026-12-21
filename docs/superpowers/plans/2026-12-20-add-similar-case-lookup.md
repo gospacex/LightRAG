@@ -556,7 +556,7 @@ git commit -m "feat(similar-cases): dual-source similar-case proxy with per-sour
 > **trace:** plan-ready.md → `### Task 2: 前端分析页面板` | tasks.md → 前端组全部条目
 > **sync:** tasks.md → 前端组全部条目 | plan-ready.md → `### Task 2: 前端分析页面板`
 
-- [ ] **步骤 1：编写失败的 similarCases.test.ts**
+- [x] **步骤 1：编写失败的 similarCases.test.ts**
 
 ```typescript
 // lightrag_webui/src/features/workspace/similarCases.test.ts
@@ -601,12 +601,12 @@ describe('deriveSimilarCaseQuery', () => {
 })
 ```
 
-- [ ] **步骤 2：运行测试验证失败**
+- [x] **步骤 2：运行测试验证失败**
 
 运行：`cd lightrag_webui && bun test src/features/workspace/similarCases.test.ts`
 预期：FAIL，`Cannot find module './similarCases'`。
 
-- [ ] **步骤 3：实现 similarCases.ts**
+- [x] **步骤 3：实现 similarCases.ts**
 
 ```typescript
 // lightrag_webui/src/features/workspace/similarCases.ts
@@ -644,7 +644,7 @@ export const deriveSimilarCaseQuery = (input: SimilarCaseGraphInput): string | n
 }
 ```
 
-- [ ] **步骤 4：追加 API 客户端函数**
+- [x] **步骤 4：追加 API 客户端函数**
 
 修改 `lightrag_webui/src/api/lightrag.ts`，在 `insertText` 之后追加：
 
@@ -692,7 +692,7 @@ export const querySimilarCases = async (
 }
 ```
 
-- [ ] **步骤 5：i18n 补齐 12 locale**
+- [x] **步骤 5：i18n 补齐 12 locale**
 
 .token 用 `board.analysis.similar.*`，在 `lightrag_webui/src/locales/en.json` 的 `board.analysis` 对象内新增（保持既有 key 的 JSON 风格——缩进 2 空格）：
 
@@ -718,7 +718,7 @@ export const querySimilarCases = async (
 - `de.json`、`fr.json`、`ja.json`、`ko.json`、`ru.json`、`uk.json`、`vi.json`、`id.json`、`ar.json`、`zh_TW.json`：各自语言完整翻译（zh_TW 用繁体：類案參考 / 判例參考 / 最新動態 …）
 - 阿拉伯语 RTL locale 的 JSON key 不受影响（纯数据文件）。
 
-- [ ] **步骤 6：SearchPage 内嵌面板**
+- [x] **步骤 6：SearchPage 内嵌面板**
 
 修改 `lightrag_webui/src/features/workspace/pages/SearchPage.tsx`：
 1. import 追加：
@@ -850,12 +850,12 @@ const citeCase = async (entry: SimilarCaseEntry) => {
 
 `SourceStatus` 为面板内小组件：按 `meta.status` 渲染 `statusOk` / `statusUnconfigured` / `statusError`（`statusError` 时显示 `meta.error` 摘要），`skipped` 不渲染。样式用 Tailwind utility class 就近写在面板 section 的 className 里，不新建 CSS 文件。
 
-- [ ] **步骤 7：运行前端门禁**
+- [x] **步骤 7：运行前端门禁**
 
 运行：`cd lightrag_webui && bun test src/features/workspace/similarCases.test.ts && bunx tsc --noEmit && bun run lint`
 预期：PASS（4 tests）+ typecheck 干净 + lint 无新增告警。
 
-- [ ] **步骤 8：Commit**
+- [x] **步骤 8：Commit**
 
 ```bash
 git add lightrag_webui/src/features/workspace/similarCases.ts lightrag_webui/src/features/workspace/similarCases.test.ts lightrag_webui/src/api/lightrag.ts lightrag_webui/src/features/workspace/pages/SearchPage.tsx lightrag_webui/src/locales/
