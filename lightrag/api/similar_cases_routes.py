@@ -19,6 +19,7 @@ Single-worker constraint: the sub-domain discovery cache is process memory.
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from typing import Any, Optional
 
@@ -39,6 +40,9 @@ DEVNORS_TIMEOUT_SECONDS = 15.0
 ANYSEARCH_ENDPOINT = "https://api.anysearch.com/mcp"
 ANYSEARCH_TIMEOUT_SECONDS = 15.0
 ANYSEARCH_MAX_RESULTS = 5
+# auto_from_case with a stale empty form: degrade to a harmless generic
+# query rather than 422 — the panel is expected to pre-fill instead.
+AUTO_DERIVED_QUERY_FALLBACK = "current case materials"
 
 # Per-source outcome: status / count / normalized items / error summary.
 # Both clients return this same Shape so the router's fill loop is uniform
@@ -91,8 +95,6 @@ def _normalize_devnors(raw: Any) -> list[dict[str, Any]]:
 
 def _normalize_anysearch(text: str) -> list[dict[str, Any]]:
     """AnySearch tool result text -> normalized update entries."""
-    import json
-
     try:
         payload = json.loads(text)
     except (TypeError, ValueError):
@@ -144,6 +146,57 @@ async def _query_devnors(query: str) -> SourceOutcome:
         return ("error", 0, [], str(exc)[:200])
 
 
+def _anysearch_headers(api_key: str) -> dict[str, str]:
+    """AnySearch JSON-RPC headers; the key is optional (anonymous limits)."""
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    return headers
+
+
+def _parse_legal_subdomain(text: str) -> tuple[str, dict[str, Any]]:
+    """Parse a ``list_domains`` discovery record into (sub_domain, params).
+
+    The record carries domain-specific required parameters (filters,
+    date_range, ...) that the search call needs — routing it through the
+    update normalizer would drop every field that normalizer does not
+    know. Shape drift or unparsable text returns ("", {}), which degrades
+    the query to general-domain search instead of failing the endpoint.
+    """
+    try:
+        payload = json.loads(text)
+    except (TypeError, ValueError):
+        return ("", {})
+    record = _first_subdomain_record(payload)
+    if record is None:
+        return ("", {})
+    sub_domain = str(record.get("sub_domain") or "")
+    params = {
+        key: value
+        for key, value in record.items()
+        if key not in ("sub_domain", "query_format", "description")
+    }
+    return (sub_domain, params)
+
+
+def _first_subdomain_record(payload: Any) -> dict[str, Any] | None:
+    """Find the first discovery record that declares a sub_domain.
+
+    Shapes seen in the wild: the record itself at the top level, or a
+    wrapper (``sub_domains`` / ``domains``) holding a list of them.
+    """
+    if isinstance(payload, dict):
+        if "sub_domain" in payload:
+            return payload
+        for key in ("sub_domains", "domains", "results"):
+            nested = payload.get(key)
+            if isinstance(nested, list):
+                for item in nested:
+                    if isinstance(item, dict) and "sub_domain" in item:
+                        return item
+    return None
+
+
 async def _discover_legal_subdomain() -> tuple[str, dict[str, Any]]:
     """One shared legal-domain discovery; cached for the process lifetime.
 
@@ -156,9 +209,7 @@ async def _discover_legal_subdomain() -> tuple[str, dict[str, Any]]:
     if _CACHED_LEGAL_SUBDOMAIN is not None:
         return _CACHED_LEGAL_SUBDOMAIN
     api_key = _saved_env_value("ANYSEARCH_API_KEY").strip()
-    headers = {"Content-Type": "application/json"}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
+    headers = _anysearch_headers(api_key)
     sub_domain = ""
     params: dict[str, Any] = {}
     try:
@@ -177,11 +228,7 @@ async def _discover_legal_subdomain() -> tuple[str, dict[str, Any]]:
         content = payload.get("result", {}).get("content", [])
         for item in content:
             if isinstance(item, dict) and item.get("type") == "text":
-                discovered = _normalize_anysearch(item.get("text", ""))
-                if discovered and discovered[0].get("title"):
-                    sub_domain = str(discovered[0]["title"])
-                    params = dict(discovered[0])
-                    params.pop("title", None)
+                sub_domain, params = _parse_legal_subdomain(item.get("text", ""))
                 break
     except Exception:
         pass
@@ -193,9 +240,7 @@ async def _query_anysearch(query: str) -> SourceOutcome:
     """Query AnySearch legal vertical for recent developments; never raises."""
     sub_domain, params = await _discover_legal_subdomain()
     api_key = _saved_env_value("ANYSEARCH_API_KEY").strip()
-    headers = {"Content-Type": "application/json"}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
+    headers = _anysearch_headers(api_key)
     arguments: dict[str, Any] = {
         "query": query,
         "max_results": ANYSEARCH_MAX_RESULTS,
@@ -268,7 +313,7 @@ def create_similar_cases_routes(api_key: Optional[str] = None) -> APIRouter:
         if not query:
             # auto_from_case with a stale empty form: the panel pre-fills
             # instead; degrade to a harmless generic rather than 422.
-            query = "current case materials"
+            query = AUTO_DERIVED_QUERY_FALLBACK
 
         started = time.perf_counter()
         coros: dict[str, Any] = {}

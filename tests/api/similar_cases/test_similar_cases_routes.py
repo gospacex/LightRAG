@@ -84,6 +84,11 @@ def _reset_stubs():
     # test_unconfigured_devnors_makes_no_network_call empties the key and must
     # not leak into the tests that run after it.
     _ENV["DEVNORS_API_KEY"] = "devnors_sk_test"
+    # The discovery cache is module state; a test that populated it (or
+    # degraded it to ("", {})) must not answer the next test's discovery.
+    mod = sys.modules.get("lightrag.api.similar_cases_routes")
+    if mod is not None:
+        mod._CACHED_LEGAL_SUBDOMAIN = None
 
 
 def _devnors_envelope(cases):
@@ -173,3 +178,31 @@ def test_sources_parameter_queries_single_source(client):
     assert response.json()["meta"]["anysearch"]["status"] == "skipped"
     assert len(_StubHttpClient.requests) == 1
     assert "devnors" in _StubHttpClient.requests[0]["url"]
+
+
+def test_legal_subdomain_required_params_survive_discovery(client):
+    """The discovery record's domain-specific parameters must reach the
+    search call — routing it through the update normalizer would drop
+    every field that normalizer does not know."""
+    import json
+
+    _StubHttpClient.text = json.dumps(
+        {
+            "sub_domains": [
+                {
+                    "sub_domain": "legal.china_court",
+                    "filters": {"court_level": "supreme"},
+                    "date_range": {"gte": "2024-01-01"},
+                }
+            ]
+        }
+    )
+    response = _post(client, sources=["anysearch"])
+    assert response.status_code == 200
+    anysearch_calls = [r for r in _StubHttpClient.requests if "anysearch" in r["url"]]
+    assert len(anysearch_calls) == 2  # discovery, then search
+    arguments = anysearch_calls[1]["json"]["params"]["arguments"]
+    assert arguments["sub_domain"] == "legal.china_court"
+    assert arguments["filters"] == {"court_level": "supreme"}
+    assert arguments["date_range"] == {"gte": "2024-01-01"}
+    assert arguments["domain"] == "legal"
