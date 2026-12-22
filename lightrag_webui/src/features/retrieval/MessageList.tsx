@@ -2,7 +2,7 @@ import { ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import Button from '@/components/ui/Button'
 import { ChatMessage } from '@/components/retrieval/ChatMessage'
 import type { MessageWithError } from '@/types/retrieval'
-import { ChevronDownIcon, CopyIcon } from 'lucide-react'
+import { ChevronDownIcon, CopyIcon, SaveIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { copyToClipboard } from '@/utils/clipboard'
@@ -40,6 +40,11 @@ export interface MessageListProps {
   isActive?: boolean
   /** Rendered centered when there are no messages. */
   emptyState?: ReactNode
+  /** Optional save action (the workspace entry's analysis page saves Q&A
+   *  pairs to its AI记录 store). When provided, a save button appears next
+   *  to each question and each COMPLETED answer. Undefined leaves the admin
+   *  page's rendering untouched. */
+  onSaveMessage?: (message: MessageWithError) => void
 }
 
 export default function MessageList({
@@ -47,7 +52,8 @@ export default function MessageList({
   isLoading,
   queryProgress,
   isActive = true,
-  emptyState = null
+  emptyState = null,
+  onSaveMessage
 }: MessageListProps) {
   const { t } = useTranslation()
 
@@ -245,6 +251,22 @@ export default function MessageList({
     return () => clearTimeout(timer)
   }, [isLoading])
 
+  // Pair completeness for the optional save action: a question's pair is
+  // complete once its answer exists and is final (the next message is an
+  // assistant message that is not still streaming); an answer's pair
+  // needs the question above it. Only complete pairs render a save
+  // button, so saving mid-stream or before an answer is not possible.
+  const isUserPairComplete = (index: number): boolean => {
+    const next = messages[index + 1]
+    return (
+      Boolean(next) &&
+      next.role === 'assistant' &&
+      !(index + 1 === messages.length - 1 && isLoading)
+    )
+  }
+  const isAssistantPairComplete = (index: number): boolean =>
+    messages[index - 1]?.role === 'user' && !(index === messages.length - 1 && isLoading)
+
   const lastMessage = messages[messages.length - 1]
   const answerLines =
     announced && lastMessage && announced.id === lastMessage.id ? announced.lines : []
@@ -373,18 +395,32 @@ export default function MessageList({
                   className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'} items-end gap-2`}
                 >
                   {message.role === 'user' && (
-                    <Button
-                      onClick={() => handleCopyMessage(message)}
-                      // 24px visual; ::after widens the TOUCH target to 44px
-                      // (PRD ≥44px) without inflating the message layout.
-                      className="relative mb-2 size-6 shrink-0 rounded-md opacity-60 transition-opacity after:absolute after:-inset-2.5 after:content-[''] hover:opacity-100"
-                      tooltip={t('retrievePanel.chatMessage.copyTooltip')}
-                      aria-label={t('retrievePanel.chatMessage.copyTooltip')}
-                      variant="ghost"
-                      size="icon"
-                    >
-                      <CopyIcon className="size-4" aria-hidden="true" />
-                    </Button>
+                    <>
+                      <Button
+                        onClick={() => handleCopyMessage(message)}
+                        // 24px visual; ::after widens the TOUCH target to 44px
+                        // (PRD ≥44px) without inflating the message layout.
+                        className="relative mb-2 size-6 shrink-0 rounded-md opacity-60 transition-opacity after:absolute after:-inset-2.5 after:content-[''] hover:opacity-100"
+                        tooltip={t('retrievePanel.chatMessage.copyTooltip')}
+                        aria-label={t('retrievePanel.chatMessage.copyTooltip')}
+                        variant="ghost"
+                        size="icon"
+                      >
+                        <CopyIcon className="size-4" aria-hidden="true" />
+                      </Button>
+                      {onSaveMessage && isUserPairComplete(idx) && (
+                        <Button
+                          onClick={() => onSaveMessage(message)}
+                          className="relative mb-2 size-6 shrink-0 rounded-md opacity-60 transition-opacity after:absolute after:-inset-2.5 after:content-[''] hover:opacity-100"
+                          tooltip={t('board.analysis.saveTooltip')}
+                          aria-label={t('board.analysis.saveTooltip')}
+                          variant="ghost"
+                          size="icon"
+                        >
+                          <SaveIcon className="size-4" aria-hidden="true" />
+                        </Button>
+                      )}
+                    </>
                   )}
                   <ChatMessage
                     message={message}
@@ -401,16 +437,30 @@ export default function MessageList({
                     }
                   />
                   {message.role === 'assistant' && (
-                    <Button
-                      onClick={() => handleCopyMessage(message)}
-                      className="relative mb-2 size-6 shrink-0 rounded-md opacity-60 transition-opacity after:absolute after:-inset-2.5 after:content-[''] hover:opacity-100"
-                      tooltip={t('retrievePanel.chatMessage.copyTooltip')}
-                      aria-label={t('retrievePanel.chatMessage.copyTooltip')}
-                      variant="ghost"
-                      size="icon"
-                    >
-                      <CopyIcon className="size-4" aria-hidden="true" />
-                    </Button>
+                    <>
+                      <Button
+                        onClick={() => handleCopyMessage(message)}
+                        className="relative mb-2 size-6 shrink-0 rounded-md opacity-60 transition-opacity after:absolute after:-inset-2.5 after:content-[''] hover:opacity-100"
+                        tooltip={t('retrievePanel.chatMessage.copyTooltip')}
+                        aria-label={t('retrievePanel.chatMessage.copyTooltip')}
+                        variant="ghost"
+                        size="icon"
+                      >
+                        <CopyIcon className="size-4" aria-hidden="true" />
+                      </Button>
+                      {onSaveMessage && isAssistantPairComplete(idx) && (
+                        <Button
+                          onClick={() => onSaveMessage(message)}
+                          className="relative mb-2 size-6 shrink-0 rounded-md opacity-60 transition-opacity after:absolute after:-inset-2.5 after:content-[''] hover:opacity-100"
+                          tooltip={t('board.analysis.saveTooltip')}
+                          aria-label={t('board.analysis.saveTooltip')}
+                          variant="ghost"
+                          size="icon"
+                        >
+                          <SaveIcon className="size-4" aria-hidden="true" />
+                        </Button>
+                      )}
+                    </>
                   )}
                 </div>
               )

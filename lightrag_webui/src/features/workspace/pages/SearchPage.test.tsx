@@ -88,14 +88,44 @@ const ask = async () => {
 }
 
 describe('SearchPage case scope (bug4)', () => {
+  /** The 案件 dropdown (accessible name "Case") mirrors the store selection. */
+  const caseSelect = () => screen.getByRole('combobox', { name: 'Case' }) as HTMLSelectElement
+
+  // A controlled <select> renders '' when its value matches no option, so the
+  // dropdown's option list (the created cases) must reach the page.
+  beforeEach(() => {
+    apiModule.__setAxiosAdapterForTests(async (config: any) => {
+      if (config.url === '/workspaces') {
+        return {
+          data: {
+            workspaces: [
+              { workspace: 'board-case', documents: 0, pipeline_busy: false },
+              { workspace: 'case-x', documents: 0, pipeline_busy: false }
+            ],
+            default: null
+          },
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config
+        }
+      }
+      return { data: {}, status: 200, statusText: 'OK', headers: {}, config }
+    })
+  })
+
+  afterEach(() => {
+    apiModule.__setAxiosAdapterForTests(undefined)
+  })
+
   test('a deep link adopts the case and every chat request carries its workspace', async () => {
     renderAt('/analysis/case-x')
 
     // The deep link's case becomes the current case: the store selection is
     // what the request layer turns into the LIGHTRAG-WORKSPACE header.
     await waitFor(() => expect(useWorkspaceStore.getState().workspace).toBe('case-x'))
-    expect(screen.getByText('case-x')).toBeTruthy()
-    expect(screen.getByText(/Q&A and retrieval are scoped to this case's evidence/)).toBeTruthy()
+    // the option list lands with the fetched case list
+    await waitFor(() => expect(caseSelect().value).toBe('case-x'))
 
     await ask()
 
@@ -111,9 +141,9 @@ describe('SearchPage case scope (bug4)', () => {
     renderAt('/analysis')
 
     expect(useWorkspaceStore.getState().workspace).toBe('board-case')
-    expect(screen.getByText('board-case')).toBeTruthy()
+    await waitFor(() => expect(caseSelect().value).toBe('board-case'))
 
-    await ask()
+    ask()
 
     expect(queryCall()?.headers['LIGHTRAG-WORKSPACE']).toBe('board-case')
   })
@@ -125,15 +155,25 @@ describe('SearchPage case scope (bug4)', () => {
     // 'not a case' fails the workspace name pattern; adopting it would make
     // every request fail closed with 400, so the board's case stays.
     expect(useWorkspaceStore.getState().workspace).toBe('board-case')
-    expect(screen.getByText('board-case')).toBeTruthy()
-    expect(screen.queryByText('not a case')).toBeNull()
+    await waitFor(() => expect(caseSelect().value).toBe('board-case'))
+    expect(caseSelect().querySelector('option[value="not a case"]')).toBeNull()
   })
 
-  test('no case anywhere shows the select-a-case scope note', () => {
+  test('the 全部 option drops the case scope: requests carry no workspace header', async () => {
+    useWorkspaceStore.setState({ workspace: 'board-case' })
     renderAt('/analysis')
 
+    expect(useWorkspaceStore.getState().workspace).toBe('board-case')
+
+    fireEvent.change(caseSelect(), { target: { value: '' } })
     expect(useWorkspaceStore.getState().workspace).toBe('')
-    expect(screen.getByText(/Select the current case on the left first/)).toBeTruthy()
+
+    await ask()
+
+    // '' selects the server's default workspace: no header is injected, so
+    // there is nothing case-scoped left to leak.
+    const call = queryCall()
+    expect(call?.headers['LIGHTRAG-WORKSPACE']).toBeUndefined()
   })
 })
 

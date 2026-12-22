@@ -575,7 +575,7 @@
   "board": {
     "nav": {
       "board": "Board",
-      "source": "Evidence",
+      "source": "자료",
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "Analysis",
@@ -591,7 +591,7 @@
     },
     "title": {
       "board": "Case board",
-      "source": "증거",
+      "source": "자료",
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "사건 분석",
@@ -624,7 +624,7 @@
     },
     "subtitle": {
       "board": "Every case, placed in the lane its material status puts it in",
-      "source": "현재 사건의 증거 자료실 및 처리 상태",
+      "source": "현재 사건의 자료실 및 처리 상태",
       "graph": "Entities and relations — visual, editable",
       "ontology": "The case's concept system and entity types",
       "analysis": "사건 지식 베이스에 질의 — 이벤트 연쇄 및 증거 출처 필터 포함",
@@ -635,7 +635,7 @@
       "comingSoon": "This module lands in a later wave"
     },
     "moduleDesc": {
-      "source": "증거: 업로드, 변환 통계, 각 자료의 RAW / markdown / OKF 파생 보기.",
+      "source": "자료: 업로드, 변환 통계, 각 자료의 RAW / markdown / OKF 파생 보기.",
       "graph": "The case's graph: entity and relation visualization. Edit entity properties, merge nodes and create relations — every change writes into the current case.",
       "ontology": "The case's concept system: a concept tree aggregated by entity type, atomic concepts and similar-concept alignment.",
       "analysis": "사건 분석: 이벤트 연쇄 및 증거 출처 필터가 포함된 대화형 질의 보기.",
@@ -955,7 +955,7 @@
       "no": "아니오",
       "stages": {
         "raw": "Source evidence",
-        "cleaning": "Cleaning",
+        "cleaning": "클리닝 MD",
         "okf": "OKF"
       },
       "stageHint": {
@@ -1005,7 +1005,14 @@
         "pending": "RAG not indexed"
       },
       "retry": "Retry",
-      "notReady": "Still not generated after re-running; check the LLM settings or retry later"
+      "notReady": "Still not generated after re-running; check the LLM settings or retry later",
+      "aiRecords": {
+        "title": "AI 기록",
+        "empty": "저장된 Q&A가 아직 없습니다——분석 페이지에서 Q&A를 저장하면 여기에 표시됩니다.",
+        "delete": "삭제",
+        "caseDefault": "기본 사건"
+      },
+      "aiRecordsTab": "AI 기록"
     },
     "analysis": {
       "selectCase": "Select the current case on the left first.",
@@ -1060,7 +1067,10 @@
         "emptyHint": "아직 결과가 없습니다. 키워드를 조정하세요.",
         "query": "검색",
         "citeFailed": "인용 실패 — 지식 베이스가 변경되지 않았습니다."
-      }
+      },
+      "saveTooltip": "이 Q&A를 AI 기록에 저장",
+      "saved": "AI 기록에 저장했습니다",
+      "duplicate": "같은 Q&A가 이미 있습니다"
     },
     "search": {
       "all": "All",
@@ -1071,7 +1081,9 @@
       "entity": "Entity",
       "relation": "Relation",
       "source": "Source",
-      "traceability": "Traceability"
+      "traceability": "Traceability",
+      "case": "사건",
+      "caseAll": "모든 사건"
     },
     "provenance": {
       "note": "Provenance shows only the evidence chunks the system actually retrieved. “Associated” means a related chunk was found for a passage; it does not mean the passage was verified. Review passages and numbers marked “not found”.",

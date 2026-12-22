@@ -575,7 +575,7 @@
   "board": {
     "nav": {
       "board": "Board",
-      "source": "Evidence",
+      "source": "Documents",
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "Analysis",
@@ -591,7 +591,7 @@
     },
     "title": {
       "board": "Case board",
-      "source": "证据",
+      "source": "المستندات",
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "案件分析",
@@ -624,7 +624,7 @@
     },
     "subtitle": {
       "board": "Every case, placed in the lane its material status puts it in",
-      "source": "当前案件的证据库与处理状态",
+      "source": "مكتبة مستندات القضية الحالية وحالة معالجتها",
       "graph": "Entities and relations — visual, editable",
       "ontology": "The case's concept system and entity types",
       "analysis": "就案件知识库提问，附事件链与证据溯源过滤",
@@ -635,7 +635,7 @@
       "comingSoon": "This module lands in a later wave"
     },
     "moduleDesc": {
-      "source": "证据：上传材料、查看转换统计，每份材料的 RAW / markdown / OKF 衍生视图。",
+      "source": "المستندات: تحميل المواد، ومراقبة إحصائيات التحويل، وتصفح العروض المشتقة RAW / markdown / OKF لكل مادة.",
       "graph": "The case's graph: entity and relation visualization. Edit entity properties, merge nodes and create relations — every change writes into the current case.",
       "ontology": "The case's concept system: a concept tree aggregated by entity type, atomic concepts and similar-concept alignment.",
       "analysis": "案件分析：向案件知识库提问的对话，附事件链提取与证据溯源过滤（证据来源 / 块类型）。",
@@ -1005,7 +1005,14 @@
         "pending": "RAG not indexed"
       },
       "retry": "Retry",
-      "notReady": "Still not generated after re-running; check the LLM settings or retry later"
+      "notReady": "Still not generated after re-running; check the LLM settings or retry later",
+      "aiRecords": {
+        "title": "سجلات الذكاء الاصطناعي",
+        "empty": "لا توجد أزواج أسئلة وأجوبة محفوظة بعد — احفظ سؤالاً وجواباً من صفحة التحليل ليظهر هنا.",
+        "delete": "حذف",
+        "caseDefault": "القضية الافتراضية"
+      },
+      "aiRecordsTab": "سجلات الذكاء الاصطناعي"
     },
     "analysis": {
       "selectCase": "Select the current case on the left first.",
@@ -1060,7 +1067,10 @@
         "emptyHint": "لا توجد نتائج بعد. اضبط الكلمات المفتاحية.",
         "query": "بحث",
         "citeFailed": "فشل الاستشهاد — لم تتغير قاعدة المعارف."
-      }
+      },
+      "saveTooltip": "احفظ هذا السؤال والجواب في سجلات الذكاء الاصطناعي",
+      "saved": "تم الحفظ في سجلات الذكاء الاصطناعي",
+      "duplicate": "زوج السؤال والجواب هذا موجود بالفعل"
     },
     "search": {
       "all": "All",
@@ -1071,7 +1081,9 @@
       "entity": "Entity",
       "relation": "Relation",
       "source": "Source",
-      "traceability": "Traceability"
+      "traceability": "Traceability",
+      "case": "Case",
+      "caseAll": "All cases"
     },
     "provenance": {
       "note": "Provenance shows only the evidence chunks the system actually retrieved. “Associated” means a related chunk was found for a passage; it does not mean the passage was verified. Review passages and numbers marked “not found”.",

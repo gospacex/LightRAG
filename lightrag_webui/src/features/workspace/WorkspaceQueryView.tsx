@@ -1,13 +1,17 @@
 import { useCallback, useState } from 'react'
 import { useQuerySettingsStore } from '@/stores/querySettings'
 import { useWorkspaceRetrievalHistoryStore } from '@/stores/workspaceRetrievalHistory'
+import { useAiRecordsStore } from '@/stores/aiRecords'
+import { useWorkspaceStore } from '@/stores/workspace'
 import MessageList from '@/features/retrieval/MessageList'
 import QueryComposer from '@/features/retrieval/QueryComposer'
 import { useQuerySession } from '@/features/retrieval/useQuerySession'
 import WorkspaceEmptyState from './WorkspaceEmptyState'
 import type { PresetPrompt } from './analysisPresets'
 import type { QuerySettings } from '@/stores/querySettings'
+import type { MessageWithError } from '@/types/retrieval'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import { prepareQueryInput, SUPPORTED_QUERY_MODES } from '@/features/retrieval/queryInput'
 import type { QueryMode } from '@/api/lightrag'
 import { workspaceQuerySettingsSnapshot } from './querySettingsSnapshot'
@@ -65,6 +69,34 @@ export default function WorkspaceQueryView({
     // admin prompt-history from this entry (that would write settings-storage).
   })
 
+  const currentWorkspace = useWorkspaceStore.use.workspace()
+
+  // AI记录 save action: saving from either side of a Q&A pair stores the
+  // pair as ONE record (question + answer + the case it was answered
+  // under). MessageList only offers the button on complete pairs, so
+  // question and answer are both present here.
+  const handleSaveMessage = useCallback(
+    (message: MessageWithError) => {
+      const index = session.messages.findIndex((entry) => entry.id === message.id)
+      const questionMessage = message.role === 'user' ? message : session.messages[index - 1]
+      const answerMessage = message.role === 'user' ? session.messages[index + 1] : message
+      if (!questionMessage || questionMessage.role !== 'user') return
+      if (!answerMessage || answerMessage.role !== 'assistant') return
+      const question = questionMessage.content ?? ''
+      const answer = answerMessage.displayContent ?? answerMessage.content ?? ''
+      if (!question.trim() || !answer.trim()) return
+      const saved = useAiRecordsStore
+        .getState()
+        .saveRecord({ question, answer, case: currentWorkspace })
+      if (saved) {
+        toast.success(t('board.analysis.saved'))
+      } else {
+        toast.info(t('board.analysis.duplicate'))
+      }
+    },
+    [session.messages, currentWorkspace, t]
+  )
+
   const handleSend = useCallback(
     (input: string): string | null => {
       const prepared = prepareQueryInput(input, mode)
@@ -105,6 +137,7 @@ export default function WorkspaceQueryView({
         queryProgress={session.queryProgress}
         isActive={true}
         emptyState={<WorkspaceEmptyState />}
+        onSaveMessage={handleSaveMessage}
       />
       {/* 查询方式: which LightRAG /query strategy answers the next question.
           Placed directly above the composer so it reads as part of the input. */}
