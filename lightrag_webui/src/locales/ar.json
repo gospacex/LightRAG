@@ -262,6 +262,12 @@
       "other": "أخرى"
     },
     "sideBar": {
+      "groups": {
+        "layout": "تخطيط",
+        "view": "عرض",
+        "legend": "مفتاح",
+        "settings": "إعدادات"
+      },
       "settings": {
         "settings": "الإعدادات",
         "healthCheck": "فحص الحالة",
@@ -285,6 +291,7 @@
         "refreshLayout": "تحديث التخطيط"
       },
       "zoomControl": {
+        "viewControls": "عناصر التحكم في العرض",
         "zoomIn": "تكبير",
         "zoomOut": "تصغير",
         "resetZoom": "إعادة تعيين التكبير",

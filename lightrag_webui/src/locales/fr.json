@@ -262,6 +262,12 @@
       "other": "Autre"
     },
     "sideBar": {
+      "groups": {
+        "layout": "Disposition",
+        "view": "Vue",
+        "legend": "Légende",
+        "settings": "Paramètres"
+      },
       "settings": {
         "settings": "Paramètres",
         "healthCheck": "Vérification de l'état",
@@ -285,6 +291,7 @@
         "refreshLayout": "Actualiser la mise en page"
       },
       "zoomControl": {
+        "viewControls": "Commandes d'affichage",
         "zoomIn": "Zoom avant",
         "zoomOut": "Zoom arrière",
         "resetZoom": "Réinitialiser le zoom",

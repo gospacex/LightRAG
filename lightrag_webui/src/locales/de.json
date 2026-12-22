@@ -262,6 +262,12 @@
       "other": "Sonstiges"
     },
     "sideBar": {
+      "groups": {
+        "layout": "Layout",
+        "view": "Ansicht",
+        "legend": "Legende",
+        "settings": "Einstellungen"
+      },
       "settings": {
         "settings": "Einstellungen",
         "healthCheck": "Gesundheitsprüfung",
@@ -285,6 +291,7 @@
         "refreshLayout": "Layout aktualisieren"
       },
       "zoomControl": {
+        "viewControls": "Ansichtssteuerung",
         "zoomIn": "Vergrößern",
         "zoomOut": "Verkleinern",
         "resetZoom": "Zoom zurücksetzen",

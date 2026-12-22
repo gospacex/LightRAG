@@ -262,6 +262,12 @@
       "other": "その他"
     },
     "sideBar": {
+      "groups": {
+        "layout": "レイアウト",
+        "view": "表示",
+        "legend": "凡例",
+        "settings": "設定"
+      },
       "settings": {
         "settings": "設定",
         "healthCheck": "ヘルスチェック",
@@ -285,6 +291,7 @@
         "refreshLayout": "レイアウトを更新"
       },
       "zoomControl": {
+        "viewControls": "表示コントロール",
         "zoomIn": "ズームイン",
         "zoomOut": "ズームアウト",
         "resetZoom": "ズームをリセット",

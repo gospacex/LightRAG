@@ -244,8 +244,11 @@ const GraphLabels = () => {
     }
   }, [reloadPopularLabels, bumpDropdownData])
 
+  // Floating-panel tokens (bg-background/60 backdrop-blur-lg border-2 rounded-xl)
+  // match the grouped control panel and the legend, so all three overlay
+  // surfaces speak the same visual language.
   return (
-    <div className="flex items-center">
+    <div className="flex items-center bg-background/60 rounded-xl border-2 p-2">
       {/* Always show refresh button */}
       <Button
         size="icon"

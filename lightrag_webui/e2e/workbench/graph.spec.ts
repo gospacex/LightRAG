@@ -31,6 +31,9 @@ import {
 /** Zoom control accessible names from ZoomControl.tsx tooltips. */
 const ZOOM_CONTROLS = ['Zoom In', 'Zoom Out', 'Reset Zoom', 'Rotate Camera']
 
+/** ZoomControl trigger accessible name (tooltip → aria-label). */
+const VIEW_CONTROLS_TRIGGER = 'View Controls'
+
 test.describe('workbench acceptance — graph panel (item 12)', () => {
   test('item 12a: graph page mounts with zoom controls', async ({ page }) => {
     const report = beginReport('graph-zoom')
@@ -42,6 +45,10 @@ test.describe('workbench acceptance — graph panel (item 12)', () => {
     // The lazy GraphViewer's sigma canvas + control strip mount; one zoom
     // control per shipped button. Node rendering additionally needs graph
     // data (see item 12b).
+    // ZoomControl uses progressive disclosure: open its popover first so the
+    // Command list items (Zoom In / Zoom Out / Reset Zoom / Rotate Camera)
+    // are actually rendered before asserting their text.
+    await page.getByLabel(VIEW_CONTROLS_TRIGGER).first().click().catch(() => {})
     const zoomText = await pageShowsText(page, ZOOM_CONTROLS)
     const labelList = await waitForApi(
       page,
@@ -78,6 +85,9 @@ test.describe('workbench acceptance — graph panel (item 12)', () => {
       entity_name: 'Alpha Corp',
       entity_data: { description: 'Plaintiff company', entity_type: 'organization' },
     })
+    // ZoomControl progressive disclosure: open the popover so the zoom
+    // control labels it contains are on screen alongside the shell text.
+    await page.getByLabel(VIEW_CONTROLS_TRIGGER).first().click().catch(() => {})
     const shellShows = await pageShowsText(page, [
       'Graph',
       'graph',
