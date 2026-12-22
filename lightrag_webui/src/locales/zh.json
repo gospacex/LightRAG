@@ -575,7 +575,7 @@
   "board": {
     "nav": {
       "board": "看板",
-      "source": "证据",
+      "source": "资料",
       "graph": "图谱",
       "ontology": "本体",
       "analysis": "分析",
@@ -591,7 +591,7 @@
     },
     "title": {
       "board": "看板",
-      "source": "证据",
+      "source": "资料",
       "graph": "图谱",
       "ontology": "本体",
       "analysis": "案件分析",
@@ -624,7 +624,7 @@
     },
     "subtitle": {
       "board": "按案件状态分泳道管理，点击案件卡片进入案件详情",
-      "source": "当前案件的证据库与处理状态",
+      "source": "当前案件的材料库与处理状态",
       "graph": "实体与关系的可视化与编辑",
       "ontology": "概念体系与实体类型管理",
       "analysis": "就案件知识库提问，附事件链与证据溯源过滤",
@@ -635,7 +635,7 @@
       "comingSoon": "该模块在后续波次中实现"
     },
     "moduleDesc": {
-      "source": "证据：上传材料、查看转换统计，每份材料的 RAW / markdown / OKF 衍生视图。",
+      "source": "资料：上传材料、查看转换统计，每份材料的 RAW / markdown / OKF 衍生视图。",
       "graph": "案件图谱：实体与关系的可视化。支持实体属性编辑、节点合并与关系新建——全部改动直接写入当前案件。",
       "ontology": "案件的概念体系：按实体类型聚合的案件概念树、原子概念与相似概念对齐。",
       "analysis": "案件分析：向案件知识库提问的对话，附事件链提取与证据溯源过滤（证据来源 / 块类型）。",
@@ -955,7 +955,7 @@
       "no": "否",
       "stages": {
         "raw": "源证",
-        "cleaning": "清洗",
+        "cleaning": "清洗MD",
         "okf": "OKF"
       },
       "stageHint": {
@@ -1005,7 +1005,14 @@
         "pending": "RAG 未完成"
       },
       "retry": "重试",
-      "notReady": "重新生成后仍未完成，请检查 LLM 配置或稍后重试"
+      "notReady": "重新生成后仍未完成，请检查 LLM 配置或稍后重试",
+      "aiRecords": {
+        "title": "AI记录",
+        "empty": "还没有保存的问答记录——在「分析」页保存一组问答后会显示在这里。",
+        "delete": "删除",
+        "caseDefault": "默认案件"
+      },
+      "aiRecordsTab": "AI记录"
     },
     "analysis": {
       "selectCase": "请先在左侧选择当前案件。",
@@ -1060,7 +1067,10 @@
         "emptyHint": "暂无结果，调整关键词",
         "query": "检索",
         "citeFailed": "引用失败——知识库未改动。"
-      }
+      },
+      "saveTooltip": "保存此问答到 AI记录",
+      "saved": "已保存到 AI记录",
+      "duplicate": "相同的问答已存在"
     },
     "search": {
       "all": "全部",
@@ -1071,7 +1081,9 @@
       "entity": "实体",
       "relation": "关系",
       "source": "来源",
-      "traceability": "溯源"
+      "traceability": "溯源",
+      "case": "案件",
+      "caseAll": "全部案件"
     },
     "provenance": {
       "note": "溯源只呈现系统实际检索到的证据片段。“已关联”表示为该段找到了相关片段，不代表内容已被核实；“未找到”的段落与数字请人工核对。",

@@ -575,7 +575,7 @@
   "board": {
     "nav": {
       "board": "Board",
-      "source": "Evidence",
+      "source": "資料",
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "Analysis",
@@ -591,7 +591,7 @@
     },
     "title": {
       "board": "Case board",
-      "source": "証拠",
+      "source": "資料",
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "案件分析",
@@ -624,7 +624,7 @@
     },
     "subtitle": {
       "board": "Every case, placed in the lane its material status puts it in",
-      "source": "現在の案件の証拠库と処理状態",
+      "source": "現在の案件の資料库と処理状態",
       "graph": "Entities and relations — visual, editable",
       "ontology": "The case's concept system and entity types",
       "analysis": "ナレッジベースへの質問 — イベント連と証拠の所在フィルタ付き",
@@ -635,7 +635,7 @@
       "comingSoon": "This module lands in a later wave"
     },
     "moduleDesc": {
-      "source": "証拠：アップロード、変換統計、各資料の RAW / markdown / OKF 派生ビュー。",
+      "source": "資料：アップロード、変換統計、各資料の RAW / markdown / OKF 派生ビュー。",
       "graph": "The case's graph: entity and relation visualization. Edit entity properties, merge nodes and create relations — every change writes into the current case.",
       "ontology": "The case's concept system: a concept tree aggregated by entity type, atomic concepts and similar-concept alignment.",
       "analysis": "案件分析：タイムラインと証拠の所在フィルタ付きの対話クエリ。",
@@ -955,7 +955,7 @@
       "no": "いいえ",
       "stages": {
         "raw": "Source evidence",
-        "cleaning": "Cleaning",
+        "cleaning": "クリーンMD",
         "okf": "OKF"
       },
       "stageHint": {
@@ -1005,7 +1005,14 @@
         "pending": "RAG not indexed"
       },
       "retry": "Retry",
-      "notReady": "Still not generated after re-running; check the LLM settings or retry later"
+      "notReady": "Still not generated after re-running; check the LLM settings or retry later",
+      "aiRecords": {
+        "title": "AI記録",
+        "empty": "保存されたQ&Aはまだありません——分析ページで问答を保存すると表示されます。",
+        "delete": "削除",
+        "caseDefault": "デフォルト案件"
+      },
+      "aiRecordsTab": "AI記録"
     },
     "analysis": {
       "selectCase": "Select the current case on the left first.",
@@ -1060,7 +1067,10 @@
         "emptyHint": "結果がまだありません。キーワードを調節してください。",
         "query": "検索",
         "citeFailed": "引用に失敗しました——ナレッジベースは変更されていません。"
-      }
+      },
+      "saveTooltip": "このQ&AをAI記録へ保存",
+      "saved": "AI記録へ保存しました",
+      "duplicate": "同じQ&Aは既に存在します"
     },
     "search": {
       "all": "All",
@@ -1071,7 +1081,9 @@
       "entity": "Entity",
       "relation": "Relation",
       "source": "Source",
-      "traceability": "Traceability"
+      "traceability": "Traceability",
+      "case": "案件",
+      "caseAll": "すべての案件"
     },
     "provenance": {
       "note": "Provenance shows only the evidence chunks the system actually retrieved. “Associated” means a related chunk was found for a passage; it does not mean the passage was verified. Review passages and numbers marked “not found”.",

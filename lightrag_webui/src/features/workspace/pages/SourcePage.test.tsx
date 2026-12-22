@@ -4,8 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { renderWithProviders } from '@/test/render'
 import * as apiModule from '@/api/lightrag'
 import SourcePage from './SourcePage'
+import { useAiRecordsStore } from '@/stores/aiRecords'
 
-/** Three stages, three different artifact lists — the 证据 page contract. */
+/** Three stages plus AI记录 — the 资料 page contract. */
 const DOCS = [
   {
     id: 'doc-original',
@@ -76,14 +77,15 @@ afterEach(() => {
   apiModule.__setAxiosAdapterForTests(undefined)
 })
 
-describe('SourcePage (证据) three-stage tabs', () => {
-  test('shows the three stage tabs with the raw list active by default', async () => {
+describe('SourcePage (资料) four tabs', () => {
+  test('shows the four tabs with the raw list active by default', async () => {
     stubAdapter()
     renderWithProviders(<SourcePage />)
 
     expect(screen.getByRole('tab', { name: 'Source evidence' })).toBeTruthy()
     expect(screen.getByRole('tab', { name: 'Cleaning' })).toBeTruthy()
     expect(screen.getByRole('tab', { name: 'OKF' })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'AI records' })).toBeTruthy()
     expect(screen.getByRole('tab', { name: 'Source evidence' }).getAttribute('aria-selected')).toBe('true')
     expect(screen.getByText('Original evidence files - read-only, cannot be edited')).toBeTruthy()
     expect(await screen.findByRole('list')).toBeTruthy()
@@ -119,5 +121,49 @@ describe('SourcePage (证据) three-stage tabs', () => {
     const list = await screen.findByRole('list')
     expect(list.textContent).toContain('证言.okf')
     expect(screen.queryByRole('button', { name: /^Edit \.md:/ })).toBeNull()
+  })
+
+  test('AI记录 tab lists saved pairs newest first and deletes one', async () => {
+    stubAdapter()
+    localStorage.setItem(
+      'lightrag::ai-records',
+      JSON.stringify({
+        state: {
+          records: [
+            {
+              id: 'rec-new',
+              question: '新问题',
+              answer: '新回答',
+              case: '案件A',
+              savedAt: '2026-01-02T00:00:00.000Z'
+            },
+            {
+              id: 'rec-old',
+              question: '旧问题',
+              answer: '旧回答',
+              case: '案件A',
+              savedAt: '2026-01-01T00:00:00.000Z'
+            }
+          ]
+        },
+        version: 0
+      })
+    )
+    // The store hydrated at import time, before localStorage was seeded.
+    useAiRecordsStore.persist.rehydrate()
+    const user = userEvent.setup()
+    renderWithProviders(<SourcePage />)
+
+    await user.click(screen.getByRole('tab', { name: 'AI records' }))
+    const aiList = await screen.findByRole('list')
+    expect(aiList.textContent.indexOf('新问题')).toBeLessThan(aiList.textContent.indexOf('旧问题'))
+    expect(screen.getByText('新问题')).toBeTruthy()
+    expect(screen.getByText('旧问题')).toBeTruthy()
+    expect(screen.getByText('旧回答')).toBeTruthy()
+    expect(screen.getAllByText('案件A')).toHaveLength(2)
+
+    // Two records render two delete buttons; the first one is the newest pair.
+    await user.click(screen.getAllByRole('button', { name: /Delete/ })[0])
+    await waitFor(() => expect(screen.queryByText('新问题')).toBeNull())
   })
 })

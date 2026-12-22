@@ -575,7 +575,7 @@
   "board": {
     "nav": {
       "board": "Board",
-      "source": "證據",
+      "source": "資料",
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "Analysis",
@@ -591,7 +591,7 @@
     },
     "title": {
       "board": "Case board",
-      "source": "證據",
+      "source": "資料",
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "案件分析",
@@ -624,7 +624,7 @@
     },
     "subtitle": {
       "board": "Every case, placed in the lane its material status puts it in",
-      "source": "目前案件的證據庫與處理狀態",
+      "source": "目前案件的資料庫與處理狀態",
       "graph": "Entities and relations — visual, editable",
       "ontology": "The case's concept system and entity types",
       "analysis": "就案件知識庫提問，附事件鏈與證據溯源篩選",
@@ -635,7 +635,7 @@
       "comingSoon": "This module lands in a later wave"
     },
     "moduleDesc": {
-      "source": "證據：上傳材料、查看轉換統計，每份材料的 RAW / markdown / OKF 衍生檢視。",
+      "source": "資料：上傳材料、查看轉換統計，每份材料的 RAW / markdown / OKF 衍生檢視。",
       "graph": "The case's graph: entity and relation visualization. Edit entity properties, merge nodes and create relations — every change writes into the current case.",
       "ontology": "The case's concept system: a concept tree aggregated by entity type, atomic concepts and similar-concept alignment.",
       "analysis": "案件分析：向案件知識庫提問的對話，附事件鏈提取與證據溯源篩選（證據來源 / 塊類型）。",
@@ -955,7 +955,7 @@
       "no": "否",
       "stages": {
         "raw": "Source evidence",
-        "cleaning": "Cleaning",
+        "cleaning": "清洗MD",
         "okf": "OKF"
       },
       "stageHint": {
@@ -1005,7 +1005,14 @@
         "pending": "RAG 未完成"
       },
       "retry": "重试",
-      "notReady": "重新產生後仍未完成，請檢查 LLM 設定或稍後重試"
+      "notReady": "重新產生後仍未完成，請檢查 LLM 設定或稍後重試",
+      "aiRecords": {
+        "title": "AI記錄",
+        "empty": "還沒有儲存的問答記錄——在「分析」頁儲存一組問答後會顯示在這裡。",
+        "delete": "刪除",
+        "caseDefault": "預設案件"
+      },
+      "aiRecordsTab": "AI記錄"
     },
     "analysis": {
       "selectCase": "Select the current case on the left first.",
@@ -1060,7 +1067,10 @@
         "emptyHint": "尚無結果，請調整關鍵字",
         "query": "檢索",
         "citeFailed": "引用失敗——知識庫未改動。"
-      }
+      },
+      "saveTooltip": "儲存此問答到 AI記錄",
+      "saved": "已儲存到 AI記錄",
+      "duplicate": "相同的問答已存在"
     },
     "search": {
       "all": "All",
@@ -1071,7 +1081,9 @@
       "entity": "Entity",
       "relation": "Relation",
       "source": "Source",
-      "traceability": "Traceability"
+      "traceability": "Traceability",
+      "case": "案件",
+      "caseAll": "全部案件"
     },
     "provenance": {
       "note": "溯源只呈現系統實際檢索到的證據片段。「已關聯」表示為該段找到了相關片段，不代表內容已被核實；「未找到」的段落與數字請人工核對。",

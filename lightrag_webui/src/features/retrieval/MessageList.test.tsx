@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { afterEach, beforeAll, describe, expect, jest, test } from 'bun:test'
-import { act, cleanup, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 import { renderWithProviders } from '@/test/render'
 import type { MessageWithError } from '@/types/retrieval'
@@ -47,6 +47,43 @@ beforeAll(async () => {
 afterEach(() => {
   if (jest.isFakeTimers()) jest.useRealTimers()
   cleanup()
+})
+
+describe('message list save action (AI records)', () => {
+  test('a complete pair offers the save action on both sides, an in-flight answer offers none', async () => {
+    const onSave = jest.fn()
+    renderWithProviders(
+      <MessageList
+        messages={conversation(ANSWER)}
+        isLoading={false}
+        queryProgress={null}
+        onSaveMessage={onSave}
+      />
+    )
+
+    const saveButtons = await screen.findAllByRole('button', {
+      name: 'Save this Q&A to AI records'
+    })
+    expect(saveButtons).toHaveLength(2)
+
+    fireEvent.click(saveButtons[0])
+    expect(onSave).toHaveBeenCalledTimes(1)
+    expect((onSave.mock.calls[0][0] as MessageWithError).role).toBe('user')
+
+    // While the answer streams, neither side can save: the pair is incomplete.
+    cleanup()
+    renderWithProviders(
+      <MessageList
+        messages={conversation(ANSWER)}
+        isLoading={true}
+        queryProgress={null}
+        onSaveMessage={onSave}
+      />
+    )
+    await waitFor(() =>
+      expect(screen.queryAllByRole('button', { name: 'Save this Q&A to AI records' })).toHaveLength(0)
+    )
+  })
 })
 
 describe('message list screen-reader announcement', () => {

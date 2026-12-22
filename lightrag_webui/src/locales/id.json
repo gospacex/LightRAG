@@ -575,7 +575,7 @@
   "board": {
     "nav": {
       "board": "Board",
-      "source": "Evidence",
+      "source": "Dokumen",
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "Analysis",
@@ -591,7 +591,7 @@
     },
     "title": {
       "board": "Case board",
-      "source": "证据",
+      "source": "Dokumen",
       "graph": "Graph",
       "ontology": "Ontology",
       "analysis": "案件分析",
@@ -624,7 +624,7 @@
     },
     "subtitle": {
       "board": "Every case, placed in the lane its material status puts it in",
-      "source": "当前案件的证据库与处理状态",
+      "source": "Pustaka dokumen kasus saat ini dan status pemrosesannya",
       "graph": "Entities and relations — visual, editable",
       "ontology": "The case's concept system and entity types",
       "analysis": "就案件知识库提问，附事件链与证据溯源过滤",
@@ -635,7 +635,7 @@
       "comingSoon": "This module lands in a later wave"
     },
     "moduleDesc": {
-      "source": "证据：上传材料、查看转换统计，每份材料的 RAW / markdown / OKF 衍生视图。",
+      "source": "Dokumen: mengunggah materi, memantau statistik konversi, dan menelusuri tampilan RAW / markdown / OKF yang diturunkan setiap materi.",
       "graph": "The case's graph: entity and relation visualization. Edit entity properties, merge nodes and create relations — every change writes into the current case.",
       "ontology": "The case's concept system: a concept tree aggregated by entity type, atomic concepts and similar-concept alignment.",
       "analysis": "案件分析：向案件知识库提问的对话，附事件链提取与证据溯源过滤（证据来源 / 块类型）。",
@@ -1005,7 +1005,14 @@
         "pending": "RAG not indexed"
       },
       "retry": "Retry",
-      "notReady": "Still not generated after re-running; check the LLM settings or retry later"
+      "notReady": "Still not generated after re-running; check the LLM settings or retry later",
+      "aiRecords": {
+        "title": "Rekaman AI",
+        "empty": "Belum ada pasangan tanya-jawab yang disimpan — simpan satu dari halaman analisis agar muncul di sini.",
+        "delete": "Hapus",
+        "caseDefault": "kasus default"
+      },
+      "aiRecordsTab": "Rekaman AI"
     },
     "analysis": {
       "selectCase": "Select the current case on the left first.",
@@ -1060,7 +1067,10 @@
         "emptyHint": "Belum ada hasil. Sesuaikan kata kuncinya.",
         "query": "Cari",
         "citeFailed": "Kutipan gagal — basis pengetahuan tidak berubah."
-      }
+      },
+      "saveTooltip": "Simpan tanya-jawab ini ke rekaman AI",
+      "saved": "Tersimpan ke rekaman AI",
+      "duplicate": "Pasangan tanya-jawab ini sudah ada"
     },
     "search": {
       "all": "All",
@@ -1071,7 +1081,9 @@
       "entity": "Entity",
       "relation": "Relation",
       "source": "Source",
-      "traceability": "Traceability"
+      "traceability": "Traceability",
+      "case": "Kasus",
+      "caseAll": "Semua kasus"
     },
     "provenance": {
       "note": "Provenance shows only the evidence chunks the system actually retrieved. “Associated” means a related chunk was found for a passage; it does not mean the passage was verified. Review passages and numbers marked “not found”.",

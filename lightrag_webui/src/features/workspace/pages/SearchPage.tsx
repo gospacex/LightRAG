@@ -17,10 +17,7 @@ import {
 } from '@/api/lightrag'
 import WorkspaceQueryView from '../WorkspaceQueryView'
 import ProvenancePanel from './ProvenancePanel'
-import {
-  analysisCaseSelection,
-  resolveAnalysisCase
-} from '../caseContext'
+import { analysisCaseSelection } from '../caseContext'
 import {
   buildFilterPatch,
   type SearchFilterState
@@ -31,16 +28,19 @@ import { waitForPipelineIdle } from '../regenerate'
 
 /**
  * 检索: the entry's existing query page, re-hosted as a board module so the
- * shell gets its module nav. A workspace-specific filter bar (source / doc /
- * element type / traceability) feeds the shared query session through the
- * querySettings store — the backend /query filter parameters already exist.
+ * shell gets its module nav. The filter bar's 案件 dropdown switches which
+ * case every question is answered against (the request layer's
+ * LIGHTRAG-WORKSPACE header); the traceability toggle feeds the shared query
+ * session through the querySettings store.
  *
  * Case scope (bug4): the page defaults to the CURRENT CASE. The ``:case``
  * route param (deep links) is adopted as the workspace selection, so every
- * question — typed or preset — is answered against that case's evidence
- * with the request layer's LIGHTRAG-WORKSPACE header; without a param the
- * page follows the board's selected case. The banner makes the scope
- * explicit instead of implicit.
+ * question — typed or preset — is answered against that case's evidence;
+ * without a param the page follows the board's selected case. The dropdown
+ * is the selector, the default selection is the current case, and the 全部
+ * option drops the case scope (the requests then carry no workspace header
+ * and hit the server's default workspace — an unbounded query in that
+ * limited sense; there is no cross-case backend).
  *
  * Two tabs: 案件分析 (the query session) and 溯源 (where each answer's data
  * came from — see ProvenancePanel). The query view stays mounted while the
@@ -87,9 +87,6 @@ export default function SearchPage() {
   const setWorkspace = useWorkspaceStore.use.setWorkspace()
   const { case: caseParam } = useParams<{ case: string }>()
   const [filters, setFilters] = useState<SearchFilterState>({
-    source: 'all',
-    docId: '',
-    elementType: 'all',
     traceability: true
   })
   const [tab, setTab] = useState<AnalysisTab>('analysis')
@@ -104,11 +101,30 @@ export default function SearchPage() {
     if (selection) setWorkspace(selection)
   }, [caseParam, currentWorkspace, setWorkspace])
 
-  const scope = resolveAnalysisCase(caseParam, currentWorkspace)
+  // The 案件 dropdown lists the created cases; fetch them once (a standalone
+  // render has no board shell to do it for it).
+  const workspacesLoaded = useWorkspaceStore.use.workspacesLoaded()
+  const fetchWorkspaces = useWorkspaceStore.use.fetchWorkspaces()
+  useEffect(() => {
+    if (!workspacesLoaded) {
+      void fetchWorkspaces().catch((error) => {
+        console.error('Failed to fetch the case list:', error)
+      })
+    }
+  }, [workspacesLoaded, fetchWorkspaces])
 
   const apply = (next: SearchFilterState) => {
     setFilters(next)
     updateQuerySettings(buildFilterPatch(next))
+  }
+
+  // 案件 dropdown: which case every question below is scoped to. The value
+  // is the store selection itself, so the deep-link adoption effect and a
+  // manual pick both land here. '' selects 全部 — the requests then carry no
+  // workspace header and the server serves its default workspace.
+  const workspaces = useWorkspaceStore.use.workspaces()
+  const handleCaseChange = (event: React.ChangeEvent<HTMLSelectElement>): void => {
+    setWorkspace(event.target.value)
   }
 
   // 类案参考: the embedded similar-case panel. Kept above the query session
@@ -230,42 +246,19 @@ export default function SearchPage() {
       >
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-3 py-2">
           <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            {t('board.search.source')}
+            {t('board.search.case')}
             <select
               className={selectCls}
-              value={filters.source}
-              onChange={(e) =>
-                apply({ ...filters, source: e.target.value as SearchFilterState['source'] })
-              }
+              value={currentWorkspace}
+              onChange={handleCaseChange}
+              aria-label={t('board.search.case')}
             >
-              <option value="all">{t('board.search.all')}</option>
-              <option value="raw">RAW</option>
-              <option value="markdown">Markdown</option>
-              <option value="okf">OKF</option>
-            </select>
-          </label>
-          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            {t('board.search.docId')}
-            <input
-              className={`${selectCls} w-44`}
-              value={filters.docId}
-              placeholder={t('board.search.docIdPlaceholder')}
-              onChange={(e) => apply({ ...filters, docId: e.target.value })}
-            />
-          </label>
-          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            {t('board.search.elementType')}
-            <select
-              className={selectCls}
-              value={filters.elementType}
-              onChange={(e) =>
-                apply({ ...filters, elementType: e.target.value as SearchFilterState['elementType'] })
-              }
-            >
-              <option value="all">{t('board.search.all')}</option>
-              <option value="entity">{t('board.search.entity')}</option>
-              <option value="relation">{t('board.search.relation')}</option>
-              <option value="chunk">{t('board.search.chunk')}</option>
+              <option value="">{t('board.search.caseAll')}</option>
+              {workspaces.map((entry) => (
+                <option key={entry.workspace} value={entry.workspace}>
+                  {entry.workspace}
+                </option>
+              ))}
             </select>
           </label>
           <label className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -276,22 +269,6 @@ export default function SearchPage() {
             />
             {t('board.search.traceability')}
           </label>
-        </div>
-        {/* Case context (bug4): which case the Q&A below is scoped to — the
-          deep link's case, else the board's selected case; the note states
-          the scope instead of leaving it implicit. */}
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-3 py-2 text-xs">
-          <span className="shrink-0 text-muted-foreground">{t('board.analysis.caseLabel')}</span>
-          {scope ? (
-            <>
-              <span className="truncate font-medium text-foreground" title={scope}>
-                {scope}
-              </span>
-              <span className="ml-auto shrink-0 text-muted-foreground">{t('board.analysis.caseScope')}</span>
-            </>
-          ) : (
-            <span className="text-muted-foreground">{t('board.analysis.selectCase')}</span>
-          )}
         </div>
         {/* 类案参考: dual-source similar-case reference embedded ABOVE the
             query session — the first screen stays the main analysis flow. */}

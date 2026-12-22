@@ -12,6 +12,7 @@ import {
 import EvidenceFileList from '../EvidenceFileList'
 import MarkdownEditorDialog from '../MarkdownEditorDialog'
 import OkfSummaryDialog from '../OkfSummaryDialog'
+import AiRecordsPanel from '../AiRecordsPanel'
 import { fetchDocumentContent } from '../documentContent'
 import { EVIDENCE_STAGES, type EvidenceStage } from '../evidenceFiles'
 
@@ -21,17 +22,25 @@ const STAGE_LABEL_KEY: Record<EvidenceStage, string> = {
   okf: 'board.source.stages.okf'
 }
 
+const TABS: { key: Tab; labelKey: string }[] = [
+  ...EVIDENCE_STAGES.map((value) => ({ key: value, labelKey: STAGE_LABEL_KEY[value] })),
+  { key: 'ai', labelKey: 'board.source.aiRecordsTab' }
+]
+
+type Tab = EvidenceStage | 'ai'
+
 /**
- * 证据 (law-case-workbench): the current case's evidence pipeline in three
- * stages — 源证 (original evidence, read-only), 清洗 (converted Markdown,
+ * 资料 (law-case-workbench): the current case's evidence pipeline in three
+ * stages — 源证 (original evidence, read-only), 清洗MD (converted Markdown,
  * editable for data cleaning), OKF (artifacts converted from Markdown,
- * read-only). Each tab is that stage's file list; all requests ride the
- * workspace header, so switching the case in the top bar remounts the page
- * under the new case. Case creation lives only on the board.
+ * read-only) — plus the AI记录 tab listing saved Q&A pairs from the 分析
+ * page. Each tab is that stage's file list; all requests ride the workspace
+ * header, so switching the case in the top bar remounts the page under the
+ * new case. Case creation lives only on the board.
  */
 export default function SourcePage() {
   const { t } = useTranslation()
-  const [stage, setStage] = useState<EvidenceStage>('raw')
+  const [stage, setStage] = useState<Tab>('raw')
   const [uploading, setUploading] = useState(false)
   const [reloadNonce, setReloadNonce] = useState(0)
   const [stats, setStats] = useState<Stats | null>(null)
@@ -39,14 +48,6 @@ export default function SourcePage() {
   const [okfView, setOkfView] = useState<DocStatusResponse | null>(null)
   const [preview, setPreview] = useState<{ name: string; content: string } | null>(null)
   const tablistRef = useRef<HTMLDivElement>(null)
-
-  const loadStats = useCallback(async (): Promise<void> => {
-    try {
-      setStats(await getDocumentStats())
-    } catch (error) {
-      console.error('Failed to load the conversion stats:', error)
-    }
-  }, [])
 
   // The stat cards describe the current case, so they must be loaded on mount.
   // setState happens in the promise callback, never in the effect body.
@@ -59,8 +60,10 @@ export default function SourcePage() {
   // Stats are the only aggregate on the page; refresh them with the list.
   const refresh = useCallback((): void => {
     setReloadNonce((value) => value + 1)
-    void loadStats()
-  }, [loadStats])
+    void getDocumentStats()
+      .then((data) => setStats(data))
+      .catch((error) => console.error('Failed to load the conversion stats:', error))
+  }, [])
 
   const handleUpload = useCallback(
     async (files: File[]): Promise<void> => {
@@ -90,8 +93,8 @@ export default function SourcePage() {
     }
   }, [])
 
-  // Arrow-key navigation across the stage tabs, keeping tab order aligned
-  // with visual order (keyboard users never need a pointer to switch stages).
+  // Arrow-key navigation across the tabs, keeping tab order aligned with
+  // visual order (keyboard users never need a pointer to switch stages).
   const handleTabKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End']
     if (!keys.includes(event.key)) return
@@ -106,7 +109,7 @@ export default function SourcePage() {
     else if (event.key === 'End') next = buttons.length - 1
     else if (event.key === 'ArrowLeft') next = (current - 1 + buttons.length) % buttons.length
     else next = (current + 1) % buttons.length
-    setStage(EVIDENCE_STAGES[next])
+    setStage(TABS[next].key)
     buttons[next].focus()
   }
 
@@ -133,24 +136,24 @@ export default function SourcePage() {
         onKeyDown={handleTabKeyDown}
         className="flex shrink-0 gap-1 border-b border-border"
       >
-        {EVIDENCE_STAGES.map((value) => (
+        {TABS.map((item) => (
           <button
-            key={value}
+            key={item.key}
             type="button"
             role="tab"
-            id={`stage-tab-${value}`}
-            aria-selected={stage === value}
-            aria-controls={`stage-panel-${value}`}
-            tabIndex={stage === value ? 0 : -1}
-            onClick={() => setStage(value)}
+            id={`stage-tab-${item.key}`}
+            aria-selected={stage === item.key}
+            aria-controls={`stage-panel-${item.key}`}
+            tabIndex={stage === item.key ? 0 : -1}
+            onClick={() => setStage(item.key)}
             className={[
               'border-b-2 px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              stage === value
+              stage === item.key
                 ? 'border-primary text-foreground'
                 : 'border-transparent text-muted-foreground hover:text-foreground'
             ].join(' ')}
           >
-            {t(STAGE_LABEL_KEY[value])}
+            {t(item.labelKey)}
           </button>
         ))}
       </div>
@@ -161,33 +164,39 @@ export default function SourcePage() {
         aria-labelledby={`stage-tab-${stage}`}
         className="flex min-h-0 grow flex-col gap-3"
       >
-        <p className="text-xs text-muted-foreground">{t(`board.source.stageHint.${stage}`)}</p>
+        {stage === 'ai' ? (
+          <AiRecordsPanel />
+        ) : (
+          <>
+            <p className="text-xs text-muted-foreground">{t(`board.source.stageHint.${stage}`)}</p>
 
-        {/* Upload is a 源证 action: the cleaning and OKF stages are derived
-            artifacts, never new original evidence files. */}
-        {stage === 'raw' ? (
-          <FileUploader
-            onUpload={handleUpload}
-            disabled={uploading}
-            maxFileCount={Infinity}
-            multiple
-            description={t('board.source.uploadDescription')}
-            className="rounded-xl border border-border bg-card"
-          >
-            <span className="sr-only">
-              {uploading ? t('board.source.uploading') : t('board.source.upload')}
-            </span>
-          </FileUploader>
-        ) : null}
+            {/* Upload is a 源证 action: the cleaning and OKF stages are derived
+                artifacts, never new original evidence files. */}
+            {stage === 'raw' ? (
+              <FileUploader
+                onUpload={handleUpload}
+                disabled={uploading}
+                maxFileCount={Infinity}
+                multiple
+                description={t('board.source.uploadDescription')}
+                className="rounded-xl border border-border bg-card"
+              >
+                <span className="sr-only">
+                  {uploading ? t('board.source.uploading') : t('board.source.upload')}
+                </span>
+              </FileUploader>
+            ) : null}
 
-        <EvidenceFileList
-          key={stage}
-          stage={stage}
-          reloadNonce={reloadNonce}
-          onPreview={(document) => void handlePreview(document)}
-          onEdit={setEditing}
-          onViewOkf={setOkfView}
-        />
+            <EvidenceFileList
+              key={stage}
+              stage={stage}
+              reloadNonce={reloadNonce}
+              onPreview={(document) => void handlePreview(document)}
+              onEdit={setEditing}
+              onViewOkf={setOkfView}
+            />
+          </>
+        )}
       </div>
 
       {preview ? (
