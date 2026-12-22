@@ -262,6 +262,12 @@
       "other": "Інше"
     },
     "sideBar": {
+      "groups": {
+        "layout": "Макет",
+        "view": "Вигляд",
+        "legend": "Легенда",
+        "settings": "Налаштування"
+      },
       "settings": {
         "settings": "Налаштування",
         "healthCheck": "Перевірка здоров'я",
@@ -285,6 +291,7 @@
         "refreshLayout": "Оновити макет"
       },
       "zoomControl": {
+        "viewControls": "Елементи керування виглядом",
         "zoomIn": "Збільшити",
         "zoomOut": "Зменшити",
         "resetZoom": "Скинути масштаб",

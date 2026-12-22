@@ -262,6 +262,12 @@
       "other": "기타"
     },
     "sideBar": {
+      "groups": {
+        "layout": "레이아웃",
+        "view": "보기",
+        "legend": "범례",
+        "settings": "설정"
+      },
       "settings": {
         "settings": "설정",
         "healthCheck": "헬스 체크",
@@ -285,6 +291,7 @@
         "refreshLayout": "레이아웃 새로고침"
       },
       "zoomControl": {
+        "viewControls": "보기 컨트롤",
         "zoomIn": "확대",
         "zoomOut": "축소",
         "resetZoom": "줌 초기화",

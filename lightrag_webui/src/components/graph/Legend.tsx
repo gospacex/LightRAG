@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useGraphStore } from '@/stores/graph'
 import { Card } from '@/components/ui/Card'
 import { ScrollArea } from '@/components/ui/ScrollArea'
+import { cn } from '@/lib/utils'
 
 interface LegendProps {
   className?: string
@@ -17,7 +18,7 @@ const Legend: React.FC<LegendProps> = ({ className }) => {
   }
 
   return (
-    <Card className={`p-2 max-w-xs ${className}`}>
+    <Card className={cn('p-2 max-w-xs bg-background/60 backdrop-blur-lg border-2 shadow-none', className)}>
       <h3 className="text-sm font-medium mb-2">{t('graphPanel.legend')}</h3>
       <ScrollArea className="max-h-80">
         <div className="flex flex-col gap-1">

@@ -1,17 +1,34 @@
 import { useCamera, useSigma } from '@react-sigma/core'
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import Button from '@/components/ui/Button'
-import { ZoomInIcon, ZoomOutIcon, FullscreenIcon, RotateCwIcon, RotateCcwIcon } from 'lucide-react'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
+import { Command, CommandGroup, CommandItem, CommandList } from '@/components/ui/Command'
 import { controlButtonVariant } from '@/lib/constants'
-import { useTranslation } from 'react-i18next';
+import {
+  SlidersHorizontalIcon,
+  ZoomInIcon,
+  ZoomOutIcon,
+  FullscreenIcon,
+  RotateCwIcon,
+  RotateCcwIcon
+} from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 /**
- * Component that provides zoom controls for the graph viewer.
+ * View controls for the graph viewer.
+ *
+ * Progressive disclosure: the five zoom/rotate/reset actions used to sit as
+ * five bare icon buttons in the control column. They now live behind a single
+ * trigger button whose popover lists them (zoom in, zoom out, rotate
+ * clockwise/counter-clockwise, reset view), reusing the zoomIn/zoomOut/reset
+ * camera callbacks. The visible column shrinks from 6 view buttons to 2
+ * (this trigger + full screen).
  */
 const ZoomControl = () => {
   const { zoomIn, zoomOut, reset } = useCamera({ duration: 200, factor: 1.5 })
   const sigma = useSigma()
-  const { t } = useTranslation();
+  const { t } = useTranslation()
+  const [opened, setOpened] = useState<boolean>(false)
 
   const handleZoomIn = useCallback(() => zoomIn(), [zoomIn])
   const handleZoomOut = useCallback(() => zoomOut(), [zoomOut])
@@ -71,38 +88,67 @@ const ZoomControl = () => {
   }, [sigma])
 
   return (
-    <>
-      <Button
-        variant={controlButtonVariant}
-        onClick={handleRotate}
-        tooltip={t('graphPanel.sideBar.zoomControl.rotateCamera')}
-        size="icon"
+    <Popover open={opened} onOpenChange={setOpened}>
+      <PopoverTrigger asChild>
+        <Button
+          variant={controlButtonVariant}
+          tooltip={t('graphPanel.sideBar.zoomControl.viewControls')}
+          size="icon"
+        >
+          <SlidersHorizontalIcon />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        side="right"
+        align="start"
+        sideOffset={8}
+        collisionPadding={5}
+        sticky="always"
+        className="min-w-auto p-1"
       >
-        <RotateCwIcon />
-      </Button>
-      <Button
-        variant={controlButtonVariant}
-        onClick={handleRotateCounterClockwise}
-        tooltip={t('graphPanel.sideBar.zoomControl.rotateCameraCounterClockwise')}
-        size="icon"
-      >
-        <RotateCcwIcon />
-      </Button>
-      <Button
-        variant={controlButtonVariant}
-        onClick={handleResetZoom}
-        tooltip={t('graphPanel.sideBar.zoomControl.resetZoom')}
-        size="icon"
-      >
-        <FullscreenIcon />
-      </Button>
-      <Button variant={controlButtonVariant} onClick={handleZoomIn} tooltip={t('graphPanel.sideBar.zoomControl.zoomIn')} size="icon">
-        <ZoomInIcon />
-      </Button>
-      <Button variant={controlButtonVariant} onClick={handleZoomOut} tooltip={t('graphPanel.sideBar.zoomControl.zoomOut')} size="icon">
-        <ZoomOutIcon />
-      </Button>
-    </>
+        <Command>
+          <CommandList>
+            <CommandGroup>
+              <CommandItem
+                onSelect={handleZoomIn}
+                className="cursor-pointer text-xs"
+              >
+                <ZoomInIcon />
+                {t('graphPanel.sideBar.zoomControl.zoomIn')}
+              </CommandItem>
+              <CommandItem
+                onSelect={handleZoomOut}
+                className="cursor-pointer text-xs"
+              >
+                <ZoomOutIcon />
+                {t('graphPanel.sideBar.zoomControl.zoomOut')}
+              </CommandItem>
+              <CommandItem
+                onSelect={handleRotate}
+                className="cursor-pointer text-xs"
+              >
+                <RotateCwIcon />
+                {t('graphPanel.sideBar.zoomControl.rotateCamera')}
+              </CommandItem>
+              <CommandItem
+                onSelect={handleRotateCounterClockwise}
+                className="cursor-pointer text-xs"
+              >
+                <RotateCcwIcon />
+                {t('graphPanel.sideBar.zoomControl.rotateCameraCounterClockwise')}
+              </CommandItem>
+              <CommandItem
+                onSelect={handleResetZoom}
+                className="cursor-pointer text-xs"
+              >
+                <FullscreenIcon />
+                {t('graphPanel.sideBar.zoomControl.resetZoom')}
+              </CommandItem>
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
   )
 }
 

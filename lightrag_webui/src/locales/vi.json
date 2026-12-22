@@ -262,6 +262,12 @@
       "other": "Khác"
     },
     "sideBar": {
+      "groups": {
+        "layout": "Bố cục",
+        "view": "Chế độ xem",
+        "legend": "Chú giải",
+        "settings": "Cài đặt"
+      },
       "settings": {
         "settings": "Cài Đặt",
         "healthCheck": "Kiểm Tra Kết Nối",
@@ -285,6 +291,7 @@
         "refreshLayout": "Làm Mới Bố Cục"
       },
       "zoomControl": {
+        "viewControls": "Điều khiển chế độ xem",
         "zoomIn": "Phóng To",
         "zoomOut": "Thu Nhỏ",
         "resetZoom": "Đặt Lại Thu Phóng",

@@ -1,4 +1,6 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
+import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 // import { MiniMap } from '@react-sigma/minimap'
 import { SigmaContainer, useRegisterEvents, useSigma } from '@react-sigma/core'
 import { Settings as SigmaSettings } from 'sigma/settings'
@@ -142,7 +144,21 @@ const GraphEvents = () => {
   return null
 }
 
+/**
+ * A labelled section of the graph control panel: a small uppercase caption
+ * above the group's controls. Sections are separated by thin divider lines,
+ * so the previously flat column of control groups reads as distinct
+ * categories (布局 / 视图 / 图例 / 设置) instead of an undifferentiated stack.
+ */
+const ControlGroup = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="flex flex-col gap-1.5">
+    <span className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</span>
+    {children}
+  </div>
+)
+
 const GraphViewer = () => {
+  const { t } = useTranslation()
   const sigmaRef = useRef<any>(null)
   const prevTheme = useRef<string>('')
 
@@ -275,13 +291,23 @@ const GraphViewer = () => {
           )}
         </div>
 
-        <div className="bg-background/60 absolute bottom-2 left-2 flex flex-col rounded-xl border-2 backdrop-blur-lg">
-          <LayoutsControl />
-          <ZoomControl />
-          <FullScreenControl />
-          <LegendButton />
-          <Settings />
-          {/* <ThemeToggle /> */}
+        <div className="bg-background/60 absolute bottom-2 left-2 z-20 flex w-max flex-col gap-2 rounded-xl border-2 p-2 backdrop-blur-lg">
+          <ControlGroup label={t('graphPanel.sideBar.groups.layout')}>
+            <LayoutsControl />
+          </ControlGroup>
+          <div aria-hidden="true" className="border-border mx-1 my-1 h-px border-t" />
+          <ControlGroup label={t('graphPanel.sideBar.groups.view')}>
+            <ZoomControl />
+            <FullScreenControl />
+          </ControlGroup>
+          <div aria-hidden="true" className="border-border mx-1 my-1 h-px border-t" />
+          <ControlGroup label={t('graphPanel.sideBar.groups.legend')}>
+            <LegendButton />
+          </ControlGroup>
+          <div aria-hidden="true" className="border-border mx-1 my-1 h-px border-t" />
+          <ControlGroup label={t('graphPanel.sideBar.groups.settings')}>
+            <Settings />
+          </ControlGroup>
         </div>
 
         {showPropertyPanel && (
@@ -292,7 +318,9 @@ const GraphViewer = () => {
 
         {showLegend && (
           <div className="absolute right-2 bottom-10 z-0">
-            <Legend className="bg-background/60 backdrop-blur-lg" />
+            {/* Panel tokens live in Legend itself so both floating panels speak
+                the same visual language as the grouped control panel. */}
+            <Legend />
           </div>
         )}
 

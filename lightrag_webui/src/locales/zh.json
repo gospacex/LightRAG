@@ -262,6 +262,12 @@
       "other": "其他"
     },
     "sideBar": {
+      "groups": {
+        "layout": "布局",
+        "view": "视图",
+        "legend": "图例",
+        "settings": "设置"
+      },
       "settings": {
         "settings": "设置",
         "healthCheck": "健康检查",
@@ -285,6 +291,7 @@
         "refreshLayout": "刷新布局"
       },
       "zoomControl": {
+        "viewControls": "视图控制",
         "zoomIn": "放大",
         "zoomOut": "缩小",
         "resetZoom": "重置缩放",

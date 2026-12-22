@@ -262,6 +262,12 @@
       "other": "Lainnya"
     },
     "sideBar": {
+      "groups": {
+        "layout": "Tata letak",
+        "view": "Tampilan",
+        "legend": "Legenda",
+        "settings": "Pengaturan"
+      },
       "settings": {
         "settings": "Pengaturan",
         "healthCheck": "Health Check",
@@ -285,6 +291,7 @@
         "refreshLayout": "Refresh Layout"
       },
       "zoomControl": {
+        "viewControls": "Kontrol Tampilan",
         "zoomIn": "Perbesar",
         "zoomOut": "Perkecil",
         "resetZoom": "Reset Zoom",
